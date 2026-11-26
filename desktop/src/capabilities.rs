@@ -29,7 +29,7 @@ pub struct DesktopCapabilities {
 impl DesktopCapabilities {
     pub fn from_env() -> Self {
         Self {
-            self_update: env_flag(SELF_UPDATE_ENV),
+            self_update: !cfg!(feature = "mglabs") && env_flag(SELF_UPDATE_ENV),
             host_processes: env_flag(HOST_PROCESSES_ENV),
         }
     }

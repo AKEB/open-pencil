@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OpenPencil MGLabs",
+  "mainBinaryName": "OpenPencilMGLabs",
+  "identifier": "pro.mglabs.openpencil",
+  "build": { "beforeBuildCommand": null },
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "macOS": { "signingIdentity": "-" },
+    "resources": {
+      "../LICENSE": "licenses/LICENSE",
+      "../dist/THIRD-PARTY-NOTICES.md": "licenses/THIRD-PARTY-NOTICES-JAVASCRIPT.md",
+      "generated/THIRD-PARTY-NOTICES.md": "licenses/THIRD-PARTY-NOTICES-RUST.md"
+    }
+  }
+}
