@@ -25,10 +25,13 @@ function freePlan(config: CloudServerConfig): BillingFreePlan {
   }
 }
 
-export function cloudDiscoveryFromConfig(config: CloudServerConfig): CloudDiscovery {
+export function cloudDiscoveryFromConfig(
+  config: CloudServerConfig,
+  enterpriseSSO = false
+): CloudDiscovery {
   const authentication: CloudDiscovery['authentication'] = {
     socialProviders: configuredSocialProviders(config),
-    enterpriseSSO: false,
+    enterpriseSSO,
     enrollmentMode: config.enrollmentMode
   }
   if (config.emailPasswordEnabled) {

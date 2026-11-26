@@ -35,7 +35,7 @@ const ADMIN_API_PATH = '/api/admin'
  */
 export function createCloudApp(services: CloudServices) {
   const { config } = services
-  const discovery = cloudDiscoveryFromConfig(config)
+  const discovery = cloudDiscoveryFromConfig(config, Boolean(services.auth.signInFromProxy))
   const allowedOrigins = new Set(
     [config.publicURL, ...config.trustedOrigins].map((origin) => new URL(origin).origin)
   )

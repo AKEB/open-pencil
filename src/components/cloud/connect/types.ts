@@ -3,7 +3,7 @@ import type { CloudSocialProvider } from '@open-pencil/cloud/contract'
 
 export type CloudServerKind = 'official' | 'self-hosted'
 
-export type CloudSignInMethod = CloudSocialProvider | 'email'
+export type CloudSignInMethod = CloudSocialProvider | 'email' | 'sso'
 
 export type CloudConnectStep = 'server' | 'checking' | 'sign-in' | 'sign-up' | 'verify' | 'device'
 

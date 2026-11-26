@@ -128,7 +128,9 @@ const errors = computed<Record<CloudConnectError, { heading: string; description
 const methodLabel = (method: CloudSignInMethod) =>
   method === 'email'
     ? t.value.continueWithEmail
-    : t.value.continueWith({ provider: CLOUD_SOCIAL_PROVIDER_NAMES[method] })
+    : t.value.continueWith({
+        provider: method === 'sso' ? 'SSO' : CLOUD_SOCIAL_PROVIDER_NAMES[method]
+      })
 const heading = computed(() => {
   switch (step) {
     case 'device':
@@ -256,6 +258,7 @@ function submitAccount(credentials: CloudAccountCredentials) {
           >
             <template #leading>
               <icon-lucide-mail v-if="method === 'email'" class="size-4 text-surface" />
+              <icon-lucide-server v-else-if="method === 'sso'" class="size-4 text-surface" />
               <CloudProviderLogo v-else :provider="method" class="size-4 text-surface" />
             </template>
             {{ methodLabel(method) }}

@@ -22,7 +22,7 @@ export function cloudSignInRoute(discovery: CloudDiscovery): 'redirect' | 'devic
   return cloudServerOrigin(discovery) === globalThis.location.origin ? 'redirect' : 'device'
 }
 
-export type CloudSignInMethod = CloudSocialProvider | 'email'
+export type CloudSignInMethod = CloudSocialProvider | 'email' | 'sso'
 
 function returnURL(): string {
   return withoutFragment(globalThis.location.href)
@@ -45,7 +45,8 @@ export function redirectToCloudSignIn(
   } = {}
 ): void {
   pendingSignIn.value = serverId
-  const provider = options.method === 'email' ? undefined : options.method
+  const provider =
+    options.method === 'email' || options.method === 'sso' ? undefined : options.method
   const url = cloudSignInURL(discovery, returnURL(), provider, options.page)
   if (options.replace) globalThis.location.replace(url)
   else globalThis.location.assign(url)

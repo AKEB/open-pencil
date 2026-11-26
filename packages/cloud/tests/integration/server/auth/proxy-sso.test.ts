@@ -1,8 +1,11 @@
 import { expect, test } from 'bun:test'
 
+import { accountAuthenticationRequest } from '#cloud-tests/helpers/account-authentication'
 import { createCloudTestDatabase } from '#cloud-tests/helpers/database'
+import { responseJSON } from '#cloud-tests/helpers/response'
 import { withProxySSO } from '#cloud/runtime/node/proxy-sso'
 import { createBetterAuthAdapter, parseCloudServerConfig } from '#cloud/server'
+import * as v from 'valibot'
 
 const origin = 'https://cloud.example.com'
 const config = parseCloudServerConfig({
@@ -48,6 +51,42 @@ test('binds a proxy login to its Cloud account and keeps the sign-in endpoint pr
     expect(
       (await browser({ ...identity, 'x-openpencil-sso-email': 'other@example.com' })).status
     ).toBe(403)
+    const clientID = 'openpencil-desktop:proxy-sso-test'
+    const issued = await auth.handler(
+      accountAuthenticationRequest('/api/auth/device/code', { client_id: clientID })
+    )
+    const device = await responseJSON(
+      issued,
+      v.object({ user_code: v.string(), device_code: v.string() })
+    )
+    const inspected = await auth.handler(
+      accountAuthenticationRequest(
+        `/api/auth/device?user_code=${device.user_code}`,
+        undefined,
+        cookie
+      )
+    )
+    expect(inspected.status).toBe(200)
+    const approved = await auth.handler(
+      accountAuthenticationRequest(
+        '/api/auth/device/approve',
+        { userCode: device.user_code },
+        cookie
+      )
+    )
+    expect(approved.status).toBe(200)
+    const exchanged = await auth.handler(
+      accountAuthenticationRequest('/api/auth/device/token', {
+        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+        device_code: device.device_code,
+        client_id: clientID
+      })
+    )
+    const token = await responseJSON(exchanged, v.object({ access_token: v.string() }))
+    expect(
+      await auth.resolveSession(new Headers({ Authorization: `Bearer ${token.access_token}` }))
+    ).toMatchObject({ email: 'tester@example.com' })
+
     const publicEndpoint = await auth.handler(
       new Request(`${origin}/api/auth/signInFromProxy`, { method: 'POST' })
     )

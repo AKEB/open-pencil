@@ -64,6 +64,7 @@ export const cloudConnectServer = computed(() => {
   const emailPassword = authentication.emailPassword?.signIn ? authentication.emailPassword : null
   const inline = emailPassword && (IS_TAURI || route === 'redirect') ? emailPassword : null
   const methods: CloudSignInMethod[] = [...authentication.socialProviders]
+  if (authentication.enterpriseSSO) methods.unshift('sso')
   if (emailPassword && !inline) methods.push('email')
   return {
     host: new URL(server.url).host,
