@@ -46,19 +46,23 @@ function encryption(config: CloudServerConfig) {
     : {}
 }
 
-export function createS3ObjectStore(config: CloudServerConfig): ObjectStore {
-  const client = new S3Client({
-    endpoint: config.s3Endpoint,
+export function createS3ObjectStore(
+  config: CloudServerConfig,
+  publicEndpoint?: string
+): ObjectStore {
+  const common = {
     region: config.s3Region,
     forcePathStyle: config.s3ForcePathStyle,
-    requestChecksumCalculation: 'WHEN_REQUIRED',
-    responseChecksumValidation: 'WHEN_REQUIRED',
+    requestChecksumCalculation: 'WHEN_REQUIRED' as const,
+    responseChecksumValidation: 'WHEN_REQUIRED' as const,
     credentials: {
       accessKeyId: config.s3AccessKeyId,
       secretAccessKey: config.s3SecretAccessKey,
       ...(config.s3SessionToken ? { sessionToken: config.s3SessionToken } : {})
     }
-  })
+  }
+  const client = new S3Client({ ...common, endpoint: config.s3Endpoint })
+  const signer = publicEndpoint ? new S3Client({ ...common, endpoint: publicEndpoint }) : client
   const nativeSHA256 = config.s3ChecksumVerification === 'native'
 
   async function headObject(key: string) {
@@ -129,7 +133,7 @@ export function createS3ObjectStore(config: CloudServerConfig): ObjectStore {
     async createDownload(input) {
       const expiresIn = Math.max(1, Math.floor((input.expiresAt.getTime() - Date.now()) / 1000))
       const url = await getSignedURL(
-        client,
+        signer,
         new GetObjectCommand({ Bucket: config.s3Bucket, Key: input.key }),
         { expiresIn }
       )
@@ -162,7 +166,7 @@ export function createS3ObjectStore(config: CloudServerConfig): ObjectStore {
             return {
               partNumber,
               url: await getSignedURL(
-                client,
+                signer,
                 new UploadPartCommand({
                   Bucket: config.s3Bucket,
                   Key: input.key,
@@ -193,7 +197,7 @@ export function createS3ObjectStore(config: CloudServerConfig): ObjectStore {
         Metadata: { [CHECKSUM_METADATA_KEY]: input.checksum },
         ...encryption(config)
       })
-      const url = await getSignedURL(client, command, {
+      const url = await getSignedURL(signer, command, {
         expiresIn,
         unhoistableHeaders: new Set([
           ...(nativeSHA256 ? ['x-amz-checksum-sha256'] : []),

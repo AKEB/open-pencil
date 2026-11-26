@@ -26,6 +26,7 @@ import { migratedNodeCloudDatabase } from './bootstrap'
 import { loadNodeCloudServerConfig } from './config'
 import { createNodeTransactionalEmailRuntime } from './email/runtime'
 import { listen } from './listen'
+import { withProxySSO } from './proxy-sso'
 import { attachCollaborationRelay } from './relay'
 import { proxyRequestId } from './request-id'
 import { developmentSiteFiles, nodeSiteFiles } from './site'
@@ -81,7 +82,7 @@ async function startConfiguredServer(
     await database.destroy()
     throw error
   })
-  const objects = createS3ObjectStore(config)
+  const objects = createS3ObjectStore(config, environment.OPENPENCIL_S3_PUBLIC_ENDPOINT)
   const {
     email,
     invitationOutbox,
@@ -89,7 +90,8 @@ async function startConfiguredServer(
   } = createNodeTransactionalEmailRuntime(config, database)
   // The adapter that serves for as long as the server runs checks the schema once it starts.
   const { auth, enrollment } = createCloudAuthenticationRuntime(config, database, email, {
-    validateSchema: true
+    validateSchema: true,
+    proxySSO: environment.OPENPENCIL_PROXY_SSO === 'on'
   })
   const policy = createConfiguredCloudPolicy(config, database)
   // Cleanup sweeps may run longer than a request should, so they have a connection of their own
@@ -167,8 +169,9 @@ async function startConfiguredServer(
     reportError,
     forwardedRequestId: proxyRequestId
   })
+  const fetchSite = async (request: Request) => cloudServer.fetch(request)
   const server = await listen(
-    async (request) => cloudServer.fetch(request),
+    auth.signInFromProxy ? withProxySSO(fetchSite, auth.signInFromProxy) : fetchSite,
     options.port ?? Number(environment.PORT ?? 8787),
     environment.HOST ?? '0.0.0.0'
   )

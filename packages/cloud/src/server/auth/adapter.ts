@@ -7,6 +7,8 @@ import type {
 } from '#cloud/contract'
 import type { CloudActor } from '#cloud/server/auth/session'
 
+import type { ProxyIdentity } from './proxy-sso'
+
 export type CloudMFAStatus = {
   required: boolean
   enabled: boolean
@@ -47,6 +49,7 @@ export type CloudAuthenticationMethodRecord = {
 export type SocialLinkStart = { url: string; headers: Headers }
 
 export interface CloudAuthAdapter {
+  signInFromProxy?(headers: Headers, identity: ProxyIdentity): Promise<Response>
   handler(request: Request): Promise<Response>
   resolveIdentity(headers: Headers): Promise<CloudIdentity | null>
   resolveSession(headers: Headers): Promise<CloudActor | null>

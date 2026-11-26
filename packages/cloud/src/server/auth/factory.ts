@@ -32,6 +32,7 @@ import { betterAuthLogger } from './logger'
 import { removeSignInMethod, signInMethodHooks, signInProviders } from './methods'
 import { createMFAAssuranceService, createProofRecorder, verifySecondFactor } from './mfa-assurance'
 import { passwordOptions } from './passwords'
+import { proxySSO } from './proxy-sso'
 import { authRateLimit } from './rate-limit'
 import { APPLE_AUDIENCE, socialProviders, TRUSTED_SOCIAL_PROVIDERS } from './social-providers'
 
@@ -40,6 +41,7 @@ const DAY_SECONDS = 24 * 60 * 60
 const ACCOUNT_SECURITY_FRESH_AGE_SECONDS = 10 * 60
 
 export type CloudAuthRuntimeOptions = {
+  proxySSO?: boolean
   email?: AuthenticationEmailService
   runInBackground?: (promise: Promise<unknown>) => void
   /**
@@ -175,6 +177,7 @@ export function createBetterAuthAdapter(
       // Device authorization returns opaque database session tokens, not signed cookies.
       bearer(),
       devices,
+      proxySSO(),
       // After two-step sign-in's own hooks, so a sign-in waiting for its second step is skipped.
       accountActivity(
         activity,
@@ -347,6 +350,10 @@ export function createBetterAuthAdapter(
   })
 
   return {
+    ...(runtime.proxySSO && {
+      signInFromProxy: (headers, body) =>
+        auth.api.signInFromProxy({ headers, body, asResponse: true })
+    }),
     handler: async (request) => {
       const path = new URL(request.url).pathname
       if (activeAccountPaths.has(path) && !(await resolveSession(request.headers))) {
