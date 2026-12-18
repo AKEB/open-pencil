@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createServer, type Server } from 'node:http'
 
-import { memoryStateStore, relaySecret, relayTicket, user } from '#cloud-tests/helpers/relay'
+import { until, memoryStateStore, relaySecret, relayTicket, user } from '#cloud-tests/helpers/relay'
 import {
   decodeRelayServerFrame,
   encodeRelayClientFrame,
@@ -12,6 +12,14 @@ import {
 } from '#cloud/contract'
 import { attachCollaborationRelay } from '#cloud/runtime/node'
 import { createCollaborationRelay } from '#cloud/server'
+import * as Y from 'yjs'
+
+import {
+  COLLAB_ACTIONS,
+  decodeRoomUpdate,
+  MAX_COLLAB_MESSAGE_BYTES,
+  RELAY_SERVER_PEER
+} from '@open-pencil/collab'
 
 const cleanups: (() => Promise<void>)[] = []
 
@@ -19,13 +27,13 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
 
-async function listening(maximumMessageBytes = 1_048_576) {
+async function listening(maximumMessageBytes = 1_048_576, maximumConnectionsPerRoom = 10) {
   const server: Server = createServer()
   const relay = createCollaborationRelay({
     authSecret: relaySecret,
     store: memoryStateStore().store,
     maximumMessageBytes,
-    maximumConnectionsPerRoom: 10
+    maximumConnectionsPerRoom
   })
   const attached = attachCollaborationRelay(server, relay, maximumMessageBytes)
   await new Promise<void>((resolve) => {
@@ -122,3 +130,67 @@ describe('Node collaboration relay listener', () => {
     expect([1009, RELAY_CLOSE.messageTooLarge]).toContain(await client.closed)
   })
 })
+
+test('B77 · twenty editors submit independent items over sockets and a late viewer cannot overwrite the order', async () => {
+  const base = await listening(1048576, 24)
+  const documentId = crypto.randomUUID()
+  const join = async (name: string, permission: 'edit' | 'view') => {
+    const c = open(base + RELAY_PATH)
+    cleanups.push(async () => c.socket.close())
+    await c.opened
+    c.socket.send(
+      encodeRelayClientFrame({
+        type: 'auth',
+        token: await relayTicket({ documentId, permission, principal: user(name) })
+      })
+    )
+    await c.welcomed
+    return c
+  }
+  const editors = await Promise.all(
+    Array.from({ length: 20 }, (_, i) => join('author' + i, 'edit'))
+  )
+  function update(i: number) {
+    const local = new Y.Doc()
+    local.getMap('order').set('line' + i, i)
+    const payload = Y.encodeStateAsUpdateV2(local)
+    local.destroy()
+    return encodeRelayClientFrame({
+      type: 'message',
+      namespace: COLLAB_ACTIONS.yjsUpdate,
+      target: null,
+      payload
+    })
+  }
+  for (const [i, editor] of editors.entries()) editor.socket.send(update(i))
+  const count = () =>
+    editors[0]?.frames.filter(
+      (f) => f.type === 'message' && f.namespace === COLLAB_ACTIONS.yjsUpdate
+    ).length ?? 0
+  await until(() => count() >= 19, 2000)
+  const viewer = await join('reviewer', 'view')
+  viewer.socket.send(update(99))
+  const result = new Y.Doc()
+  viewer.socket.send(
+    encodeRelayClientFrame({
+      type: 'message',
+      namespace: COLLAB_ACTIONS.syncStep1,
+      target: RELAY_SERVER_PEER,
+      payload: Y.encodeStateVector(result)
+    })
+  )
+  const reply = () =>
+    viewer.frames.find((f) => f.type === 'message' && f.namespace === COLLAB_ACTIONS.syncReply)
+  await until(() => !!reply(), 2000)
+  const frame = reply()
+  if (frame?.type !== 'message') throw Error('Missing order')
+  const data = decodeRoomUpdate(frame.payload, {
+    limit: MAX_COLLAB_MESSAGE_BYTES,
+    compressed: true
+  })
+  if (!data) throw Error('Unreadable response')
+  Y.applyUpdateV2(result, data)
+  expect(result.getMap('order').size).toBe(20)
+  expect(result.getMap('order').has('line99')).toBe(false)
+  result.destroy()
+}, 15000)

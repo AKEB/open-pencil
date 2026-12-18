@@ -34,11 +34,39 @@ export function cloudHandoff(store: EditorStore) {
     async publish(slides: Slide[] | null) {
       const { discovery, server, documentId } = target()
       const endpoint = discovery.apiURL + '/presentations/'
-      const response = await cloudServerFetch(server.id)(endpoint + 'manage/' + documentId, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(slides)
-      })
+      const post = (body: string) =>
+        cloudServerFetch(server.id)(endpoint + 'manage/' + documentId, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body
+        })
+      const payload = JSON.stringify(slides)
+      const limit = 768 * 1024
+      if (payload.length > limit * 32) throw Error('Presentation exceeds 24 MiB')
+      async function publishParts() {
+        const uploadId = crypto.randomUUID()
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload))
+        const checksum = Array.from(new Uint8Array(digest), (n) =>
+          n.toString(16).padStart(2, '0')
+        ).join('')
+        for (let part = 0; part * limit < payload.length; part++) {
+          target()
+          const final = (part + 1) * limit >= payload.length
+          const response = await post(
+            JSON.stringify({
+              uploadId,
+              checksum,
+              part,
+              final,
+              chunk: payload.slice(part * limit, (part + 1) * limit)
+            })
+          )
+          if (!response.ok || final) return response
+          v.parse(v.object({ next: v.literal(part + 1) }), await response.json())
+        }
+        throw Error('Incomplete presentation')
+      }
+      const response = payload.length > limit ? await publishParts() : await post(payload)
       if (!response.ok) throw Error()
       const { token } = v.parse(
         v.object({ token: v.nullable(v.pipe(v.string(), v.uuid())) }),

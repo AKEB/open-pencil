@@ -5,12 +5,13 @@ import { computed, ref, watch } from 'vue'
 import { resolveEditorProfile } from '@open-pencil/core'
 import { worldToScreen, screenToWorld, type ViewportTransform } from '@open-pencil/core/geometry'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
+import { prototypeActions } from '@open-pencil/scene-graph/transfer'
 import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 import { useOverlayOpen } from '@open-pencil/vue/lifecycle/overlays'
 
 import { useEditorStore } from '@/app/editor/active-store'
 import {
-  prototypeIndex,
+  retargetRules,
   screens,
   wireConnection,
   ruleConnection
@@ -29,6 +30,12 @@ const node = useSceneComputed(() => {
     ? {
         id: n.id,
         owner: owner.id,
+        locked: n.locked,
+        targets: new Set(
+          Array.from(prototypeActions(n.prototypeRules))
+            .filter((a) => ['NAVIGATE', 'OVERLAY', 'SWAP'].includes(a.kind))
+            .map((a) => a.target)
+        ),
         target: n.prototypeClick ?? ruleConnection(n)?.target,
         ...getAxisAlignedWorldBounds(n, store.graph)
       }
@@ -71,16 +78,13 @@ const path = computed(() => {
   const dx = Math.max(45, Math.abs(a.x - b.x) * 0.4)
   return `M ${a.x} ${a.y} C ${a.x + dx} ${a.y} ${b.x - dx} ${b.y} ${b.x} ${b.y}`
 })
-const routes = useSceneComputed(
-  () => prototypeIndex(store.graph, store.state.currentPageId).incoming
-)
+const secondaryTarget = ref('')
 const secondary = computed(() => {
   const start = origin.value,
     selected = node.value
   if (!start || !selected) return []
   return frames.value.flatMap((f) => {
-    if (f.id === selected.target || !routes.value.get(f.id)?.some((l) => l.source === selected.id))
-      return []
+    if (f.id === selected.target || !selected.targets.has(f.id)) return []
     const b = getAxisAlignedWorldBounds(f, store.graph)
     const end = worldToScreen(props.view, { x: b.x, y: b.y + b.height / 2 })
     const gap = Math.max(45, Math.abs(start.x - end.x) * 0.4)
@@ -132,7 +136,8 @@ function point(e: PointerEvent) {
   const rect = (e.currentTarget as SVGCircleElement).ownerSVGElement!.getBoundingClientRect()
   return { x: e.clientX - rect.left, y: e.clientY - rect.top }
 }
-function begin(e: PointerEvent) {
+function begin(e: PointerEvent, sourceTarget = '') {
+  secondaryTarget.value = sourceTarget
   if (e.button !== 0) return
   active.value = false
   ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
@@ -151,8 +156,15 @@ function drop(e: PointerEvent) {
     target.id !== node.value.id &&
     handoff.edit &&
     resolveEditorProfile(store.state).edits
-  )
-    wireConnection(store, node.value.id, target.id)
+  ) {
+    const current = store.graph.getNode(node.value.id)
+    if (!current || current.locked) return
+    if (secondaryTarget.value) {
+      const rules = retargetRules(current, secondaryTarget.value, target.id)
+      if (rules)
+        store.updateNodeWithUndo(current.id, { prototypeRules: rules }, 'Retarget interaction')
+    } else wireConnection(store, node.value.id, target.id)
+  }
 }
 watch(
   () => [node.value?.id, node.value?.target] as const,
@@ -169,6 +181,18 @@ watch(
       :key="line.id"
       :d="line.d"
       data-test-id="prototype-secondary"
+      :style="{
+        pointerEvents:
+          handoff.edit && !node?.locked && resolveEditorProfile(store.state).edits
+            ? 'stroke'
+            : 'none'
+      }"
+      class="cursor-crosshair touch-none"
+      @pointerdown.stop.prevent="begin($event, line.id)"
+      @pointermove="drag && (drag = point($event))"
+      @pointerup.stop="drop"
+      @pointercancel="drag = null"
+      @lostpointercapture="drag = null"
       stroke="currentColor"
       stroke-width="2"
       stroke-dasharray="6 3"

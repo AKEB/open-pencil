@@ -256,7 +256,9 @@ function post() {
         </button>
         <span class="text-muted">{{
           row.key.startsWith('fig:')
-            ? 'Figma · ' + (ru ? 'Только чтение' : 'Read only')
+            ? 'Figma · ' +
+              (row.note.category ? row.note.category + ' · ' : '') +
+              (ru ? 'Только чтение' : 'Read only')
             : (row.group?.name ?? (ru ? 'Без категории' : 'Uncategorized'))
         }}</span>
         <p class="whitespace-pre-wrap">{{ row.note.text }}</p>

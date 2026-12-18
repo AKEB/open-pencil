@@ -93,7 +93,7 @@ jobs:
             bundles: dmg
             arch: x64
           - name: macos-apple-silicon
-            runner: macos-latest
+            runner: macos-15-intel
             target: aarch64-apple-darwin
             bundles: dmg
             arch: arm64
@@ -133,6 +133,32 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: mglabs-frontend
+      # swift-rs 1.0.9 passes the host arch to SwiftPM even for a different macOS target.
+      - name: Match the SFSymbols Swift package to the Apple Silicon target
+        if: matrix.name == 'macos-apple-silicon'
+        run: |
+          mkdir -p "$RUNNER_TEMP/swift-target"
+          cat >"$RUNNER_TEMP/swift-target/swift" <<'SCRIPT'
+          #!/bin/bash
+          set -eu
+          if [[ "$1" != build || "$PWD" != */swift/sf-symbols ]]; then exec /usr/bin/swift "$@"; fi
+          args=()
+          out=''
+          while [[ $# -gt 0 ]]; do
+            case "$1" in
+              --arch) args+=(--arch arm64); shift 2 ;;
+              --build-path) out=$2; args+=("$1" "$2"); shift 2 ;;
+              *) args+=("$1"); shift ;;
+            esac
+          done
+          /usr/bin/swift "${args[@]}"
+          # Earlier SwiftPM versions use a per-architecture output directory.
+          if [[ -n "$out" && -d "$out/arm64-apple-macosx" && ! -e "$out/x86_64-apple-macosx" ]]; then
+            ln -s arm64-apple-macosx "$out/x86_64-apple-macosx"
+          fi
+          SCRIPT
+          chmod +x "$RUNNER_TEMP/swift-target/swift"
+          echo "$RUNNER_TEMP/swift-target" >> "$GITHUB_PATH"
       - name: Build the MGLabs installer
         env:
           TARGET: ${{ matrix.target }}
@@ -186,12 +212,66 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: ${{ runner.os == 'macOS' && 7 || 90 }}
+      - name: Launch, save a working copy and reopen it on Linux
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          sudo apt-get install -y xvfb xauth xdotool
+          cp tests/fixtures/handoff/offers.fig "$RUNNER_TEMP/offers.fig"
+          xvfb-run -a bash -eu <<'SCRIPT'
+          for pass in 1 2; do
+            doc="$RUNNER_TEMP/offers.fig"
+            before=$(stat -c %y "$doc")
+            "target/$TARGET/release/OpenPencilMGLabs" "$doc" &
+            pid=$!
+            window=$(timeout 40 xdotool search --sync --onlyvisible --pid "$pid" | head -1)
+            xdotool windowfocus "$window"
+            sleep 12
+            xdotool key ctrl+a ctrl+d
+            sleep 1
+            xdotool key ctrl+s
+            sleep 6
+            kill -TERM "$pid"
+            wait "$pid" || true
+            test "$(stat -c %y "$doc")" != "$before"
+            unzip -tq "$doc"
+          done
+          SCRIPT
+      - name: Launch, save a working copy and reopen it on Windows
+        if: matrix.name == 'windows-x64'
+        continue-on-error: true
+        timeout-minutes: 3
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          $doc = Join-Path $env:RUNNER_TEMP offers.fig
+          Copy-Item tests/fixtures/handoff/offers.fig $doc
+          $keys = New-Object -ComObject WScript.Shell
+          foreach ($pass in 1,2) {
+            $before = (Get-Item $doc).LastWriteTimeUtc
+            $app = Start-Process "target/$env:TARGET/release/OpenPencilMGLabs.exe" -ArgumentList ('"' + $doc + '"') -PassThru
+            try {
+              Start-Sleep 15
+              if (!$keys.AppActivate($app.Id)) { throw 'Missing application window' }
+              $keys.SendKeys('^a^d')
+              Start-Sleep 1
+              $keys.SendKeys('^s')
+              Start-Sleep 6
+              if ((Get-Item $doc).LastWriteTimeUtc -eq $before) { throw 'No save' }
+              $zip = [IO.Compression.ZipFile]::OpenRead($doc)
+              try { if (!$zip.GetEntry('canvas.fig')) { throw 'Missing canvas' } } finally { $zip.Dispose() }
+            } finally { if (!$app.HasExited) { $app.Kill() } }
+          }
 
   mac-sign:
     needs: native
     if: github.repository == 'AKEB/open-pencil' && github.ref == 'refs/heads/mglabs/corporate-sso'
     environment: mglabs-macos-signing
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 65
     strategy:
       fail-fast: false

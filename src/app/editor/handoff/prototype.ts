@@ -85,6 +85,17 @@ export function prototypeIndex(graph: SceneGraph, page: string) {
   return { incoming, broken, owners, flows: flowsFor(frames) }
 }
 
+export function retargetRules(node: SceneNode, old: string, target: string) {
+  const rules = structuredClone(node.prototypeRules)
+  let changed = false
+  for (const action of prototypeActions(rules)) {
+    if (action.target === old && ['NAVIGATE', 'OVERLAY', 'SWAP'].includes(action.kind)) {
+      action.target = target
+      changed = true
+    }
+  }
+  return changed ? rules : undefined
+}
 export function ruleConnection(node: SceneNode) {
   if (node.prototypeClick) return
   for (const [i, r] of (node.prototypeRules ?? []).entries()) {

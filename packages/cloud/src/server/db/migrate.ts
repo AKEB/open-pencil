@@ -24,6 +24,7 @@ import * as documentDescription from './migrations/020_document_description'
 import * as slides from './migrations/021_slides'
 import * as handoff from './migrations/022_handoff'
 import * as presentation from './migrations/023_presentation'
+import * as upload from './migrations/024_presentation_upload'
 import type { CloudDatabase } from './tables'
 
 /**
@@ -57,7 +58,8 @@ const migrations: Record<string, CloudMigration> = {
   '020_document_description': documentDescription,
   '021_slides': slides,
   '022_handoff': handoff,
-  '023_presentation': presentation
+  '023_presentation': presentation,
+  '024_presentation_upload': upload
 }
 
 /** Cloud's migrations, in order. */

@@ -8,6 +8,7 @@ import { nativeCode } from '@/app/editor/handoff/native'
 import { pixelDiff, layerDifferences } from '@/app/editor/handoff/pixels'
 import { rulesFor } from '@/app/editor/handoff/playback'
 import { scrollDistance, scrollScene, smartTween, sceneFor } from '@/app/editor/handoff/playback'
+import { retargetRules } from '@/app/editor/handoff/prototype'
 
 test('a moving knob still takes the short rotation path when a label appears', () => {
   const g = new SceneGraph()
@@ -314,4 +315,18 @@ test('B56 · changing a nested card shortcut does not change a sibling instance'
   expect(
     children.map((n) => rulesFor(g, n).find((r) => r.trigger === 'ON_CLICK')?.actions[0].target)
   ).toEqual(['payment', 'back'])
+})
+
+test('B76 · replacing the help overlay leaves checkout and original undo data alone', () => {
+  const g = new SceneGraph()
+  const source = g.createNode('FRAME', g.getPages()[0].id, {
+    prototypeClick: 'checkout',
+    prototypeRules: [
+      { trigger: 'ON_HOVER', actions: [{ kind: 'OVERLAY', target: 'help', duration: 250 }] }
+    ]
+  })
+  const rules = retargetRules(source, 'help', 'support')
+  expect(rules?.[0].actions[0]).toMatchObject({ kind: 'OVERLAY', target: 'support', duration: 250 })
+  expect(source.prototypeClick).toBe('checkout')
+  expect(source.prototypeRules[0].actions[0].target).toBe('help')
 })

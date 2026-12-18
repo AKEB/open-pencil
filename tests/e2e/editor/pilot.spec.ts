@@ -16,11 +16,13 @@ const editor = {
 const id = (key: string) => editor.page.getByTestId(key)
 test.beforeEach(async ({ page }) => {
   currentPage = page
+  if (test.info().title.startsWith('B23')) await page.clock.install()
   await page.goto('/?test')
   await new CanvasHelper(page).waitForInit()
   await editor.page.evaluate(() => {
     window.showSaveFilePicker = undefined
   })
+  const offers = test.info().title.startsWith('B75')
   const tour = test.info().title.startsWith('B37')
   const rooms = test.info().title.startsWith('B28') || test.info().title.endsWith('in rooms')
   const booking = test.info().title.startsWith('B21')
@@ -28,20 +30,30 @@ test.beforeEach(async ({ page }) => {
     await readFile(
       testPath(
         'fixtures',
-        tour
-          ? 'handoff/tour.fig'
-          : rooms
-            ? 'handoff/rooms.fig'
-            : booking
-              ? 'handoff/booking.fig'
-              : 'handoff/pilot.fig'
+        offers
+          ? 'handoff/offers.fig'
+          : tour
+            ? 'handoff/tour.fig'
+            : rooms
+              ? 'handoff/rooms.fig'
+              : booking
+                ? 'handoff/booking.fig'
+                : 'handoff/pilot.fig'
       )
     )
   )
   await expect(
     editor.page
       .getByText(
-        tour ? 'Tour 45' : rooms ? 'Выбор переговорной' : booking ? 'Участники' : 'Basket',
+        offers
+          ? 'Offers'
+          : tour
+            ? 'Tour 45'
+            : rooms
+              ? 'Выбор переговорной'
+              : booking
+                ? 'Участники'
+                : 'Basket',
         { exact: true }
       )
       .first()
@@ -213,7 +225,7 @@ test('B15 · recipient can pay and go back with no network or private screen', a
   })
   await viewer.route('**/*', (route) => route.abort())
   await viewer.setContent(html)
-  await expect(viewer.locator('main[data-up="-1"] img')).toHaveCount(2)
+  await expect(viewer.locator('main[data-up="-1"][data-left="-1"] img')).toHaveCount(2)
   const before = await viewer.locator('img:visible').getAttribute('src')
   await viewer.keyboard.press('PageDown')
   expect((await viewer.locator('img:visible').getAttribute('src')) === before).toBe(false)
@@ -392,7 +404,17 @@ test('B23 · developer reviews a GitLab revision and replaces two mappings toget
   await expect(library.getByRole('alert')).toBeVisible()
   await expect(library.getByText('Apply mappings')).toHaveCount(0)
   await library.getByLabel('Expected commit').fill(hash)
+  await library.getByRole('checkbox').check()
+  const check = page.waitForRequest(
+    (request) => request.url().startsWith('https://gitlab.example/') && request.method() === 'GET'
+  )
+  await page.clock.fastForward(301000)
+  const request = await check
+  expect(request.headers()['private-token']).toBeUndefined()
+  expect(decodeURIComponent(request.url())).toContain('/repository/files/design/mapping.json')
+  await expect(library.getByText('Apply mappings')).toBeVisible()
   await library.getByLabel('GitLab token').fill('fake-test-token')
+  await expect(library.getByRole('checkbox')).not.toBeChecked()
   await library.getByText('Read from GitLab').click()
   await expect(library).toContainText(hash)
   await expect(library.getByLabel('GitLab token')).toHaveValue('')
@@ -598,3 +620,36 @@ for (const [fixture, frame] of [
     )
   })
 }
+
+test('B75 · shopper scrolls horizontally, uses A to confirm and sees a timed receipt even offline', async ({
+  page,
+  browser
+}) => {
+  await id('mode-prototype').click()
+  await id('layers-item').filter({ hasText: 'Offers' }).first().click()
+  await expect(id('prototype-secondary')).toHaveCount(1)
+  await page
+    .locator('summary')
+    .filter({ hasText: /Share flow/ })
+    .click()
+  page.once('dialog', (d) => d.accept())
+  const [file] = await Promise.all([page.waitForEvent('download'), id('prototype-html').click()])
+  const viewer = await browser.newPage({ offline: true })
+  try {
+    await viewer.setContent(await readFile(await file.path(), 'utf8'))
+    const first = viewer.getByAltText('Screen 1', { exact: true })
+    await expect(first).toBeVisible()
+    await viewer.keyboard.press('ArrowRight')
+    await expect(first).toBeHidden()
+    await viewer.keyboard.press('ArrowLeft')
+    await expect(first).toBeVisible()
+    await viewer.keyboard.press('a')
+    await expect(first).toBeHidden()
+    const confirmation = await viewer.locator('main:visible img').getAttribute('src')
+    await expect(viewer.locator('main:visible img')).not.toHaveAttribute('src', confirmation ?? '')
+    await viewer.getByRole('button', { name: 'Restart' }).click()
+    await expect(first).toBeVisible()
+  } finally {
+    await viewer.close()
+  }
+})

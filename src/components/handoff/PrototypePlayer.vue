@@ -229,9 +229,34 @@ function run(source: SceneNode, actions: Step[], explicit: boolean, timed = fals
       }
       if (a.kind === 'SCROLL_TO') {
         const root = g.getNode(top.value)!
-        if (descendants(g, root).includes(dest))
-          scroll(scrollDistance(g, root, dest), scrollDistance(g, root, dest, 'x'))
-        else error.value = true
+        if (!descendants(g, root).includes(dest)) error.value = true
+        else {
+          let child = dest
+          let parent = g.getNode(dest.parentId ?? '')
+          while (parent) {
+            if (parent === root || (parent.type === 'FRAME' && parent.clipsContent)) {
+              for (const axis of ['x', 'y'] as const) {
+                const key = axis + parent.id
+                const offset = offsets.get(key) ?? 0
+                const next = scrollScene(
+                  g,
+                  parent,
+                  scrollDistance(g, parent, child, axis),
+                  offset,
+                  axis,
+                  origins[axis]
+                )
+                if (next !== offset) {
+                  offsets.set(key, next)
+                  revision.value++
+                }
+              }
+              child = parent
+            }
+            if (parent === root) break
+            parent = g.getNode(parent.parentId ?? '')
+          }
+        }
         continue
       }
       if (a.kind === 'SWAP_STATE') {

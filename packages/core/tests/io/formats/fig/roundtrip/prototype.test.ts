@@ -316,3 +316,21 @@ test('B43 · changing a neighbouring card twice preserves a voice shortcut and a
     expect(graph.getNode(card.id)?.source.fig.rawNodeFields).toMatchObject(metadata)
   }
 })
+
+test('B78 · one hundred saves while revising a price preserve the checkout route', async () => {
+  await initCodec()
+  const editor = createEditor()
+  let graph = editor.graph
+  const page = graph.getPages()[0].id
+  const pay = graph.createNode('FRAME', page, { name: 'Pay' })
+  const cart = graph.createNode('FRAME', page, { name: 'Cart', prototypeClick: pay.id })
+  const price = graph.createNode('TEXT', cart.id, { text: '0' })
+  for (let i = 1; i <= 100; i++) {
+    graph.updateNode(price.id, { text: String(i) })
+    graph = await parseFigFile((await exportFigFile(graph)).slice().buffer)
+    expect(graph.getNode(cart.id)?.prototypeClick).toBe(pay.id)
+    expect(graph.getNode(price.id)?.text).toBe(String(i))
+    expect(graph.getNode(pay.id)?.name).toBe('Pay')
+  }
+  editor.dispose()
+}, 60000)

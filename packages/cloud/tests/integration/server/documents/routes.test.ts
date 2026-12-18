@@ -422,9 +422,37 @@ test('presentation serves only raster screens to members and revokes the old lin
       .execute()
     expect((await ctx.app.request(url)).status).toBe(404)
     expect((await ctx.app.request(base + '2?trail=0,1')).status).toBe(404)
-    const replacement = await send(
-      Array.from({ length: 45 }, (_, i) => slide(i === 44 ? -1 : i + 1))
+    const existing = await send([frame])
+    const previousToken = v.parse(v.object({ token: v.string() }), await existing.json()).token
+    const previousUrl = '/api/presentations/' + previousToken + '/0'
+    const screens = Array.from({ length: 45 }, (_, i) => slide(i === 44 ? -1 : i + 1))
+    if (!screens[1]) throw Error('No second screen')
+    screens[1].image = 'data:image/png;base64,iVBORw0KGgo' + 'A'.repeat(1200000)
+    const payload = JSON.stringify(screens)
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload))
+    const checksum = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join(
+      ''
     )
+    const uploadId = crypto.randomUUID()
+    const chunk = (part: number) => ({
+      uploadId,
+      checksum,
+      chunk: payload.slice(450000 * part, 450000 * (part + 1)),
+      part,
+      final: part === 2
+    })
+    expect((await send(chunk(0))).status).toBe(200)
+    expect((await send(chunk(2))).status).toBe(409)
+    ctx.setActor({ userId: 'stranger', name: 'B', email: 'b@example.com' })
+    expect((await send(chunk(1))).status).toBe(404)
+    ctx.setActor(actor)
+    expect((await send(chunk(1))).status).toBe(200)
+    expect((await send({ ...chunk(2), chunk: 'corrupt' })).status).toBe(400)
+    expect((await ctx.app.request(url)).status).toBe(404)
+    expect((await ctx.app.request(previousUrl)).status).toBe(200)
+    const replacement = await send(chunk(2))
+    expect((await ctx.app.request(previousUrl)).status).toBe(404)
+    expect((await send(chunk(2))).status).toBe(409)
     expect(replacement.status).toBe(200)
     const fresh = v.parse(v.object({ token: v.string() }), await replacement.json()).token
     expect((await ctx.app.request(url)).status).toBe(404)

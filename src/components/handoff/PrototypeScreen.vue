@@ -191,10 +191,41 @@ function hit(e: MouseEvent) {
 let down: { x: number; y: number; node: SceneNode } | undefined
 let hover: SceneNode | undefined
 const swipe = ref<{ x: number; y: number }>()
+const preview = ref('')
+let generation = 0
+function clearSwipe() {
+  generation++
+  if (preview.value) release(preview.value)
+  preview.value = ''
+  swipe.value = undefined
+}
+onBeforeUnmount(clearSwipe)
+async function previewDrag(source: SceneNode) {
+  const action = rulesFor(props.graph, source).find((rule) => rule.trigger === 'DRAG')?.actions[0]
+  if (action?.kind !== 'NAVIGATE' || !action.target || reduced.value === 'reduce') return
+  const frame = props.graph.getNode(action.target)
+  if (!frame || frame.type !== 'FRAME' || !frame.visible || frame.internalOnly) return
+  const request = ++generation
+  try {
+    const bytes = await store.renderExportImage(
+      [frame.id],
+      Math.min(1, 1440 / Math.max(frame.width, frame.height)),
+      'PNG',
+      page,
+      { useAbsoluteBounds: true, scene: props.graph }
+    )
+    if (!bytes || request !== generation || !swipe.value) return
+    const src = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))
+    held.add(src)
+    preview.value = src
+  } catch {
+    // A failed preview does not prevent navigation on release.
+  }
+}
 function finishSwipe(event: PointerEvent) {
   const gesture = swipe.value,
     source = down?.node
-  swipe.value = undefined
+  clearSwipe()
   down = undefined
   if (gesture && source && event.type === 'pointerup' && Math.hypot(gesture.x, gesture.y) >= 14)
     emit('trigger', source, 'DRAG', false)
@@ -205,12 +236,12 @@ watch(
   () => {
     if (down) dragged = true
     down = undefined
-    swipe.value = undefined
+    clearSwipe()
     hover = undefined
   }
 )
 function press(e: PointerEvent) {
-  if (!props.active || e.button !== 0) return
+  if (!props.active || !e.isPrimary || e.button !== 0) return
   dragged = false
   down = { x: e.clientX, y: e.clientY, node: hit(e) }
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
@@ -230,6 +261,7 @@ function move(e: PointerEvent) {
       while (source) {
         if (rulesFor(props.graph, source).some((rule) => rule.trigger === 'DRAG')) {
           swipe.value = { x: 0, y: 0 }
+          void previewDrag(source)
           break
         }
         if (source.id === props.frame.id) break
@@ -284,6 +316,13 @@ function click(e: MouseEvent) {
       ref="previous"
       :src="last"
       alt=""
+      class="pointer-events-none absolute inset-0 size-full"
+    />
+    <img
+      v-if="preview"
+      :src="preview"
+      alt=""
+      draggable="false"
       class="pointer-events-none absolute inset-0 size-full"
     />
     <img

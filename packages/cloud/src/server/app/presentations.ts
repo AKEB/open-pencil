@@ -5,6 +5,13 @@ import { Hono } from 'hono'
 import type { Kysely } from 'kysely'
 import * as v from 'valibot'
 
+const partSchema = v.strictObject({
+  uploadId: v.pipe(v.string(), v.uuid()),
+  checksum: v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/)),
+  part: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(31)),
+  chunk: v.pipe(v.string(), v.minLength(1), v.maxLength(768 * 1024), v.regex(/^[ -~]+$/)),
+  final: v.boolean()
+})
 const percent = v.pipe(v.number(), v.minValue(0), v.maxValue(100))
 const id = v.pipe(v.string(), v.uuid())
 const schema = v.pipe(
@@ -39,10 +46,63 @@ export function presentations(db: Kysely<CloudDatabase>) {
       return c.notFound()
     const rights = await resolveDocumentAccess(db, author, documentId)
     if (!rights?.canManageSharing || rights.permission !== 'edit') return c.notFound()
-    const body: unknown = await c.req.json().catch(() => undefined)
+    let body: unknown = await c.req.json().catch(() => undefined)
     if (body === null) {
-      await db.deleteFrom('documentPresentation').where('documentId', '=', documentId).execute()
+      await db.transaction().execute(async (tx) => {
+        await tx.deleteFrom('presentationUpload').where('documentId', '=', documentId).execute()
+        await tx.deleteFrom('documentPresentation').where('documentId', '=', documentId).execute()
+      })
       return c.json({ token: null })
+    }
+    const staged = v.safeParse(partSchema, body)
+    if (staged.success) {
+      const { uploadId, part, chunk, final, checksum } = staged.output
+      const expires = new Date(Date.now() + 600000)
+      if (part === 0) {
+        if (final) return c.json({ error: 'Unexpected final part' }, 400)
+        await db.deleteFrom('presentationUpload').where('expires', '<', new Date()).execute()
+        const values = { author, uploadId, payload: chunk, checksum, nextPart: 1, expires }
+        await db
+          .insertInto('presentationUpload')
+          .values({ documentId, ...values })
+          .onConflict((o) => o.column('documentId').doUpdateSet(values))
+          .execute()
+        return c.json({ next: 1 })
+      }
+      const prev = await db
+        .selectFrom('presentationUpload')
+        .select('payload')
+        .where('documentId', '=', documentId)
+        .where('author', '=', author)
+        .where('uploadId', '=', uploadId)
+        .where('checksum', '=', checksum)
+        .where('nextPart', '=', part)
+        .where('expires', '>', new Date())
+        .executeTakeFirst()
+      if (!prev) return c.json({ error: 'Upload expired or replaced' }, 409)
+      const payload = prev.payload + chunk
+      if (!final) {
+        const update = await db
+          .updateTable('presentationUpload')
+          .set({ nextPart: part + 1, payload, expires })
+          .where('documentId', '=', documentId)
+          .where('uploadId', '=', uploadId)
+          .where('author', '=', author)
+          .where('checksum', '=', checksum)
+          .where('nextPart', '=', part)
+          .executeTakeFirst()
+        if (!update.numUpdatedRows) return c.json({ error: 'Upload conflict' }, 409)
+        return c.json({ next: part + 1 })
+      }
+      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload))
+      if (
+        Array.from(new Uint8Array(hash), (x) => x.toString(16).padStart(2, '0')).join('') !==
+        checksum
+      )
+        return c.json({ error: 'Checksum mismatch' }, 400)
+      const decoded = v.safeParse(v.pipe(v.string(), v.parseJson()), payload)
+      if (!decoded.success) return c.json({ error: 'Invalid payload' }, 400)
+      body = decoded.output
     }
     const parsed = v.safeParse(schema, body)
     if (
@@ -56,11 +116,26 @@ export function presentations(db: Kysely<CloudDatabase>) {
       payload: JSON.stringify(parsed.output),
       expires: new Date(Date.now() + 86400000)
     }
-    await db
-      .insertInto('documentPresentation')
-      .values({ ...row, documentId })
-      .onConflict((o) => o.column('documentId').doUpdateSet(row))
-      .execute()
+    const saved = await db.transaction().execute(async (tx) => {
+      let cleanup = tx.deleteFrom('presentationUpload').where('documentId', '=', documentId)
+      if (staged.success) {
+        const { uploadId, checksum, part } = staged.output
+        cleanup = cleanup
+          .where('uploadId', '=', uploadId)
+          .where('author', '=', author)
+          .where('checksum', '=', checksum)
+          .where('nextPart', '=', part)
+      }
+      const removed = await cleanup.executeTakeFirst()
+      if (staged.success && !removed.numDeletedRows) return false
+      await tx
+        .insertInto('documentPresentation')
+        .values({ ...row, documentId })
+        .onConflict((o) => o.column('documentId').doUpdateSet(row))
+        .execute()
+      return true
+    })
+    if (!saved) return c.json({ error: 'Upload conflict' }, 409)
     return c.json({ token: row.token })
   })
   app.get('/:token/:page', async (c) => {
