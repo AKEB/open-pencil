@@ -156,7 +156,7 @@ jobs:
           # search path instead of relying on swift-rs guessing the host triple.
           archive=$(find "$out" -type f -name libSFSymbols.a -print -quit)
           test -n "$archive"
-          lipo -verify_arch arm64 "$archive"
+          lipo "$archive" -verify_arch arm64
           cp "$archive" "$RUNNER_TEMP/swift-target/libSFSymbols.a"
           SCRIPT
           chmod +x "$RUNNER_TEMP/swift-target/swift"
