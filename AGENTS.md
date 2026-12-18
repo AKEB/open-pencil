@@ -54,6 +54,12 @@ This file holds the repository map and the rules that apply everywhere. Rules fo
 
 Before a PR run `bun run check`, `bun run format`, `bun run test:unit`, and `bun run test`.
 
+## Release versions
+
+- The root `package.json` owns the release version. Run `bun run version:sync X.Y.Z` (or `X.Y.Z-beta.N`) once. With no argument it propagates an existing root edit. Commit all resulting changes together.
+- `bun run version:check` verifies both desktop Tauri configs, the desktop Rust crate, product workspaces under `packages/`, and both lockfiles. Docs, internal tools and the independent HTML engine Rust crate have separate versions.
+- Run `bun run hooks:install` with Git 2.54+ and Node on clone and after changes to the checker. It installs a copy under the Git directory. The local pre-push hook checks every outgoing `v*` tag against its target commit alongside Git LFS. GitHub Actions checks tags again before release builds and app deployment. Tag the synchronized commit as `vX.Y.Z` or `vX.Y.Z-beta.N`. See `tools/AGENTS.md` for release steps.
+
 ## Package boundaries
 
 - Across package/app boundaries import the owning package's public exports, never workspace internals or forwarding-only shims; a `@open-pencil/<pkg>/<subpath>` import must name a subpath that package's `exports` declares, since the repository's TypeScript paths resolve any subpath here (`@open-pencil/imports/no-cross-package-source`). `@open-pencil/scene-graph` owns graph types and primitives; `@open-pencil/kiwi` owns low-level Kiwi/FIG helpers; `@open-pencil/core`'s root is the editor, and its other domains are the subpaths listed in `packages/core/package.json`.

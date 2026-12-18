@@ -1,6 +1,6 @@
 {
   "name": "open-pencil-app",
-  "version": "0.17.0",
+  "version": "0.17.2",
   "private": true,
   "license": "MIT",
   "workspaces": [
@@ -67,6 +67,9 @@
   ],
   "type": "module",
   "scripts": {
+    "version:sync": "node tools/release/release-packages/src/release-version.mjs sync",
+    "version:check": "node tools/release/release-packages/src/release-version.mjs check",
+    "hooks:install": "node tools/release/release-packages/src/release-version.mjs install-hooks",
     "postinstall": "bun tools/release/fork-releases/src/cli.ts fetch",
     "fork:pin": "bun tools/release/fork-releases/src/cli.ts pin",
     "dev": "vite",

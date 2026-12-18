@@ -2,9 +2,12 @@ import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const [, , dir, version] = process.argv
+const { version: current } = JSON.parse(
+  readFileSync(new URL('../../package.json', import.meta.url), 'utf8')
+)
+const [, , dir, version = current] = process.argv
 if (!dir || !/^\d+\.\d+\.\d+$/.test(version))
-  throw Error('Usage: node build.mjs <installer-directory> <version>')
+  throw Error('Usage: node build.mjs <installer-directory> [version]')
 const checksums = []
 function installer(platform, extension, label) {
   const file = `OpenPencil-MGLabs_${version}_${platform}.${extension}`

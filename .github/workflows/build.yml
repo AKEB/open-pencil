@@ -46,6 +46,9 @@ jobs:
           ref: ${{ github.workflow_sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify versions in the tagged commit
+        if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+        run: node tools/release/release-packages/src/release-version.mjs check-tag "$GITHUB_REF_NAME" "$GITHUB_SHA"
       - uses: ./.github/actions/setup/workspace
       - id: release
         name: Resolve immutable source and native matrix
@@ -54,6 +57,12 @@ jobs:
           NIGHTLY: ${{ github.event_name == 'schedule' || inputs.nightly }}
           GH_TOKEN: ${{ github.token }}
         run: bun tools/release/release-packages/src/native/resolve.ts
+      - name: Verify manually selected release
+        if: github.event_name == 'workflow_dispatch' && steps.release.outputs.kind == 'release'
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          SOURCE: ${{ steps.release.outputs.source }}
+        run: node tools/release/release-packages/src/release-version.mjs check-tag "$TAG" "$SOURCE"
 
   frontend:
     needs: plan

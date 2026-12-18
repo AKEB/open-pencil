@@ -25,6 +25,8 @@ jobs:
         with:
           node-version: 26.x
           package-manager-cache: false
+      - name: Verify desktop and workspace versions
+        run: node tools/release/release-packages/src/release-version.mjs check
       - uses: ./.github/actions/setup/workspace
         with:
           cache-scope: mglabs-desktop
@@ -156,7 +158,7 @@ jobs:
           else
             grep -Eiq 'x86[_-]64|amd64' <<< "$description"
           fi
-          version=$(node -p 'require("./desktop/tauri.mglabs.conf.json").version')
+          version=$(node -p 'require("./package.json").version')
           mkdir -p installers
           case "$RUNNER_OS" in
             Windows) extensions=(exe) ;;

@@ -2,10 +2,10 @@
 
 Use the six OpenPencil-MGLabs archives from the corporate desktop workflow.
 Check each archive against its GitHub Actions digest and extract all eight
-installers into one staging directory. For run 45852200759 the version is 0.17.0.
+installers into one staging directory. The generator reads the root `package.json` version by default. Pass an explicit version only for a historical release.
 
 ```sh
-node mglabs/downloads/build.mjs /path/to/staging 0.17.0
+node mglabs/downloads/build.mjs /path/to/staging
 ```
 
 Copy the versioned installers and SHA256SUMS to /opt/figma/downloads on

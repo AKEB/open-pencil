@@ -1,6 +1,6 @@
 # Desktop (Tauri v2)
 
-Check `desktop/Cargo.toml`, `desktop/capabilities/**`, and `desktop/tauri.conf.json` before adding desktop capabilities. Release versions are also set in `desktop/tauri.conf.json` and `desktop/Cargo.toml` (`tools/AGENTS.md`, Releases).
+Check `desktop/Cargo.toml`, `desktop/capabilities/**`, and `desktop/tauri.conf.json` before adding desktop capabilities. Use `bun run version:sync X.Y.Z` at the repo root to update both Tauri configs, Cargo and JS versions together (see root `AGENTS.md`).
 
 - File system and shell permissions must be configured explicitly; a vague "Internal error" save failure usually means a missing permission.
 - Dev tools: add or use a menu item to toggle them; do not rely on keyboard shortcuts.
