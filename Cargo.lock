@@ -3767,7 +3767,7 @@ dependencies = [
 
 [[package]]
 name = "open_pencil"
-version = "0.18.1"
+version = "0.18.2"
 dependencies = [
  "fix-path-env",
  "fontique 0.11.1",
