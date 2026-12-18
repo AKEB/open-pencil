@@ -1,6 +1,6 @@
 {
   "name": "@open-pencil/test-support",
-  "version": "0.17.2",
+  "version": "0.18.0",
   "private": true,
   "description": "Test helpers shared by more than one owner's tests: assertions, paths, test doubles, the heavy-test switch, and .fig and font fixtures. Owner-specific helpers stay in that owner's tests/helpers.",
   "license": "MIT",

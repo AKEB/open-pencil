@@ -85,6 +85,8 @@ export default defineConfig({
       testIgnore: ['**/native/**', '**/storybook/**'],
       testMatch: [
         '**/*.webkit.spec.ts',
+        '**/editor/handoff.spec.ts',
+        '**/editor/pilot.spec.ts',
         '**/design/panel.spec.ts',
         '**/design/retained-panel.spec.ts',
         '**/export/basic.spec.ts',

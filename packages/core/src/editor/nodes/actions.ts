@@ -16,6 +16,7 @@ import {
   applyBoundVisibilityEdit,
   bindsVisibility
 } from '#core/editor/components/authoring/visibility-edit'
+import { recordEdit } from '#core/editor/history/edit'
 import { createLayoutModeActions } from '#core/editor/layout-mode'
 import { createNudgeActions } from '#core/editor/nudge'
 import { refitContainers, refitGroupsAroundLayers } from '#core/editor/structure/group/bounds'
@@ -173,6 +174,31 @@ export function createNodeActions(ctx: EditorContext) {
 
   return {
     updateNode,
+    writeHandoff(
+      changes: {
+        id: string
+        key:
+          | 'mapping'
+          | 'anchor'
+          | 'measures'
+          | 'links'
+          | 'baseline'
+          | `note:${string}`
+          | `category:${string}`
+        value: string | null
+      }[]
+    ) {
+      const pluginId = 'mglabs-handoff'
+      recordEdit(ctx, { label: 'Update handoff', ownStep: true }, () => {
+        for (const { id, key, value } of changes) {
+          const node = ctx.graph.getNode(id)
+          if (!node) throw Error('Missing handoff layer')
+          const pluginData = node.pluginData.filter((p) => p.pluginId !== pluginId || p.key !== key)
+          if (value !== null) pluginData.push({ pluginId, key, value })
+          ctx.graph.updateNode(id, { pluginData })
+        }
+      })
+    },
     ...previewActions,
     updateNodeWithUndo,
     setOpacity,

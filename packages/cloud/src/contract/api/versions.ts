@@ -3,6 +3,9 @@ import * as v from 'valibot'
 
 import { documentSummarySchema } from '../documents'
 import {
+  layerQuery,
+  baselineResponse,
+  setBaselineSchema,
   documentVersionDownloadSchema,
   documentVersionResponseSchema,
   documentVersionsSchema,
@@ -25,6 +28,14 @@ const versionPageQuerySchema = v.object({
 
 /** A document's version history: listing, naming, opening, restoring, and duplicating versions. */
 export const versionsContract = {
+  baseline: route
+    .meta(at('GET', '/documents/{documentId}/baseline'))
+    .input(v.object({ params: documentParamsSchema, query: layerQuery }))
+    .output(baselineResponse),
+  setBaseline: route
+    .meta(at('POST', '/documents/{documentId}/baseline'))
+    .input(v.object({ params: documentParamsSchema, body: setBaselineSchema }))
+    .output(baselineResponse),
   list: route
     .meta(at('GET', '/documents/{documentId}/versions'))
     .input(v.object({ params: documentParamsSchema, query: versionPageQuerySchema }))

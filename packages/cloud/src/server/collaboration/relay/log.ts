@@ -1,7 +1,10 @@
 import { sumBy } from 'es-toolkit'
 
+import { TREE_FORMAT } from '@open-pencil/collab'
+
 import type { CollaborationRoomIdentity, CollaborationStateStore } from './persistence'
 import { roomStateFromSaved, savedState, savedUpdates, type RoomState } from './state'
+import { upgradeRoom } from './upgrade'
 
 /**
  * When a room folds its log into a fresh snapshot: after this many updates or bytes logged, though a
@@ -42,6 +45,15 @@ export async function openRoomLog(
   limits: RoomLogLimits
 ): Promise<{ state: RoomState; log: RoomLog }> {
   const saved = await store.load(room)
+  if (saved.snapshotFormat !== undefined && saved.snapshotFormat > TREE_FORMAT)
+    throw Error('Newer collaboration snapshot')
+  const delta =
+    saved.snapshotFormat === TREE_FORMAT ? undefined : upgradeRoom(saved.snapshot, saved.updates)
+  if (delta) {
+    await store.append(room, saved.sequence + 1, delta)
+    saved.sequence += 1
+    saved.updates = [...saved.updates, delta]
+  }
   const state = roomStateFromSaved(saved.snapshot, saved.updates)
 
   /** Updates since the last save, which the next one logs. */

@@ -148,3 +148,15 @@ export function parseVariableFormula(
   )
   return { value, resolved }
 }
+
+/** Session expressions can read their assignment target, e.g. {count} + 1. */
+export function parsePrototypeExpression(
+  graph: SceneGraph,
+  source: string,
+  expected: FormulaValueType
+) {
+  const parsed = parseFormulaSyntax(source, (name) => resolveReference(graph, '', name))
+  if (parsed.type !== expected)
+    throw new VariableFormulaError('Expected ' + expected + ', got ' + parsed.type)
+  return parsed.node
+}

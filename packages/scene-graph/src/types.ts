@@ -949,6 +949,22 @@ export interface SceneNode {
   shapeWithTextType: ShapeWithTextType
   /** What a slide keeps besides its layers; null on other layers. */
   slide: SlideSettings | null
+  /** Instant click destination, 'back' or a layer id. Other interactions stay in the source. */
+  prototypeClick: string | null
+  /** A named starting point on a design frame. */
+  prototypeStart: string | null
+  prototypeRules: {
+    ruleId?: string
+    trigger: string
+    delay?: number
+    key?: number
+    slot?: number
+    actions: PrototypeAction[]
+  }[]
+  prototypeMotion: { motion: string; duration: number; easing: string } | null
+  prototypeOverlay: { anchor: string; outside: boolean; dim: number } | null
+  prototypeFixed: boolean
+  prototypePosition: string | null
   /** The height a shape with text was given; it grows past it to fit its label. 0 is unset. */
   shapeUserHeight: number
   /**
@@ -1116,6 +1132,22 @@ export interface Easing {
   spring?: Spring
 }
 
+export interface PrototypeAction {
+  /** Position in the imported parent array, independent of subsequent edits. */
+  sourceIndex?: number
+  kind: string
+  target?: string
+  url?: string
+  motion?: string
+  duration?: number
+  easing?: string
+
+  variableId?: string
+  value?: VariableFormulaNode
+  collectionId?: string
+  modeId?: string
+  branches?: { sourceIndex?: number; condition?: VariableFormulaNode; actions: PrototypeAction[] }[]
+}
 export interface VariableAlias {
   aliasId: string
 }

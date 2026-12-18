@@ -19,6 +19,7 @@ import { createCloudCORS } from './cors'
 import { requireMinimumEditor } from './editors'
 import { preventIndexing, robotsText } from './indexing'
 import { createAppRateLimiters } from './limiters'
+import { presentations } from './presentations'
 import { createAppRouters } from './routes'
 import { createAppServices, type CloudServices } from './services'
 
@@ -121,6 +122,7 @@ export function createCloudApp(services: CloudServices) {
       .use('/api/*', checks.requireActiveActor)
       .route(ADMIN_API_PATH, routers.admin)
       .use('/api/*', limiters.authenticatedMutationLimiter)
+      .route('/api/presentations', presentations(services.database))
       .route('/api', routers.cloudAPI)
   )
 }

@@ -45,7 +45,8 @@ export const RELAY_CLOSE = {
  */
 export const RELAY_HEARTBEAT = { ping: 'ping', pong: 'pong' } as const
 
-const CLIENT_AUTH = 0
+// Format 7 has a distinct handshake so older relays and clients reject each other.
+const CLIENT_AUTH = 7
 const CLIENT_MESSAGE = 1
 const CLIENT_FRAGMENT = 2
 const SERVER_WELCOME = 0

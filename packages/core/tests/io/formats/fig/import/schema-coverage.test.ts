@@ -384,17 +384,17 @@ describe('Figma Kiwi schema coverage', () => {
     expect(
       Object.fromEntries([...buckets].map(([bucket, items]) => [bucket, items.length]))
     ).toEqual({
-      modeled: 128,
+      modeled: 135,
       schemaTag: 60,
       internalBookkeeping: 16,
-      rawPreserved: 48,
+      rawPreserved: 47,
       styleLibraryMetadata: 39,
       componentInstanceMetadata: 33,
       textMetadata: 20,
       slideFigjamMetadata: 40,
-      visualGeometryMetadata: 46,
-      layoutMetadata: 36,
-      prototypeConnectorMetadata: 34,
+      visualGeometryMetadata: 44,
+      layoutMetadata: 35,
+      prototypeConnectorMetadata: 31,
       variableDevMetadata: 14,
       widgetMetadata: 11,
       codeCmsAiMetadata: 73,
@@ -407,6 +407,17 @@ describe('Figma Kiwi schema coverage', () => {
     const rawPreserved = new Set<string>(FIGMA_RAW_NODE_FIELD_KEYS)
     const covered = (name: string) => modeled.has(name) || rawPreserved.has(name)
 
+    for (const key of [
+      'prototypeInteractions',
+      'prototypeStartingPoint',
+      'overlayPositionType',
+      'overlayBackgroundInteraction',
+      'overlayBackgroundAppearance',
+      'scrollBehavior',
+      'annotations',
+      'annotationCategories'
+    ])
+      expect(covered(key)).toBe(true)
     expect(covered('fillPaints')).toBe(true)
     expect(covered('strokePaints')).toBe(true)
     expect(covered('effects')).toBe(true)

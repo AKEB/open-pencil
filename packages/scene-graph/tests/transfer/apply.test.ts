@@ -121,3 +121,89 @@ test('a style named by an ID the target already uses for another style comes in 
   expect(named(pasted?.fillStyleId)).toBe('Incoming')
   expect(named('1:42')).toBe('Existing')
 })
+
+test('cross-file prototype links use transferred IDs and do not capture unrelated destinations', () => {
+  const source = new SceneGraph()
+  const target = new SceneGraph()
+  const a = source.createNode('FRAME', source.getPages()[0].id, {
+    prototypeStart: 'Checkout',
+    prototypePosition: 'W'
+  })
+  const b = source.createNode('FRAME', source.getPages()[0].id, { prototypeClick: 'back' })
+  source.createNode('RECTANGLE', a.id, {
+    prototypeClick: b.id,
+    prototypeRules: [{ trigger: 'ON_HOVER', actions: [{ kind: 'OVERLAY', target: b.id }] }]
+  })
+  const transfer = (rootIds: string[]) => {
+    const plan = prepareGraphTransfer({
+      source,
+      target,
+      parentId: target.getPages()[0].id,
+      rootIds,
+      dependencyPageIds: []
+    })
+    applyGraphTransfer(target, plan)
+    return plan.rootIds
+  }
+  const [first, second] = transfer([a.id, b.id])
+  expect(target.getNode(first)).toMatchObject({
+    prototypeStart: 'Checkout',
+    prototypePosition: 'W'
+  })
+  expect(target.getChildren(first)[0].prototypeClick).toBe(second)
+  expect(target.getChildren(first)[0].prototypeRules[0].actions[0].target).toBe(second)
+  expect(target.getNode(second)?.prototypeClick).toBe('back')
+  const [single] = transfer([a.id])
+  expect(target.getChildren(single)[0].prototypeClick).toBeNull()
+})
+
+test('nested conditions, actions, variables and mode IDs transfer together', () => {
+  const source = new SceneGraph(),
+    target = new SceneGraph()
+  const set = source.createCollection('Booking')
+  const v = source.createVariable('People', 'FLOAT', set.id, 2)
+  const b = source.createNode('FRAME', source.getPages()[0].id)
+  const a = source.createNode('FRAME', source.getPages()[0].id, {
+    prototypeRules: [
+      {
+        trigger: 'ON_CLICK',
+        actions: [
+          {
+            kind: 'CONDITIONAL',
+            branches: [
+              {
+                condition: { operator: 'greater', operands: [{ aliasId: v.id }, 1] },
+                actions: [
+                  { kind: 'SET_VARIABLE', variableId: v.id, value: { aliasId: v.id } },
+                  { kind: 'SET_VARIABLE_MODE', collectionId: set.id, modeId: set.defaultModeId },
+                  { kind: 'NAVIGATE', target: b.id }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  })
+  const plan = prepareGraphTransfer({
+    source,
+    target,
+    rootIds: [a.id, b.id],
+    parentId: target.getPages()[0].id,
+    dependencyPageIds: []
+  })
+  applyGraphTransfer(target, plan)
+  const variable = [...target.variables.values()][0]
+  const collection = target.variableCollections.get(variable.collectionId)!
+  const branch = target.getNode(plan.rootIds[0])!.prototypeRules[0].actions[0].branches![0]
+  expect(branch.condition).toEqual({ operator: 'greater', operands: [{ aliasId: variable.id }, 1] })
+  expect(branch.actions[0]).toMatchObject({
+    variableId: variable.id,
+    value: { aliasId: variable.id }
+  })
+  expect(branch.actions[1]).toMatchObject({
+    collectionId: collection.id,
+    modeId: collection.defaultModeId
+  })
+  expect(branch.actions[2].target).toBe(plan.rootIds[1])
+})

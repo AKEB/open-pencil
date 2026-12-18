@@ -85,3 +85,27 @@ export function parseUpdateDocumentVersion(input: unknown): UpdateDocumentVersio
 export function parseDuplicateDocumentVersion(input: unknown): DuplicateDocumentVersionInput {
   return v.parse(duplicateDocumentVersionSchema, input)
 }
+
+const uuid = v.pipe(v.string(), v.uuid())
+export const layerQuery = v.object({
+  layerId: v.pipe(v.string(), v.minLength(1), v.maxLength(200), v.regex(/^[a-zA-Z0-9:_.-]+$/))
+})
+export const setBaselineSchema = v.object({
+  ...layerQuery.entries,
+  expectedToken: v.nullable(uuid),
+  // null clears the pin, leaving the historical version alone.
+  revisionId: v.nullable(uuid)
+})
+export type SetBaselineInput = v.InferOutput<typeof setBaselineSchema>
+export const baselineResponse = v.object({
+  baseline: v.nullable(
+    v.object({
+      token: uuid,
+      current: v.nullable(v.boolean()),
+      versionId: v.nullable(uuid),
+      createdAt: v.string(),
+      createdBy: v.object({ id: v.string(), name: v.nullable(v.string()) })
+    })
+  )
+})
+export type DocumentBaseline = v.InferOutput<typeof baselineResponse>['baseline']

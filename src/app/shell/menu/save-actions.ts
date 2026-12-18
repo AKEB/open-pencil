@@ -1,8 +1,10 @@
 import { isCanvasTextInput } from '@open-pencil/vue/canvas/text-edit'
+import { locale } from '@open-pencil/vue/i18n'
 
 import { openVersionDialog, openVersionHistory, saveDocument } from '@/app/cloud/integration'
 import { saveWithFeedback } from '@/app/document/io/save/feedback'
 import { getActiveEditorStore, type EditorStore } from '@/app/editor/active-store'
+import { copyWarning } from '@/app/editor/handoff/diagnostics'
 import { openSaveTo } from '@/app/storage/save-to/session'
 import { getTabForStore, showsDocument } from '@/app/tabs'
 
@@ -44,6 +46,8 @@ export function createSaveMenuActions() {
       })
     }),
     'save-as': onDocument((store) => {
+      const warning = copyWarning(store.graph, locale.get())
+      if (warning && !window.confirm(warning)) return
       void saveWithFeedback(() => store.saveFigFileAs(), {
         key: store,
         isOpen: () => getTabForStore(store) !== undefined,

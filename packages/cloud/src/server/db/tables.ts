@@ -547,6 +547,21 @@ export interface CloudDatabase {
   documentRevision: DocumentRevisionTable
   revisionImage: RevisionImageTable
   workspaceImage: WorkspaceImageTable
+  documentPresentation: {
+    documentId: string
+    token: string
+    author: string
+    payload: string
+    expires: Date
+  }
+  documentBaseline: {
+    documentId: string
+    layerId: string
+    token: string
+    versionId: string | null
+    createdBy: string
+    createdAt: TimestampColumn
+  }
   documentVersion: DocumentVersionTable
   documentShare: DocumentShareTable
   documentGrant: DocumentGrantTable

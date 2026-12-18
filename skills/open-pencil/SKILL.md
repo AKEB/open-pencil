@@ -257,6 +257,7 @@ openpencil tool list
 openpencil tool describe set_fill                      # JSON Schema for the arguments
 openpencil tool call set_fill --document-id tab-123 --args '{"id":"0:5","color":"#2563eb"}'
 openpencil tool call create_page design.fig --args '{"name":"Icons"}' --write   # headless
+openpencil tool call handoff_report design.fig --args '{"kind":"broken","limit":50}' --json
 ```
 
 Every command that reports structured data supports `--json` when appropriate.

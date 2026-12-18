@@ -9,6 +9,7 @@ import {
 } from '@open-pencil/scene-graph/coordinate'
 import { cycleSafeParent } from '@open-pencil/scene-graph/instances'
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
+import { prototypeActions } from '@open-pencil/scene-graph/transfer'
 import { layerImageHashes } from '@open-pencil/scene-graph/transfer'
 import { keepPastedBoundPaints, type AppliedBoundPaints } from '@open-pencil/scene-graph/variables'
 
@@ -78,6 +79,7 @@ export function createClipboardActions(ctx: EditorContext) {
 
     const newRootIds: string[] = []
     const allSnapshots = new Map<string, SceneNode>()
+    const duplicateIds = new Map<string, string>()
     // The topmost layer each parent's copies came from.
     const topSource = new Map<string, number>()
 
@@ -94,8 +96,22 @@ export function createClipboardActions(ctx: EditorContext) {
       topSource.set(parentId, Math.max(topSource.get(parentId) ?? -1, sourceIndex))
       placed.push(getAxisAlignedBoundsInParent([clone], parentId, ctx.graph))
       newRootIds.push(clone.id)
+      duplicateIds.set(node.id, clone.id)
       const subtree = snapshotSubtree(ctx.graph, clone.id)
       for (const [id, snap] of subtree) allSnapshots.set(id, snap)
+    }
+
+    // Each root is cloned separately. A button in one screen may lead to another copied root.
+    for (const copy of allSnapshots.values()) {
+      if (copy.prototypeRules?.length) {
+        for (const action of prototypeActions(copy.prototypeRules))
+          if (action.target) action.target = duplicateIds.get(action.target) ?? action.target
+        ctx.graph.updateNode(copy.id, { prototypeRules: copy.prototypeRules })
+      }
+      const destination = copy.prototypeClick && duplicateIds.get(copy.prototypeClick)
+      if (!destination) continue
+      copy.prototypeClick = destination
+      ctx.graph.updateNode(copy.id, { prototypeClick: destination })
     }
 
     // Figma stacks the copies directly above the topmost layer they copy, in their own order,

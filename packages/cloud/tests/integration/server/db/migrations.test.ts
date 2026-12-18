@@ -102,3 +102,25 @@ describe('Cloud migrations', () => {
     }
   })
 })
+
+test('B74 · a pre-pilot design survives upgrade, application rollback and a second upgrade', async () => {
+  const context = await createCloudTestDatabase()
+  try {
+    const { database } = context
+    const migrator = new Migrator({ db: database, provider: new CloudMigrationProvider() })
+    expect((await migrator.migrateTo('021_slides')).error).toBeUndefined()
+    await sql`set session_replication_role = replica`.execute(database)
+    await sql`insert into document (id,workspace_id,name,kind,created_by) values(gen_random_uuid(),gen_random_uuid(),'Review','design','designer')`.execute(
+      database
+    )
+    await sql`set session_replication_role = origin`.execute(database)
+    for (const version of ['023_presentation', '021_slides', '023_presentation']) {
+      expect((await migrator.migrateTo(version)).error).toBeUndefined()
+      expect(await database.selectFrom('document').select(['kind', 'name']).execute()).toEqual([
+        { name: 'Review', kind: 'design' }
+      ])
+    }
+  } finally {
+    await context.close()
+  }
+})

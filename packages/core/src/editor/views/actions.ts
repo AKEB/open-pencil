@@ -43,5 +43,9 @@ export function createCanvasViewActions(ctx: EditorContext) {
   // Another document's layers start from their designed state, not from the old islands'.
   ctx.onEditorEvent('graph:replaced', resetPlay)
 
-  return { leaveCanvasView, startPlay, stopPlay, togglePlay, resetPlay }
+  function startInspect(): void {
+    setCanvasView({ id: 'inspect' })
+  }
+
+  return { startInspect, leaveCanvasView, startPlay, stopPlay, togglePlay, resetPlay }
 }

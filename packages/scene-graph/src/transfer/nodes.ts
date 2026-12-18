@@ -5,6 +5,7 @@ import { overriddenBindingField, remapInstanceOverrideState } from '../instances
 import { referencedStyleIds } from '../shared-styles'
 import { styleRunReferences } from '../text/references'
 import type { ComponentPropertyType, SceneNode } from '../types'
+import { prototypeActions, mapActionVariables } from './prototype'
 import { requireTransferReference as required } from './references'
 import { remappedResourceReferences } from './resources'
 import type { VariableTransferReferences } from './variables'
@@ -67,6 +68,24 @@ export function prepareNodeTransfer(
       Object.entries(entries).map(([id, value]) => [property(id), propertyValue(id, value)])
     )
   const result = cloneNodeProps(source, null)
+  // GUIDs are scoped to a file. A destination outside this fragment may name an unrelated frame.
+  if (source.prototypeClick && source.prototypeClick !== 'back') {
+    result.prototypeClick = refs.nodes.get(source.prototypeClick) ?? null
+    if (
+      !result.prototypeClick &&
+      result.source &&
+      !result.source.editedFields.includes('prototypeClick')
+    ) {
+      result.source = {
+        ...result.source,
+        editedFields: [...result.source.editedFields, 'prototypeClick']
+      }
+    }
+  }
+  for (const action of prototypeActions(result.prototypeRules)) {
+    if (action.target) action.target = refs.nodes.get(action.target) ?? ''
+    mapActionVariables(action, refs)
+  }
   result.componentId = source.componentId ? node(source.componentId) : null
   result.instanceOverrides = remapInstanceOverrideState(source.instanceOverrides, {
     node,

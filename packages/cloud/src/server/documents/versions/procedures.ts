@@ -13,6 +13,16 @@ export function createDocumentVersionProcedures(service: DocumentVersionService)
     .use(grantReach(versionTokenRoutes))
     .use(documentErrors)
   return versions.router({
+    baseline: versions.baseline.handler(async ({ context, input }) => ({
+      baseline: await service.baseline(
+        context.actor.userId,
+        input.params.documentId,
+        input.query.layerId
+      )
+    })),
+    setBaseline: versions.setBaseline.handler(async ({ context, input }) => ({
+      baseline: await service.setBaseline(context.actor.userId, input.params.documentId, input.body)
+    })),
     list: versions.list.handler(async ({ context, input }) =>
       service.list(context.actor.userId, input.params.documentId, input.query)
     ),

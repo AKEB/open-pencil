@@ -89,3 +89,4 @@ export function startCloud(options: {
     stopNotices()
   }
 }
+export { cloudHandoff } from '../versions/handoff'

@@ -1,4 +1,5 @@
 import type {
+  SetBaselineInput,
   DocumentSummary,
   DocumentVersion,
   DocumentVersionDownload,
@@ -14,6 +15,12 @@ import type { CloudContractClient } from './contract'
 /** A document’s version history: listing, naming, opening, restoring, and duplicating. */
 export function createVersionRequests(contract: CloudContractClient['versions']) {
   return {
+    async getDocumentBaseline(documentId: string, layerId: string) {
+      return (await contract.baseline({ params: { documentId }, query: { layerId } })).baseline
+    },
+    async setDocumentBaseline(documentId: string, body: SetBaselineInput) {
+      return (await contract.setBaseline({ params: { documentId }, body })).baseline
+    },
     /** A page of the document's version history, newest first. */
     async listDocumentVersions(
       documentId: string,

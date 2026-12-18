@@ -4,6 +4,7 @@ import type { UndoEntry, UndoManager } from '@open-pencil/scene-graph/undo'
 import type { DecidedMove, MovePolicyActions } from '#core/editor/move-policy'
 import type { EditorContext, Tool } from '#core/editor/types'
 import {
+  EDIT_VIEW,
   offeredTool,
   resolveEditorProfile,
   type EditorProfile,
@@ -263,6 +264,10 @@ export function createReadOnlyActions(
 
   /** Why an editor action is refused, if it is (`refusalFor`), undo and redo by their history. */
   function refusal(action: string, args: readonly unknown[] = []): RefusedEditError | null {
+    // Inspect freezes design tools, but an author may still annotate the handoff.
+    if (action === 'writeHandoff' && ctx.state.canvasView.id === 'inspect') {
+      return layerEditRefusal(resolveEditorProfile({ ...ctx.state, canvasView: EDIT_VIEW }))
+    }
     if (action === 'undoAction') return historyRefusal('undo')
     if (action === 'redoAction') return historyRefusal('redo')
     return refusalFor(action, judgedProfile(), args, ctx.graph)

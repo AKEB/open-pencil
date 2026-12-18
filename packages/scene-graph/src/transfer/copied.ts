@@ -5,6 +5,7 @@ import type { SceneGraph } from '../graph'
 import { remapInstanceOverrideState } from '../instances/overrides'
 import { remapStyleRunReferences } from '../text/references'
 import type { ComponentPropertyDefinition, SceneNode } from '../types'
+import { prototypeActions } from './prototype'
 
 /** How a layer's references to other layers are resolved anew. */
 export interface ReferenceResolvers {
@@ -135,6 +136,13 @@ export function remapCopiedReferences(
       ...swapPropertyIds(componentPropertyDefinitions(graph, node))
     ])
     const changes = resolvedReferences(node, node, resolve, swapProperties)
+    if (node.prototypeRules?.length) {
+      changes.prototypeRules = structuredClone(node.prototypeRules)
+      for (const action of prototypeActions(changes.prototypeRules))
+        if (action.target) action.target = mappedIds.get(action.target) ?? action.target
+    }
+    if (node.prototypeClick && mappedIds.has(node.prototypeClick))
+      changes.prototypeClick = mapped(node.prototypeClick)
     if (Object.keys(changes).length > 0) graph.updateNode(node.id, changes)
   }
 }

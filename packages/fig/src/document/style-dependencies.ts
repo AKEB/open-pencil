@@ -24,7 +24,7 @@ export function vectorStyleTable(node: NodeChange): NodeChange[] {
 export function styleDependencies(
   node: NodeChange,
   resolve: (reference: StyleReference) => string | undefined,
-  available: ReadonlySet<string>
+  available: Pick<ReadonlySet<string>, 'has'>
 ): Set<string> {
   const result = new Set<string>()
   forEachOverrideRecord(node, (source) => {

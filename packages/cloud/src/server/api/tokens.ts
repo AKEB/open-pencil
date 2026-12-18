@@ -40,6 +40,8 @@ export const documentTokenRoutes = {
 } satisfies TokenRoutesOf<typeof documentsContract>
 
 export const versionTokenRoutes = {
+  baseline: read.document,
+  setBaseline: write.document,
   list: read.document,
   save: write.document,
   update: write.document,

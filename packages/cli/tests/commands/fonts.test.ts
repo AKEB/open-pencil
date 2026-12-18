@@ -48,8 +48,14 @@ heavy('fonts CLI', () => {
     expect(exitCode).toBe(0)
     const data: DocumentFontStatus = JSON.parse(stdout)
     expect(data.faithful).toBe(false)
-    expect(data.issues.length).toBeGreaterThan(0)
-    expect(data.issues.every((face) => face.status === 'unresolved')).toBe(true)
+    // The CLI loads bundled Inter even offline. The requested face is still unavailable.
+    expect(data.issues).toHaveLength(1)
+    expect(data.issues[0]).toMatchObject({
+      family: 'Definitely Missing Font',
+      source: null,
+      status: 'substituted',
+      substituteFamily: 'Inter'
+    })
   })
   test('uses the standard human-readable formatter', async () => {
     const { stdout, stderr, exitCode } = await runCLI(['fonts', GOLD])

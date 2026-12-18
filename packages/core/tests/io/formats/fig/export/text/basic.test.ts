@@ -76,6 +76,7 @@ describe('text node export', () => {
     const api = new FigmaAPI(graph)
     const text = api.createText()
     text.name = 'Truncated'
+    await api.loadFontAsync({ family: 'Inter', style: 'Regular' })
     text.characters = 'A long label'
     text.resize(40, 16)
     text.textAutoResize = 'TRUNCATE'

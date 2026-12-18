@@ -98,6 +98,8 @@ function containsPoint(
  * fill, as a plain click does, where a ⌘-click counts only a fill that shows.
  */
 interface HitWalk {
+  /** Prototype hotspots can be unpainted and locked for editing. */
+  hotspots?: boolean
   deep: boolean
   pad: number
   instanceBodies: boolean
@@ -193,7 +195,7 @@ function insideMasks(
       return hitsLeaf(graph, px, py, asMaskShape(mask), walk.transformCache, 0)
     }
     if (showsPaint(mask) && containsPoint(px, py, mask, graph, walk.transformCache)) return true
-    const drawn: HitWalk = { ...walk, deep: true, pad: 0, locked: true }
+    const drawn: HitWalk = { ...walk, deep: true, pad: 0, locked: true, hotspots: false }
     return hitTestChildren(graph, px, py, mask.id, drawn) !== null
   })
 }
@@ -234,6 +236,15 @@ function hitTestChildren(
     if (!child || child.internalOnly || !child.visible || (child.locked && !walk.locked)) continue
     // Where its masks cut a layer away, a click falls through to what lies under it (Figma, live).
     if (!inside(run)) continue
+    if (
+      walk.hotspots &&
+      (child.prototypeClick || child.prototypeRules?.length) &&
+      containsPoint(px, py, child, graph, transformCache)
+    ) {
+      if (CONTAINER_TYPES.has(child.type))
+        return hitTestChildren(graph, px, py, child.id, walk) ?? child
+      return child
+    }
     if (CONTAINER_TYPES.has(child.type)) {
       if (OPAQUE_CONTAINER_TYPES.has(child.type) && !walk.deep) {
         // A plain click takes an instance or component anywhere in its box, with a fill or
@@ -282,6 +293,14 @@ export function hitTest(
 ): SceneNode | null {
   const scope = scopeId ?? graph.rootId
   return hitTestChildren(graph, px, py, scope, walkOf(false))
+}
+
+/** Deep selection for a prototype player, including transparent buttons. */
+export function hitTestPrototype(graph: SceneGraph, px: number, py: number, frameId: string) {
+  return hitTestChildren(graph, px, py, frameId, {
+    ...walkOf(true, 0, false, true),
+    hotspots: true
+  })
 }
 
 export function hitTestDeep(

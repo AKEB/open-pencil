@@ -32,12 +32,17 @@ class ReaderSemanticError extends Error {
   override name = 'ReaderSemanticError'
 }
 
-function parseFigFileSync(buffer: ArrayBuffer, options: ParseFigFileOptions = {}): SceneGraph {
+function parseFigFileSync(
+  buffer: ArrayBuffer,
+  options: ParseFigFileOptions = {},
+  ownsBuffer = false
+): SceneGraph {
   options.signal?.throwIfAborted()
   const reader = openReaderSession(buffer, options.populate)
   options.onPages?.(reader.pages)
   options.signal?.throwIfAborted()
-  const bytes = buffer.slice(0)
+  // A local File supplies a private buffer. Keep caller-owned parseFigFile inputs isolated.
+  const bytes = ownsBuffer ? buffer : buffer.slice(0)
   registerReaderSession(bytes, reader.session, reader.diagnostics)
   // Taken now, while the records are decoded: the archive outlives the reader's session.
   const archiveInfo = reader.session.archiveRecordInfo()
@@ -160,6 +165,7 @@ async function readArchiveAgain(readAgain: () => Promise<ArrayBuffer>): Promise<
 }
 
 interface FigFileSource {
+  ownsBuffer: boolean
   buffer: ArrayBuffer
   forWorker(): ArrayBuffer
   readAgain(): Promise<ArrayBuffer>
@@ -177,7 +183,7 @@ async function parseFigSource(
   if (typeof Worker !== 'undefined' && IS_BROWSER) {
     return parseFigFileInWorker(source.forWorker(), options, () => source.readAgain())
   }
-  return parseFigFileSync(source.buffer, options)
+  return parseFigFileSync(source.buffer, options, source.ownsBuffer)
 }
 
 /** Leaves `buffer` whole: the worker reads a copy of it. */
@@ -186,7 +192,7 @@ export async function parseFigFile(
   options: ParseFigFileOptions = {}
 ): Promise<SceneGraph> {
   return parseFigSource(
-    { buffer, forWorker: () => buffer.slice(0), readAgain: async () => buffer },
+    { buffer, ownsBuffer: false, forWorker: () => buffer.slice(0), readAgain: async () => buffer },
     options
   )
 }
@@ -217,7 +223,7 @@ export async function readFigFile(
       : await file.arrayBuffer()
   options.onRead?.(file.size)
   return parseFigSource(
-    { buffer, forWorker: () => buffer, readAgain: () => file.arrayBuffer() },
+    { buffer, ownsBuffer: true, forWorker: () => buffer, readAgain: () => file.arrayBuffer() },
     options
   )
 }

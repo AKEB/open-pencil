@@ -79,3 +79,18 @@ test('variable transfer rejects missing references and target collisions before 
     'Colliding variable'
   )
 })
+
+test('soft-deleted variables transfer with their aliases without reappearing as live members', () => {
+  const active = [{ ...collections[0], variableIds: ['alias'] }]
+  const tokens: Variable[] = [{ ...variables[0], deleted: true }, variables[1]]
+  const copied = prepareVariableTransfer(tokens, active, references())
+  expect(copied.collections[0].variableIds).toEqual(['new-alias'])
+  expect(copied.variables[0]).toMatchObject({ id: 'new-color', deleted: true })
+  expect(copied.variables[1].valuesByMode['new-mode']).toEqual({ aliasId: 'new-color' })
+  expect(() => prepareVariableTransfer(variables, active, references())).toThrow(
+    'Missing collection'
+  )
+  expect(() => prepareVariableTransfer(tokens, collections, references())).toThrow(
+    'Missing collection'
+  )
+})

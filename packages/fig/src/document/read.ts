@@ -46,6 +46,7 @@ import {
   inheritFromAncestors,
   linkedPropertyCopies
 } from './property-inheritance'
+import { createResourceResolver } from './resource-reference'
 import { savedSlotContent } from './slot-content'
 import { vectorStyleTable } from './style-dependencies'
 import { createDocumentVariables, type DocumentVariables } from './variables'
@@ -149,6 +150,26 @@ function isResource(record: NodeChange): boolean {
   return record.type === 'VARIABLE' || record.type === 'VARIABLE_SET'
 }
 
+// Reuse the saved sibling order. Only parents containing resources need a new array.
+function sceneIndex(index: SourceIndex, resources: readonly NodeChange[]): SourceIndex {
+  if (!resources.length) return index
+  const sources = new Map(index.sources)
+  const children = new Map(index.children)
+  const parents = new Set<string>()
+  for (const resource of resources) {
+    const id = idOf(resource),
+      parent = parentIdOf(resource)
+    if (id !== undefined) sources.delete(id)
+    if (parent !== undefined) parents.add(parent)
+  }
+  for (const id of parents) {
+    const list = children.get(id)?.filter((n) => !isResource(n))
+    if (list?.length) children.set(id, list)
+    else children.delete(id)
+  }
+  return { sources, children }
+}
+
 /** Records decoded whole up front, as clipboard fragments and in-memory documents are. */
 function wholeRecords(source: readonly NodeChange[]): ReaderRecords {
   const bindingDiagnostics: BindingReferenceDiagnostic[] = []
@@ -171,7 +192,7 @@ function wholeRecords(source: readonly NodeChange[]): ReaderRecords {
     shared: same,
     loopReferences: () => (references ??= loopReferences(index)),
     interpreterIndex: () => ({
-      ...createSourceIndex(records.filter((record) => !isResource(record))),
+      ...sceneIndex(index, records.filter(isResource)),
       variables,
       textStyle
     }),
@@ -256,8 +277,9 @@ function archiveRecords(headers: readonly NodeChange[]): ReaderRecords {
   }
   const variables = createDocumentVariables(records, decodeRecord)
   const textStyle = createTextStyleLookup(styles, assets)
+  let cached: SourceIndex | undefined
   const interpreterIndex = (decode: WholeRecord = shared): InterpreterIndex => {
-    const { sources, children } = createSourceIndex(records.filter((record) => !isResource(record)))
+    const { sources, children } = (cached ??= sceneIndex(index, records.filter(isResource)))
     const lists = new WeakMap<readonly NodeChange[], NodeChange[]>()
     return {
       variables,
@@ -301,6 +323,10 @@ function archiveRecords(headers: readonly NodeChange[]): ReaderRecords {
  * the page's own subset varies, so the whole-document work happens once per document.
  */
 interface SharedReaderState {
+  canvases: NodeChange[]
+  resources: NodeChange[]
+  resolveReference: ReturnType<typeof createResourceResolver>
+  ids?: ReadonlySet<string>
   records: ReaderRecords
   sourceInterpreter: ReturnType<typeof createIndexedOccurrenceInterpreter>
   /** The document's component loops, which every read of its pages shares. */
@@ -334,6 +360,9 @@ function createSharedReaderState(records: ReaderRecords): SharedReaderState {
   }
   return {
     records,
+    canvases: records.records.filter((c) => c.type === 'CANVAS'),
+    resources: records.records.filter(isResource),
+    resolveReference: createResourceResolver(records.records),
     get componentLoops() {
       return loops()
     },
@@ -362,21 +391,29 @@ function createScopedReader(
   const { records, index, bindingDiagnostics } = shared.records
   const changes = records
   const whole = shared.records.scope()
-  const resources = changes.filter(isResource)
-  const closure = collectSceneDependencies(changes, pageIds, index, whole, rootIds)
+  const resources = shared.resources
+  const closure = collectSceneDependencies(
+    shared.canvases,
+    pageIds,
+    index,
+    whole,
+    rootIds,
+    shared.resolveReference
+  )
   // Deleted components are interpreted per instance; broken hierarchy is not recoverable.
   if (closure.missingIds.size)
     throw new Error(`Missing reachable sources: ${[...closure.missingIds].join(', ')}`)
-  const sceneChanges = changes
-    .filter(
-      (change) =>
+  const sceneChanges: NodeChange[] = []
+  if (!closure.contentIds.size && !closure.ancestorIds.size) {
+    for (const canvas of shared.canvases) sceneChanges.push(whole(canvas))
+  } else
+    index.sources.forEach((change, id) => {
+      if (
         !isResource(change) &&
-        (change.type === 'CANVAS' ||
-          (change.guid &&
-            (closure.contentIds.has(guidToString(change.guid)) ||
-              closure.ancestorIds.has(guidToString(change.guid)))))
-    )
-    .map(whole)
+        (change.type === 'CANVAS' || closure.contentIds.has(id) || closure.ancestorIds.has(id))
+      )
+        sceneChanges.push(whole(change))
+    })
   const sourceInterpreter = shared.sourceInterpreter
   const interpreter = createIndexedOccurrenceInterpreter({
     ...createSourceIndex(sceneChanges),
@@ -385,20 +422,16 @@ function createScopedReader(
     // The page's records lack the definitions elsewhere that decide which instance a loop loses.
     componentLoops: shared.componentLoops
   })
-  const pages = changes
-    .filter((change) => change.type === 'CANVAS')
-    .toSorted(bySavedPosition)
-    .map((page) => {
-      if (!page.guid) throw new Error('Page has no GUID')
-      return {
-        id: guidToString(page.guid),
-        name: page.name ?? '',
-        position: page.parentIndex?.position ?? null,
-        internalOnly: page.internalOnly === true
-      }
-    })
+  const pages = shared.canvases.toSorted(bySavedPosition).map((page) => {
+    if (!page.guid) throw new Error('Page has no GUID')
+    return {
+      id: guidToString(page.guid),
+      name: page.name ?? '',
+      position: page.parentIndex?.position ?? null,
+      internalOnly: page.internalOnly === true
+    }
+  })
   const knownPageIds = new Set(pages.map((page) => page.id))
-  let recordIds: ReadonlySet<string> | undefined
   return {
     selectPages(ids: ReadonlySet<string>) {
       return createScopedReader(shared, ids)
@@ -424,10 +457,7 @@ function createScopedReader(
     },
     /** Every live record's GUID, on every page, read or not. */
     get recordIds(): ReadonlySet<string> {
-      recordIds ??= new Set(
-        changes.flatMap((change) => (change.guid ? [guidToString(change.guid)] : []))
-      )
-      return recordIds
+      return (shared.ids ??= new Set(index.sources.keys()))
     },
     get documentRecord() {
       const document = changes.find((change) => change.type === 'DOCUMENT')

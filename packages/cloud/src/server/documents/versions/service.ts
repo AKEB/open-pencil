@@ -1,4 +1,6 @@
 import type {
+  DocumentBaseline,
+  SetBaselineInput,
   DocumentVersionDownload,
   DocumentSummary,
   DocumentVersion,
@@ -10,7 +12,11 @@ import type {
 import { workspaceRoleCan } from '#cloud/server/auth/access-control'
 import { userIdText, type CloudDatabase } from '#cloud/server/db'
 import { canEditDocument, resolveDocumentAccess } from '#cloud/server/documents/access'
-import { DocumentForbiddenError, DocumentNotFoundError } from '#cloud/server/documents/errors'
+import {
+  DocumentConflictError,
+  DocumentForbiddenError,
+  DocumentNotFoundError
+} from '#cloud/server/documents/errors'
 import {
   copyRevisionImages,
   DOWNLOAD_LIFETIME_MS,
@@ -175,7 +181,94 @@ export function createDocumentVersionService(
     }
   }
 
+  async function readBaseline(
+    db: Kysely<CloudDatabase>,
+    documentId: string,
+    layerId: string,
+    start: Date | null
+  ): Promise<DocumentBaseline> {
+    const row = await db
+      .selectFrom('documentBaseline as b')
+      .innerJoin('document as d', 'd.id', 'b.documentId')
+      .leftJoin('user', (j) => j.onRef(userIdText, '=', 'b.createdBy'))
+      .leftJoin('documentVersion as v', (j) =>
+        j.onRef('v.id', '=', 'b.versionId').onRef('v.documentId', '=', 'b.documentId')
+      )
+      .where('b.documentId', '=', documentId)
+      .where('b.layerId', '=', layerId)
+      .select([
+        'b.token',
+        'd.currentRevisionId',
+        'v.revisionId',
+        'b.createdAt',
+        'b.createdBy',
+        'user.name as author',
+        'v.id as versionId',
+        'v.createdAt as savedAt'
+      ])
+      .executeTakeFirst()
+    if (!row) return null
+    const versionId = start && row.savedAt && row.savedAt < start ? null : row.versionId
+    return {
+      current: versionId ? row.currentRevisionId === row.revisionId : null,
+      token: row.token,
+      createdAt: row.createdAt.toISOString(),
+      createdBy: { id: row.createdBy, name: row.author },
+      versionId
+    }
+  }
   return {
+    async baseline(userId: string, documentId: string, layerId: string) {
+      const { start } = await openHistory(userId, documentId, false)
+      return readBaseline(database, documentId, layerId, start)
+    },
+    async setBaseline(userId: string, documentId: string, input: SetBaselineInput) {
+      const { start } = await openHistory(userId, documentId, true)
+      const { layerId, revisionId } = input
+      const result = await database.transaction().execute(async (tx) => {
+        const doc = await tx
+          .selectFrom('document')
+          .select(['currentRevisionId', 'deletedAt'])
+          .where('id', '=', documentId)
+          .forUpdate()
+          .executeTakeFirst()
+        if (!doc || doc.deletedAt) throw new DocumentNotFoundError()
+        const access = await resolveDocumentAccess(tx, userId, documentId)
+        if (!access || !canEditDocument(access)) throw new DocumentForbiddenError()
+        const old = await readBaseline(tx, documentId, layerId, start)
+        if ((old?.token ?? null) !== input.expectedToken) throw new DocumentConflictError()
+        if (old)
+          await tx
+            .deleteFrom('documentBaseline')
+            .where('documentId', '=', documentId)
+            .where('layerId', '=', layerId)
+            .execute()
+        if (!revisionId) return null
+        if (doc.currentRevisionId !== revisionId) throw new DocumentConflictError()
+        await keepRevision(tx, { documentId, revisionId, createdBy: userId, createdAt: new Date() })
+        const version = await tx
+          .selectFrom('documentVersion')
+          .where('documentId', '=', documentId)
+          .where('revisionId', '=', revisionId)
+          .select(['id', 'createdAt'])
+          .forUpdate()
+          .executeTakeFirstOrThrow()
+        if (start && version.createdAt < start) throw new DocumentNotFoundError()
+        await tx
+          .insertInto('documentBaseline')
+          .values({
+            documentId,
+            layerId,
+            versionId: version.id,
+            token: crypto.randomUUID(),
+            createdBy: userId
+          })
+          .execute()
+        return readBaseline(tx, documentId, layerId, start)
+      })
+      announceVersions(options.onVersionsChanged, documentId)
+      return result
+    },
     async list(
       userId: string,
       documentId: string,

@@ -1,5 +1,5 @@
 export { IORegistry } from './registry'
-export { extractExportGraph, findPageId } from './subgraph'
+export { extractExportGraph, extractPageContext, findPageId } from './subgraph'
 export {
   BUILTIN_IO_FORMATS,
   type BuiltinIOFormatId,

@@ -23,3 +23,5 @@ export {
   type LayerDependencies
 } from './dependencies'
 export { remappedResourceReferences, type ResourceReferences } from './resources'
+
+export { prototypeActions } from './prototype'

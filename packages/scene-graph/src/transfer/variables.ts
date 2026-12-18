@@ -35,7 +35,8 @@ function assertResourceOwnership(
   }
   for (const variable of variables) {
     const collection = sets.get(variable.collectionId)
-    if (!collection?.variableIds.includes(variable.id))
+    // Soft-deleted tokens still own values and aliases but are absent from the live list.
+    if (!collection || collection.variableIds.includes(variable.id) === !!variable.deleted)
       throw new Error(`Missing collection membership for ${variable.id}`)
     const modes = new Set(collection.modes.map((mode) => mode.modeId))
     for (const mode of Object.keys(variable.valuesByMode)) {

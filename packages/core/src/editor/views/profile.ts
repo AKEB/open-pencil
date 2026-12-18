@@ -151,6 +151,12 @@ function narrower<L extends string>(levels: readonly L[], a: L, b: L): L {
  */
 export function resolveEditorProfile(state: EditorProfileInputs): EditorProfile {
   const profile = { ...DOCUMENT_BEHAVIOURS[state.documentKind], ...viewBehaviour(state.canvasView) }
+  if (state.canvasView.id === 'inspect') {
+    return restrict(
+      { ...profile, leaveTo: EDIT_VIEW },
+      { ...state.hostRestrictions, readOnly: true }
+    )
+  }
   return restrict(profile, state.hostRestrictions)
 }
 

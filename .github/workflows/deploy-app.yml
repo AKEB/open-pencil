@@ -11,7 +11,7 @@ jobs:
   deploy:
     # Pre-releases (vX.Y.Z-beta.N) ship desktop and npm builds only, never production,
     # including when dispatched manually on their tag.
-    if: ${{ !(startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-')) }}
+    if: ${{ (github.event_name != 'push' || github.repository != 'AKEB/open-pencil') && !(startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

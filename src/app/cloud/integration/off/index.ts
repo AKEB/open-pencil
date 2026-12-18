@@ -120,3 +120,9 @@ export function useHomeCloud() {
     signOut: () => Promise.resolve()
   }
 }
+
+export function cloudHandoff(
+  _store: EditorStore
+): ReturnType<typeof import('@/app/cloud/versions/handoff').cloudHandoff> {
+  return null
+}

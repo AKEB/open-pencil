@@ -41,6 +41,7 @@ import {
   mergePluginData,
   serializePluginRelaunchData
 } from '../plugin-data'
+import { serializePrototype } from '../prototype'
 import { serializeSlide } from '../slides'
 import { serializeNodeStatus } from '../status'
 import {
@@ -1112,6 +1113,7 @@ export function sceneNodeToKiwiWithContext(
   applyExportSettingsPluginData(node)
   applyLibrarySourcePluginData(node)
   serializeNodeStatus(node, nc)
+  serializePrototype(context, node, nc, localIdCounter)
   serializeSlide(context, node, nc, localIdCounter)
   applyTextPathBoxPluginData(node, savedInFigmaBox(node))
   const pluginData = mergePluginData(node.pluginData)

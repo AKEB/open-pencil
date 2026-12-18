@@ -220,3 +220,37 @@ describe('room log', () => {
     expect(state.encode()).toBe(held)
   })
 })
+
+test('upgrade preserves original notes and third party data across cloud restart', async () => {
+  const { store } = memoryStateStore()
+  const doc = new Y.Doc()
+  doc.getMap('meta').set('treeFormat', 6)
+  const n = new Y.Map()
+  doc.getMap('nodes').set('screen', n)
+  const other = { pluginId: 'other', key: 'note:a', value: 'keep' }
+  n.set('pluginData', [
+    other,
+    ...['a', 'b'].map((key) => ({ pluginId: 'mglabs-handoff', key: 'note:' + key, value: key }))
+  ])
+  await store.append(room, 1, Y.encodeStateAsUpdate(doc))
+  await openLog(store)
+  await openLog(store)
+  const saved = await store.load(room)
+  expect(saved.sequence).toBe(2)
+  for (const update of saved.updates) Y.applyUpdate(doc, update)
+  expect(doc.getMap('meta').get('treeFormat')).toBe(7)
+  expect(n.get('pluginData')).toEqual([other])
+  expect(n.get('handoff:note:a')).toBe('a')
+  expect(n.get('handoff:note:b')).toBe('b')
+})
+
+test('refuses unknown formats without changing the saved room', async () => {
+  const { store } = memoryStateStore()
+  const doc = new Y.Doc()
+  doc.getMap('meta').set('treeFormat', 88)
+  const bytes = Y.encodeStateAsUpdate(doc)
+  await store.compact(room, 1, bytes)
+  await expect(openLog(store)).rejects.toThrow('Incompatible')
+  expect((await store.load(room)).snapshot).toEqual(bytes)
+  expect((await store.load(room)).sequence).toBe(1)
+})

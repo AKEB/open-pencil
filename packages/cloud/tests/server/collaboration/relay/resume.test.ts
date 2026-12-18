@@ -189,6 +189,7 @@ describe('resuming collaboration peers', () => {
         principal: user('alice'),
         expiresAt: Date.now() - 1
       },
+      treeFormat: 7,
       presenceClients: []
     }
     const resumed = connectTestClient((socket) => hub.resume(socket, state))
@@ -222,6 +223,7 @@ describe('resuming collaboration peers', () => {
         principal: user('alice'),
         expiresAt: Date.now() + 500
       },
+      treeFormat: 7,
       presenceClients: []
     }
     const resumed = connectTestClient((socket) => hub.resume(socket, state))

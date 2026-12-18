@@ -32,7 +32,7 @@ const alice: CloudActor = { userId: 'alice', email: 'alice@example.com', name: '
 const DAY_MS = 24 * 60 * 60_000
 const FILE_BYTES = 128
 
-async function testApp(options: { fullHistory?: boolean } = {}) {
+async function testApp(options: { fullHistory?: boolean; actor?: () => CloudActor } = {}) {
   const runtime = await createCloudTestDatabase()
   const objects = createMemoryObjectStore()
   const policy =
@@ -52,7 +52,7 @@ async function testApp(options: { fullHistory?: boolean } = {}) {
     auth: createBetterAuthAdapter(config, runtime.database),
     objects: objects.store,
     policy,
-    resolveSession: async () => alice,
+    resolveSession: async () => options.actor?.() ?? alice,
     onDocumentRestored: (documentId) => restoredDocuments.push(documentId),
     onDocumentVersionsChanged: (documentId) => announcements.push(documentId)
   })
@@ -260,6 +260,19 @@ describe('Cloud version history', () => {
         .where('workspaceId', '=', context.workspaceId)
         .executeTakeFirstOrThrow()
       expect(Number(usage.committedBytes)).toBe(2 * FILE_BYTES)
+      // B36: after validating a rollback the operator can return to the displaced design.
+      const displaced = (await context.history()).versions.find((v) => v.revisionId === replaced)
+      if (!displaced) throw Error('Displaced save unavailable')
+      const params = { documentId: context.documentId, versionId: displaced.id }
+      const prior = await context.api.versions.download({ params })
+      const reverted = await context.api.versions.restore({ params })
+      const recovered = await context.api.versions.download({
+        params: { ...params, versionId: reverted.version.id }
+      })
+      expect(prior.document.download.url).toBeTruthy()
+      expect(recovered.document.download.url).toBe(prior.document.download.url)
+      expect(reverted.version.restoredFromVersionId).toBe(displaced.id)
+      expect(context.restoredDocuments).toHaveLength(2)
     } finally {
       await context.runtime.close()
     }
@@ -460,6 +473,122 @@ describe('Cloud revision compaction', () => {
       expect(result.revisionsDeleted).toBe(1)
     } finally {
       await context.runtime.close()
+    }
+  })
+})
+
+describe('Cloud handoff baselines', () => {
+  test('compare-and-set binds the saved revision, keeps names and survives restore', async () => {
+    const c = await testApp()
+    try {
+      const revisionId = await c.save()
+      const params = { documentId: c.documentId },
+        query = { layerId: '1:8' }
+      const v = c.api.versions
+      const named = await v.save({ params, body: { name: 'Ready' } })
+      const pin = () =>
+        v.setBaseline({ params, body: { ...query, revisionId, expectedToken: null } })
+      const results = await Promise.all([outcome(pin()), outcome(pin())])
+      expect(results).toContain('ok')
+      expect(results).toContainEqual(expect.objectContaining({ status: 409 }))
+      const { baseline } = await v.baseline({ params, query })
+      expect(baseline).toMatchObject({
+        current: true,
+        versionId: named.version.id,
+        createdBy: { id: 'alice' }
+      })
+      const next = await c.save()
+      expect(
+        await outcome(
+          v.setBaseline({ params, body: { ...query, revisionId, expectedToken: baseline!.token } })
+        )
+      ).toMatchObject({ status: 409 })
+      expect((await v.baseline({ params, query })).baseline).toEqual({
+        ...baseline!,
+        current: false
+      })
+      const replaced = await v.setBaseline({
+        params,
+        body: { ...query, revisionId: next, expectedToken: baseline!.token }
+      })
+      expect(replaced.baseline?.token).not.toBe(baseline!.token)
+      await v.restore({ params: { ...params, versionId: named.version.id } })
+      expect((await v.baseline({ params, query })).baseline).toEqual({
+        ...replaced.baseline!,
+        current: false
+      })
+      expect((await c.history()).versions.some((row) => row.name === 'Ready')).toBe(true)
+      expect(
+        await v.setBaseline({
+          params,
+          body: { ...query, revisionId: null, expectedToken: replaced.baseline!.token }
+        })
+      ).toEqual({ baseline: null })
+    } finally {
+      await c.runtime.close()
+    }
+  })
+  test('viewers cannot pin, revoked accounts cannot read', async () => {
+    let actor = alice
+    const c = await testApp({ actor: () => actor })
+    try {
+      const revisionId = await c.save()
+      const documentId = c.documentId,
+        params = { documentId },
+        query = { layerId: '10:1' }
+      const body = { ...query, revisionId, expectedToken: null }
+      const v = c.api.versions
+      const { baseline } = await v.setBaseline({ params, body })
+      await c.runtime.database
+        .insertInto('documentGrant')
+        .values({
+          id: crypto.randomUUID(),
+          documentId,
+          userId: 'bob',
+          permission: 'view',
+          createdBy: 'alice'
+        })
+        .execute()
+      actor = { userId: 'bob', email: 'bob@example.com', name: 'Bob' }
+      expect((await v.baseline({ params, query })).baseline).toEqual(baseline)
+      expect(await outcome(v.setBaseline({ params, body }))).toMatchObject({ status: 403 })
+      expect(
+        await outcome(v.restore({ params: { documentId, versionId: baseline!.versionId! } }))
+      ).toMatchObject({ status: 403 })
+      await c.runtime.database.deleteFrom('documentGrant').where('userId', '=', 'bob').execute()
+      expect(await outcome(v.baseline({ params, query }))).toMatchObject({ status: 404 })
+      expect(
+        await outcome(v.download({ params: { documentId, versionId: baseline!.versionId! } }))
+      ).toMatchObject({ status: 404 })
+    } finally {
+      await c.runtime.close()
+    }
+  })
+  test('retention leaves an unavailable pin rather than silently switching versions', async () => {
+    const c = await testApp({ fullHistory: false })
+    try {
+      const revisionId = await c.save()
+      const params = { documentId: c.documentId },
+        query = { layerId: '4:5' }
+      const { baseline } = await c.api.versions.setBaseline({
+        params,
+        body: { ...query, revisionId, expectedToken: null }
+      })
+      await c.age(40 * DAY_MS)
+      await c.save()
+      const check = async () =>
+        expect((await c.api.versions.baseline({ params, query })).baseline).toMatchObject({
+          token: baseline!.token,
+          versionId: null
+        })
+      await check()
+      const result = await createRevisionCompactionService(c.runtime.database, c.objects.store, {
+        policy: c.policy
+      }).compactRevisions({ batchSize: 100, graceMs: DAY_MS })
+      expect(result.versionsPruned).toBe(1)
+      await check()
+    } finally {
+      await c.runtime.close()
     }
   })
 })

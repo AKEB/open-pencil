@@ -31,6 +31,8 @@ env:
 
 jobs:
   plan:
+    # Corporate tags use the MGLabs installer pipeline only.
+    if: github.event_name != 'push' || github.repository != 'AKEB/open-pencil'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:

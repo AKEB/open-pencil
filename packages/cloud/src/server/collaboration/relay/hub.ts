@@ -341,6 +341,7 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
     peer.socket.remember?.({
       peerId: peer.id,
       authorization: peer.authorization,
+      treeFormat: 7,
       presenceClients: [...peer.presenceClients]
     })
   }

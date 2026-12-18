@@ -2,6 +2,7 @@ import { collaborationPrincipalSchema } from '#cloud/contract'
 import * as v from 'valibot'
 
 const peerStateSchema = v.object({
+  treeFormat: v.literal(7),
   peerId: v.pipe(v.string(), v.uuid()),
   authorization: v.object({
     roomId: v.string(),

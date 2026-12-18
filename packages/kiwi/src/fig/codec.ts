@@ -470,7 +470,17 @@ export interface NodeChange {
   verticalConstraint?: string
   // Prototype
   prototypeStartNodeID?: GUID
+  overlayPositionType?: string
+  overlayBackgroundInteraction?: string
+  overlayBackgroundAppearance?: {
+    backgroundType?: string
+    backgroundColor?: { r: number; g: number; b: number; a: number }
+  }
+  scrollBehavior?: string
   prototypeInteractions?: unknown[]
+  prototypeStartingPoint?: { name?: string; position?: string }
+  annotations?: unknown[]
+  annotationCategories?: unknown
   transitionInfo?: unknown
   // Variables
   variableData?: VariableDataEntry

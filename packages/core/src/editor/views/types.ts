@@ -42,7 +42,7 @@ export interface EditorRestrictions {
  * What a canvas pane shows: the design being edited, or the design running as a preview whose
  * controls respond to the pointer. Each pane has its own.
  */
-export type CanvasView = { id: 'edit' } | { id: 'play'; revision: number }
+export type CanvasView = { id: 'inspect' } | { id: 'edit' } | { id: 'play'; revision: number }
 
 /**
  * How the editor behaves for a canvas, resolved from what the document is for and the view it

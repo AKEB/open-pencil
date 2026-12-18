@@ -34,6 +34,7 @@ import {
   extractPluginRelaunchData,
   readNodeChangePluginData
 } from './plugin-data'
+import { extractPrototype } from './prototype'
 import { extractSlideSettings } from './slides'
 import { extractNodeStatus } from './status'
 import { styleRefId } from './style/refs'
@@ -838,6 +839,7 @@ export function nodeChangeToProps(
     exportSettings: extractExportSettings(nc),
     status: extractNodeStatus(nc),
     slide: extractSlideSettings(nc),
+    ...extractPrototype(nc),
     pluginData: extractPluginData(nc),
     librarySource: extractLibrarySource(nc),
     libraryLayerId: extractLibraryLayerId(nc),
@@ -1327,6 +1329,12 @@ export const FIGMA_RAW_NODE_FIELD_KEYS = [
   'effects',
   'sectionStatusInfo',
   'prototypeStartNodeID',
+  'prototypeStartingPoint',
+  'annotations',
+  'overlayPositionType',
+  'overlayBackgroundInteraction',
+  'overlayBackgroundAppearance',
+  'scrollBehavior',
   'prototypeInteractions',
   'transitionInfo',
   'codeSyntax',

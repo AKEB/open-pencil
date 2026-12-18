@@ -391,6 +391,7 @@ watch(
     if (!value) void commitCurrentSession()
   }
 )
+defineExpose({ changeSource })
 </script>
 
 <template>

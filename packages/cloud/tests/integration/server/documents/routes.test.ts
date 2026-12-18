@@ -32,7 +32,7 @@ const actor: CloudActor = {
 const checksum = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
 
 async function testApp(initialActor: CloudActor = actor) {
-  let currentActor = initialActor
+  let currentActor: CloudActor | null = initialActor
   const runtime = await createCloudTestDatabase()
   const objects = createMemoryObjectStore()
   const app = createCloudApp({
@@ -48,10 +48,11 @@ async function testApp(initialActor: CloudActor = actor) {
   })
   return {
     runtime,
+    app,
     objects,
     api,
     workspaceId: workspace.workspace.id,
-    setActor: (value: CloudActor) => {
+    setActor: (value: CloudActor | null) => {
       currentActor = value
     }
   }
@@ -358,4 +359,90 @@ describe('documents shared with a person', () => {
       await context.runtime.close()
     }
   })
+})
+
+test('presentation serves only raster screens to members and revokes the old link', async () => {
+  const ctx = await testApp()
+  try {
+    const { document } = await ctx.api.documents.create({
+      params: { workspaceId: ctx.workspaceId },
+      body: { name: 'Private design' }
+    })
+    const path = '/api/presentations/manage/' + document.id
+    const send = (data: unknown) =>
+      ctx.app.request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      })
+    const frame = { image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', links: [] }
+    expect((await send([{ ...frame, comments: ['secret'] }])).status).toBe(400)
+    const slide = (to: number) => ({ ...frame, links: [{ x: 0, y: 0, w: 10, h: 10, to }] })
+    const response = await send([slide(1), slide(2), slide(-1)])
+    expect(response.status).toBe(200)
+    const token = v.parse(v.object({ token: v.string() }), await response.json()).token
+    const url = '/api/presentations/' + token + '/0'
+    const shown = await ctx.app.request(url)
+    expect(shown.status).toBe(200)
+    const html = await shown.text()
+    expect(html).not.toContain('Private design')
+    const base = '/api/presentations/' + token + '/'
+    expect(html).toContain(base + '1?trail=0')
+    const room = await ctx.app.request(base + '2?trail=0,1')
+    expect(await room.text()).toContain(base + '1?trail=0')
+    expect((await ctx.app.request(base + '2?trail=0,99')).status).toBe(404)
+    expect(shown.headers.get('cache-control')).toContain('no-store')
+    ctx.setActor(null)
+    expect((await ctx.app.request(url)).status).toBe(401)
+    await ctx.runtime.database
+      .insertInto('workspaceMember')
+      .values({ workspaceId: ctx.workspaceId, userId: 'bob', role: 'viewer' })
+      .execute()
+    ctx.setActor({ userId: 'bob', email: 'bob@example.com', name: 'Bob' })
+    expect((await ctx.app.request(url)).status).toBe(200)
+    expect((await send([frame])).status).toBe(404)
+    await ctx.runtime.database
+      .deleteFrom('workspaceMember')
+      .where('userId', '=', 'bob')
+      .where('workspaceId', '=', ctx.workspaceId)
+      .execute()
+    expect((await ctx.app.request(url)).status).toBe(404)
+    expect((await ctx.app.request(base + '2?trail=0,1')).status).toBe(404)
+    ctx.setActor({ userId: 'stranger', name: 'B', email: 'b@example.com' })
+    expect((await ctx.app.request(url)).status).toBe(404)
+    expect((await send(null)).status).toBe(404)
+    ctx.setActor(actor)
+    // A rejected publication must leave the working presentation available.
+    expect((await send([slide(2)])).status).toBe(400)
+    expect((await ctx.app.request(url)).status).toBe(200)
+    await ctx.runtime.database
+      .updateTable('documentPresentation')
+      .set({ expires: new Date(0) })
+      .where('token', '=', token)
+      .execute()
+    expect((await ctx.app.request(url)).status).toBe(404)
+    expect((await ctx.app.request(base + '2?trail=0,1')).status).toBe(404)
+    const replacement = await send(
+      Array.from({ length: 45 }, (_, i) => slide(i === 44 ? -1 : i + 1))
+    )
+    expect(replacement.status).toBe(200)
+    const fresh = v.parse(v.object({ token: v.string() }), await replacement.json()).token
+    expect((await ctx.app.request(url)).status).toBe(404)
+    const nextUrl = '/api/presentations/' + fresh + '/0'
+    expect((await ctx.app.request(nextUrl)).status).toBe(200)
+    const finalUrl =
+      '/api/presentations/' +
+      fresh +
+      '/44?trail=' +
+      Array.from({ length: 44 }, (_, i) => i).join(',')
+    expect((await ctx.app.request(finalUrl)).status).toBe(200)
+    ctx.setActor({ userId: 'stranger', name: 'B', email: 'b@example.com' })
+    expect((await ctx.app.request(finalUrl)).status).toBe(404)
+    ctx.setActor(actor)
+    expect((await send(null)).status).toBe(200)
+    expect((await ctx.app.request(finalUrl)).status).toBe(404)
+    expect((await ctx.app.request(nextUrl)).status).toBe(404)
+  } finally {
+    await ctx.runtime.close()
+  }
 })

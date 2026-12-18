@@ -129,6 +129,31 @@ export const useComments = createGlobalState(() => {
     return open
   }
 
+  function addLayerThread(id: string, text: string) {
+    const store = documentComments.store()
+    const node = store?.graph.getNode(id)
+    const pageId = store?.graph.pageOf(id)
+    if (!store || !node || !pageId || !text.trim() || !canComment.value) return false
+    const pos = store.graph.getAbsolutePosition(id)
+    const at = { x: pos.x + node.width / 2, y: pos.y + node.height / 2 }
+    const thread = createCommentThread(store.graph, {
+      pageId,
+      at,
+      node,
+      author: me.value,
+      text: text.trim(),
+      now: now()
+    })
+    // Inspect discussions follow the exact child layer, even inside a frame.
+    mutate((current) => [
+      ...current,
+      { ...thread, nodeId: id, nodeName: node.name, offsetX: at.x - pos.x, offsetY: at.y - pos.y }
+    ])
+    activeThreadId.value = thread.id
+    draft.value = null
+    return true
+  }
+
   function addThread(text: string) {
     const place = draft.value
     const body = text.trim()
@@ -224,6 +249,7 @@ export const useComments = createGlobalState(() => {
     toggleThread,
     closeCard,
     addThread,
+    addLayerThread,
     movePin,
     reply,
     setResolved,

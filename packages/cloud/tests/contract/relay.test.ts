@@ -151,3 +151,9 @@ describe('default relay URL', () => {
     expect(defaultRelayURL('http://localhost:8787/')).toBe(`ws://localhost:8787${RELAY_PATH}`)
   })
 })
+
+test('legacy clients cannot authenticate against format 7', () => {
+  const frame = encodeRelayClientFrame({ type: 'auth', token: 'ticket' })
+  frame[0] = 0
+  expect(decodeRelayClientFrame(frame)).toBeNull()
+})

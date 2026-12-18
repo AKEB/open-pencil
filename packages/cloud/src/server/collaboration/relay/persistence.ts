@@ -4,6 +4,8 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { fromUint8Array } from 'js-base64'
 import type { Kysely, Transaction } from 'kysely'
 
+import { TREE_FORMAT } from '@open-pencil/collab'
+
 export type CollaborationRoomIdentity = {
   documentId: string
   roomEpoch: number
@@ -11,6 +13,8 @@ export type CollaborationRoomIdentity = {
 
 /** A room as the store keeps it: its last snapshot and the updates logged after it. */
 export type SavedRoom = {
+  /** Only the relay stamping a compacted snapshot can vouch for its format. */
+  snapshotFormat?: number
   snapshot: Uint8Array | null
   /** The updates after the snapshot, in the order they were logged. */
   updates: Uint8Array[]
@@ -64,7 +68,7 @@ const SNAPSHOT_CONTENT_TYPE = 'application/octet-stream'
  * revision's file.
  */
 function snapshotKey(room: CollaborationRoomIdentity): string {
-  return `collaboration/${room.documentId}/${room.roomEpoch}/${crypto.randomUUID()}.yjs`
+  return `collaboration/${room.documentId}/${room.roomEpoch}/v${TREE_FORMAT}/${crypto.randomUUID()}.yjs`
 }
 
 /**
@@ -97,7 +101,9 @@ export function createCollaborationStateStore(
         .where('sequence', '>', through)
         .orderBy('sequence')
         .execute()
+      const version = snapshot?.objectKey.match(/\/v(\d+)\/[^/]+\.yjs$/)?.[1]
       return {
+        ...(version ? { snapshotFormat: Number(version) } : {}),
         snapshot: state,
         updates: updates.map((row) => new Uint8Array(row.data)),
         sequence: updates.at(-1)?.sequence ?? through

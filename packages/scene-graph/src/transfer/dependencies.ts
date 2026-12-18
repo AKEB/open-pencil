@@ -10,6 +10,7 @@ import { styleRunReferences } from '../text/references'
 import type { SceneNode } from '../types'
 import { isUnsupportedVariableValue, variableValueReferences } from '../variables/value'
 import { regionFills } from '../vector-network'
+import { prototypeActions, prototypeVariables } from './prototype'
 
 /** What layers need from their document to draw the same in another one. */
 export interface LayerDependencies {
@@ -36,6 +37,7 @@ export function layerVariableIds(node: SceneNode): string[] {
   const behaviour = readBehaviour(node)
   return [
     ...Object.values(node.boundVariables),
+    ...prototypeVariables(node),
     ...(behaviour ? transitionVariableIds(behaviour) : []),
     ...styleRunReferences(node.styleRuns).variables,
     ...overridden.flatMap(([field, value]) =>
@@ -80,6 +82,9 @@ export function layerDependencies(
   const visit = (node: SceneNode): void => {
     for (const hash of layerImageHashes(node)) images.add(hash)
     appendAll(pending, layerVariableIds(node))
+    for (const action of prototypeActions(node.prototypeRules))
+      if (action.collectionId && graph.variableCollections.has(action.collectionId))
+        collections.add(action.collectionId)
     for (const id of Object.keys(node.variableModes))
       if (graph.variableCollections.has(id)) collections.add(id)
     for (const id of referencedStyleIds(node)) {

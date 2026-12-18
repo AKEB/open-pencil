@@ -16,8 +16,17 @@ import {
 } from '@open-pencil/scene-graph/primitives'
 
 import { writeRecord, type YFields } from './records'
+import { readRules, ruleField, writeRules } from './rules'
 import { ORDER_KEY_FIELD, PAGE_FIELD, PARENTS_FIELD } from './shared-tree/fields'
 
+const HANDOFF_KEYS = ['anchor', 'measures', 'links', 'baseline']
+function noteKeys(keys: Iterable<string>) {
+  return Array.from(keys)
+    .filter((key) => key.startsWith('handoff:note:'))
+    .sort()
+    .map((key) => key.slice('handoff:'.length))
+}
+const HANDOFF_PLUGIN = 'mglabs-handoff'
 const DERIVED_NODE_FIELDS = new Set<keyof SceneNode>(['textPicture'])
 /**
  * The layer tree syncs as parent entries, order keys and pages (`shared-tree/fields.ts`), so a
@@ -65,7 +74,29 @@ export function syncEncodedNodeToYMap(
     if (ynode.has(key)) ynode.delete(key)
   }
   // The tree's fields live beside the layer's own, so fields the layer lacks are left alone.
-  writeRecord(ynode, omit(encodeNodeForYjs(node), omitted), { drop: false })
+  const fields = omit(encodeNodeForYjs(node), omitted)
+  if (!omitted.includes('prototypeRules')) {
+    writeRules(ynode, node.prototypeRules ?? [])
+    fields.prototypeRules = []
+  }
+  // Baselines, measurements and documentation have independent writers.
+  if (!omitted.includes('pluginData')) {
+    fields.pluginData = node.pluginData.filter(
+      (p) =>
+        p.pluginId !== HANDOFF_PLUGIN ||
+        (!HANDOFF_KEYS.includes(p.key) && !p.key.startsWith('note:'))
+    )
+    for (const key of noteKeys(ynode.keys())) fields['handoff:' + key] = undefined
+    for (const p of node.pluginData) {
+      if (p.pluginId === HANDOFF_PLUGIN && p.key.startsWith('note:'))
+        fields['handoff:' + p.key] = p.value
+    }
+    for (const key of HANDOFF_KEYS)
+      fields['handoff:' + key] = node.pluginData.find(
+        (p) => p.pluginId === HANDOFF_PLUGIN && p.key === key
+      )?.value
+  }
+  writeRecord(ynode, fields, { drop: false })
 }
 
 /**
@@ -77,11 +108,20 @@ export function syncEncodedNodeToYMap(
 export function decodeNodeFromYjs(ynode: YjsNodeLike): Partial<SceneNode> {
   const props: Record<string, unknown> = {}
   for (const [key, value] of ynode.entries()) {
+    if (ruleField(key)) continue
     if (DERIVED_NODE_FIELDS.has(key as keyof SceneNode) || TREE_FIELDS.has(key)) continue
     // eslint-disable-next-line unicorn/prefer-structured-clone -- copies a byte array view's own bytes, not its whole buffer.
     props[key] = cloneDeep(value)
   }
 
+  for (const key of [...HANDOFF_KEYS, ...noteKeys(Object.keys(props))]) {
+    const value = props['handoff:' + key]
+    if (typeof value === 'string' && Array.isArray(props.pluginData))
+      props.pluginData.push({ pluginId: HANDOFF_PLUGIN, key, value })
+    delete props['handoff:' + key]
+  }
+  const rules = readRules(ynode.entries())
+  if (rules.length) props.prototypeRules = rules.map((item) => item.rule)
   props.source = normalizeSourceMetadata(props.source)
   // Rooms written before overrides were serialized hold an empty object, which reads as none.
   if ('instanceOverrides' in props) {

@@ -69,6 +69,8 @@ function services() {
       }
     },
     versions: {
+      baseline: notUsed,
+      setBaseline: notUsed,
       list: notUsed,
       save: notUsed,
       update: notUsed,

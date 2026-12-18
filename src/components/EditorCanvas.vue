@@ -56,6 +56,8 @@ import { floatingSurface } from '@/theme/overlay'
 import CanvasMenu from './canvas/CanvasMenu.vue'
 import CanvasLabelEditor from './canvas/labels/CanvasLabelEditor.vue'
 import { canvasLabelPresentation } from './canvas/labels/presentation'
+import MeasurementOverlay from './handoff/MeasurementOverlay.vue'
+import PrototypeLinks from './handoff/PrototypeLinks.vue'
 import NumberField from './inputs/NumberField.vue'
 
 const { paneId } = defineProps<{
@@ -349,6 +351,19 @@ const cursor = computed(() =>
           tabindex="-1"
           :style="{ cursor }"
           class="absolute inset-0 block size-full touch-none outline-none"
+        />
+        <MeasurementOverlay
+          v-if="isActivePane && paneView.canvasView.id === 'inspect'"
+          :view="overlayView"
+        />
+        <PrototypeLinks
+          v-if="
+            isActivePane &&
+            propertiesTab === 'prototype' &&
+            paneView.documentKind === 'design' &&
+            paneView.canvasView.id === 'edit'
+          "
+          :view="overlayView"
         />
         <PlayIslands :view="paneView" :drawn="drawnView" :canvas="canvasRef" />
         <AppDropOverlay :visible="isDraggingOver" />

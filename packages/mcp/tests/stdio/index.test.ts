@@ -196,6 +196,25 @@ describe('MCP stdio transport', () => {
     return graph
   }
 
+  test('B16 · review only broken prototype links through the MCP client', async () => {
+    const source = requireGraph()
+    source.createNode('FRAME', source.getPages()[0].id, {
+      name: 'Cart',
+      prototypeClick: 'removed',
+      prototypeStart: 'Purchase'
+    })
+    const report = await requireClient().callTool({
+      name: 'handoff_report',
+      arguments: { kind: 'broken', limit: 1 }
+    })
+    expect(report.isError).not.toBe(true)
+    const result = parseTextContent(
+      report.content,
+      v.object({ rows: v.array(v.object({ name: v.string(), type: v.string() })) })
+    )
+    expect(result.rows).toEqual([{ name: 'Cart', type: 'broken' }])
+  }, 10000)
+
   test('lists tools over stdio', async () => {
     const { tools } = await requireClient().listTools()
     const names = tools.map((t) => t.name)

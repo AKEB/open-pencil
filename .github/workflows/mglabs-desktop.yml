@@ -46,6 +46,7 @@ jobs:
       - name: Build and archive the shared desktop frontend
         env:
           VITE_OPENPENCIL_FEEDBACK: 'off'
+          VITE_MGLABS_PROTOTYPE_EDIT: 'on'
         run: |
           bun run generate:icons --target desktop
           bun run generate:tauri-menu

@@ -64,11 +64,10 @@ export function collectSceneDependencies(
   /** The whole record for one of `changes`, when they are headers that leave fields out. */
   whole: (record: NodeChange) => NodeChange = (record) => record,
   /** Records read with what they depend on besides the pages, such as a variant built on demand. */
-  rootIds: readonly string[] = []
+  rootIds: readonly string[] = [],
+  resolveReference = createResourceResolver(changes)
 ): SceneDependencyClosure {
-  const resolveReference = createResourceResolver(changes)
   const { sources, children } = index
-  const availableIds = new Set(sources.keys())
   const contentIds = new Set<string>()
   const ancestorIds = new Set<string>()
   const externalPreferredKeys = new Set<string>()
@@ -138,7 +137,7 @@ export function collectSceneDependencies(
     }
     for (const dependency of [
       setVariants(node),
-      styleDependencies(record, resolveReference, availableIds),
+      styleDependencies(record, resolveReference, sources),
       components,
       slotContent
     ])

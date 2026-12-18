@@ -102,3 +102,33 @@ describe('tool CLI', () => {
     expect(badArgs.stderr + badArgs.stdout).toContain('Tool arguments must be a JSON object')
   })
 })
+
+test('B16 · integrator can review a handoff, spot a dead link and leave the source intact', async () => {
+  const file = join(FIXTURES, 'handoff/pilot.fig')
+  const before = await Bun.file(file).bytes()
+  const report = await runCLI(['tool', 'call', 'handoff_report', file, '--json'])
+  expect(report.exitCode).toBe(0)
+  const data = parseJSON(
+    report.stdout,
+    v.object({ rows: v.array(v.object({ type: v.string(), name: v.string(), value: v.string() })) })
+  )
+  expect(data.rows).toContainEqual({ type: 'flow', name: 'Basket', value: 'Checkout' })
+  expect(data.rows).toContainEqual({ type: 'status', name: 'Basket', value: 'ready-for-dev' })
+  expect(data.rows).toContainEqual({
+    type: 'note',
+    name: 'Basket',
+    value: 'Internal note geometry/width'
+  })
+  expect(data.rows).toContainEqual({ type: 'broken', name: 'Private', value: 'NAVIGATE 9999:999' })
+  const invalid = await runCLI([
+    'tool',
+    'call',
+    'handoff_report',
+    file,
+    '--args',
+    '{"limit":1000000}',
+    '--json'
+  ])
+  expect(invalid.exitCode).not.toBe(0)
+  expect(await Bun.file(file).bytes()).toEqual(before)
+})

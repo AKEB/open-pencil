@@ -77,19 +77,20 @@ export function createExportTargetActions(editor: Editor, state: EditorState, io
     pageId = state.currentPageId,
     {
       useAbsoluteBounds = false,
-      colorSpace
-    }: { useAbsoluteBounds?: boolean; colorSpace?: ColorProfile } = {}
+      colorSpace,
+      scene = editor.graph
+    }: { useAbsoluteBounds?: boolean; colorSpace?: ColorProfile; scene?: SceneGraph } = {}
   ): Promise<Uint8Array<ArrayBuffer> | null> {
-    const ids = nodeIds.length > 0 ? nodeIds : editor.graph.getChildren(pageId).map((n) => n.id)
+    const ids = nodeIds.length > 0 ? nodeIds : scene.getChildren(pageId).map((n) => n.id)
     if (ids.length === 0) return null
-    const ownerPageId = findPageId(editor.graph, ids[0]) ?? pageId
+    const ownerPageId = findPageId(scene, ids[0]) ?? pageId
     const options = { scale, format, useAbsoluteBounds, colorSpace }
     // A canvas just put on screen draws no text until its fonts load, so its export waits for
     // them; one gone meanwhile leaves the export to the headless renderer.
     await editor.renderer?.whenFontsLoaded()
     const renderer = editor.renderer
-    if (!renderer?.fontsLoaded) return headlessRenderNodes(editor.graph, ownerPageId, ids, options)
-    return renderNodesToImage(renderer.ck, renderer, editor.graph, ownerPageId, ids, options)
+    if (!renderer?.fontsLoaded) return headlessRenderNodes(scene, ownerPageId, ids, options)
+    return renderNodesToImage(renderer.ck, renderer, scene, ownerPageId, ids, options)
   }
 
   function getSelectionExportTarget(): ExportRequest['target'] {

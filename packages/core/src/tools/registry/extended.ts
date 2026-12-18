@@ -29,6 +29,7 @@ import {
   searchIconsTool,
   setBehaviour
 } from '#core/tools/create'
+import { handoffReport } from '#core/tools/handoff'
 import {
   setBlend,
   setConstraints,
@@ -109,6 +110,7 @@ export const EXTENDED_TOOLS: ToolDef[] = [
   switchPage,
   getBounds,
   getComments,
+  handoffReport,
   addComment,
   replyToComment,
   resolveComment,

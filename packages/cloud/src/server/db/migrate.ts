@@ -22,6 +22,8 @@ import * as enrollmentSource from './migrations/018_enrollment_source'
 import * as oauth from './migrations/019_oauth'
 import * as documentDescription from './migrations/020_document_description'
 import * as slides from './migrations/021_slides'
+import * as handoff from './migrations/022_handoff'
+import * as presentation from './migrations/023_presentation'
 import type { CloudDatabase } from './tables'
 
 /**
@@ -53,7 +55,9 @@ const migrations: Record<string, CloudMigration> = {
   '018_enrollment_source': enrollmentSource,
   '019_oauth': oauth,
   '020_document_description': documentDescription,
-  '021_slides': slides
+  '021_slides': slides,
+  '022_handoff': handoff,
+  '023_presentation': presentation
 }
 
 /** Cloud's migrations, in order. */

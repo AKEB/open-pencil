@@ -52,6 +52,7 @@ describe('collaboration state store', () => {
       await store.compact(room, 2, bytes(7, 7))
       await store.append(room, 3, bytes(3))
       expect(await store.load(room)).toEqual({
+        snapshotFormat: 7,
         snapshot: bytes(7, 7),
         updates: [bytes(3)],
         sequence: 3
@@ -60,7 +61,12 @@ describe('collaboration state store', () => {
       // Compacting again with the same arguments, as after an unknown result, leaves the same room.
       await store.compact(room, 3, bytes(8))
       await store.compact(room, 3, bytes(8))
-      expect(await store.load(room)).toEqual({ snapshot: bytes(8), updates: [], sequence: 3 })
+      expect(await store.load(room)).toEqual({
+        snapshotFormat: 7,
+        snapshot: bytes(8),
+        updates: [],
+        sequence: 3
+      })
       const logged = await runtime.database
         .selectFrom('documentRoomUpdate')
         .select('sequence')
@@ -84,7 +90,12 @@ describe('collaboration state store', () => {
       const restored = { ...room, roomEpoch: 1 }
       await store.append(restored, 1, bytes(2))
       await store.compact(restored, 1, bytes(5))
-      expect(await store.load(restored)).toEqual({ snapshot: bytes(5), updates: [], sequence: 1 })
+      expect(await store.load(restored)).toEqual({
+        snapshotFormat: 7,
+        snapshot: bytes(5),
+        updates: [],
+        sequence: 1
+      })
 
       // A save of the replaced room that lands late changes nothing.
       await store.append(room, 2, bytes(3))
