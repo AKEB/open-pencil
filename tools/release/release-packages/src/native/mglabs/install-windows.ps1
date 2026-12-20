@@ -9,8 +9,8 @@ function Show-Runtime {
 }
 Write-Host 'Before installation'
 Show-Runtime
-$setup = @(Get-ChildItem installers -File -Filter '*_windows-arm64.exe')
-if ($setup.Count -ne 1) { throw 'Expected one ARM64 installer' }
+$setup = @(Get-ChildItem installers -File -Filter "*_windows-$($env:EXPECTED_ARCH).exe")
+if ($setup.Count -ne 1) { throw 'Expected one Windows installer' }
 $target = Join-Path $env:RUNNER_TEMP 'Installed'
 $process = Start-Process -FilePath $setup[0].FullName -ArgumentList "/S /D=$target" -Wait -PassThru
 Write-Host "NSIS exit code $($process.ExitCode)"
@@ -21,7 +21,7 @@ $executable = Join-Path $target 'OpenPencilMGLabs.exe'
 if (!(Test-Path $executable)) {
   $executable = Join-Path $env:LOCALAPPDATA 'OpenPencil MGLabs\OpenPencilMGLabs.exe'
 }
-function Get-ArmHash([string]$file) {
+function Get-AppHash([string]$file) {
   $item = Get-Item -LiteralPath $file
   $digest = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash
   $pe = [IO.BinaryReader]::new($item.OpenRead())
@@ -31,13 +31,18 @@ function Get-ArmHash([string]$file) {
     if ($pe.ReadUInt32() -ne 0x4550) { throw 'Invalid PE signature' }
     $arch = $pe.ReadUInt16()
     Write-Host "$file length=$($item.Length) arch=$arch sha256=$digest"
-    if ($arch -ne 0xaa64) { throw 'Expected native ARM64' }
+    $expectedMachine = switch ($env:EXPECTED_ARCH) {
+      'arm64' { 0xaa64 }
+      'x64' { 0x8664 }
+      default { throw 'Unknown Windows architecture' }
+    }
+    if ($arch -ne $expectedMachine) { throw 'Unexpected Windows architecture' }
   } finally { $pe.Dispose() }
   return $digest
 }
 $build = Join-Path $PWD "target/$($env:TARGET)/release/OpenPencilMGLabs.exe"
-$builtHash = Get-ArmHash $build
-$installedHash = Get-ArmHash $executable
+$builtHash = Get-AppHash $build
+$installedHash = Get-AppHash $executable
 # Tauri marks the bundle kind during NSIS packaging. Only this three-byte
 # substitution is allowed. Check the SHA-256 of every other byte as built.
 if ($installedHash -ne $builtHash) {

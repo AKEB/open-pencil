@@ -138,31 +138,15 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: bash tools/release/release-packages/src/native/mglabs/smoke-linux.sh
-      - name: Launch, save a working copy and reopen it on Windows
-        if: matrix.name == 'windows-x64'
-        timeout-minutes: 3
-        shell: pwsh
-        env:
-          TARGET: ${{ matrix.target }}
-        run: ./tools/release/release-packages/src/native/mglabs/smoke-windows.ps1
-      - name: Duplicate, save and reopen an order in the installed ARM64 editor
-        if: matrix.name == 'windows-arm64'
+      - name: Install the Windows app, duplicate, save and reopen an order
+        if: runner.os == 'Windows'
         timeout-minutes: 10
         shell: pwsh
         env:
           TARGET: ${{ matrix.target }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
         run: ./tools/release/release-packages/src/native/mglabs/install-windows.ps1
 
-      - name: Preserve ARM64 binaries for comparison if the installed app test fails
-        if: failure() && matrix.name == 'windows-arm64'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: diagnostics-windows-arm64
-          path: |
-            installers/*.exe
-            target/aarch64-pc-windows-msvc/release/OpenPencilMGLabs.exe
-          retention-days: 1
-          compression-level: 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os != 'macOS'
         with:
