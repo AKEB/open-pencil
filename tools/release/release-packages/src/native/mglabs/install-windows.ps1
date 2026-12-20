@@ -38,15 +38,19 @@ function Get-ArmHash([string]$file) {
 $build = Join-Path $PWD "target/$($env:TARGET)/release/OpenPencilMGLabs.exe"
 $builtHash = Get-ArmHash $build
 $installedHash = Get-ArmHash $executable
+# Tauri marks the bundle kind during NSIS packaging. Only this three-byte
+# substitution is allowed. Check the SHA-256 of every other byte as built.
 if ($installedHash -ne $builtHash) {
-  # Compare with the actual NSIS payload, independently of the Cargo output.
-  $extract = Join-Path $env:RUNNER_TEMP 'Unpacked'
-  7z e $setup[0].FullName "-o$extract" -r OpenPencilMGLabs.exe -y
-  if ($LASTEXITCODE) { throw 'Cannot read the installer payload' }
-  $payload = Get-ArmHash (Join-Path $extract 'OpenPencilMGLabs.exe')
-  if ($installedHash -ne $payload) { throw 'Installed application differs from the NSIS payload' }
-  Write-Warning 'NSIS and installed hashes match, Cargo output differs. Inspect before publication.'
+  $bytes = [IO.File]::ReadAllBytes($build)
+  $marker = '__TAURI_BUNDLE_TYPE_VAR_UNK'
+  $ascii = [Text.Encoding]::ASCII.GetString($bytes)
+  $index = $ascii.IndexOf($marker, [StringComparison]::Ordinal)
+  if ($index -lt 0 -or $index -ne $ascii.LastIndexOf($marker, [StringComparison]::Ordinal)) {
+    throw 'Expected one Tauri bundle marker'
+  }
+  [Text.Encoding]::ASCII.GetBytes('NSS').CopyTo($bytes, $index + $marker.Length - 3)
+  $expected = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+  if ($expected -ne $installedHash) { throw 'Unexpected changes during NSIS packaging' }
+  Write-Host 'Confirmed exact NSIS bundle marker substitution'
 }
-$env:INSTALLED_APP = $executable
-node ./tools/release/release-packages/src/native/mglabs/smoke-windows.mjs
-exit $LASTEXITCODE
+& "$PSScriptRoot/order-menu.ps1"

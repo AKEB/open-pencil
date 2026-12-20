@@ -145,16 +145,13 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: ./tools/release/release-packages/src/native/mglabs/smoke-windows.ps1
-      - name: Duplicate, save and reopen an order in Windows ARM64 WebView2
+      - name: Duplicate, save and reopen an order in the installed ARM64 editor
         if: matrix.name == 'windows-arm64'
         timeout-minutes: 10
         shell: pwsh
         env:
           TARGET: ${{ matrix.target }}
-        run: |
-          npm install --prefix .mglabs-tooling --no-audit --no-fund --ignore-scripts playwright-core@1.63.0
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./tools/release/release-packages/src/native/mglabs/install-windows.ps1
+        run: ./tools/release/release-packages/src/native/mglabs/install-windows.ps1
 
       - name: Preserve ARM64 binaries for comparison if the installed app test fails
         if: failure() && matrix.name == 'windows-arm64'
