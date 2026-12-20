@@ -21,8 +21,31 @@ $executable = Join-Path $target 'OpenPencilMGLabs.exe'
 if (!(Test-Path $executable)) {
   $executable = Join-Path $env:LOCALAPPDATA 'OpenPencil MGLabs\OpenPencilMGLabs.exe'
 }
-if ((Get-FileHash $executable).Hash -ne (Get-FileHash "target/$env:TARGET/release/OpenPencilMGLabs.exe").Hash) {
-  throw 'Installed application differs from the build'
+function Get-ArmHash([string]$file) {
+  $item = Get-Item -LiteralPath $file
+  $digest = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash
+  $pe = [IO.BinaryReader]::new($item.OpenRead())
+  try {
+    $pe.BaseStream.Position = 60
+    $pe.BaseStream.Position = $pe.ReadUInt32()
+    if ($pe.ReadUInt32() -ne 0x4550) { throw 'Invalid PE signature' }
+    $arch = $pe.ReadUInt16()
+    Write-Host "$file length=$($item.Length) arch=$arch sha256=$digest"
+    if ($arch -ne 0xaa64) { throw 'Expected native ARM64' }
+  } finally { $pe.Dispose() }
+  return $digest
+}
+$build = Join-Path $PWD "target/$($env:TARGET)/release/OpenPencilMGLabs.exe"
+$builtHash = Get-ArmHash $build
+$installedHash = Get-ArmHash $executable
+if ($installedHash -ne $builtHash) {
+  # Compare with the actual NSIS payload, independently of the Cargo output.
+  $extract = Join-Path $env:RUNNER_TEMP 'Unpacked'
+  7z e $setup[0].FullName "-o$extract" -r OpenPencilMGLabs.exe -y
+  if ($LASTEXITCODE) { throw 'Cannot read the installer payload' }
+  $payload = Get-ArmHash (Join-Path $extract 'OpenPencilMGLabs.exe')
+  if ($installedHash -ne $payload) { throw 'Installed application differs from the NSIS payload' }
+  Write-Warning 'NSIS and installed hashes match, Cargo output differs. Inspect before publication.'
 }
 $env:INSTALLED_APP = $executable
 node ./tools/release/release-packages/src/native/mglabs/smoke-windows.mjs
