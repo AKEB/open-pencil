@@ -1,63 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 
-import { contractClient, outcome } from '#cloud-tests/helpers/contract'
-import { createCloudTestDatabase } from '#cloud-tests/helpers/database'
-import { createMemoryObjectStore } from '#cloud-tests/helpers/objects'
-import {
-  createCloudApp,
-  createBetterAuthAdapter,
-  createDocumentService,
-  parseCloudServerConfig,
-  type CloudActor
-} from '#cloud/server'
+import { outcome } from '#cloud-tests/helpers/contract'
+import { type CloudActor, createDocumentService } from '#cloud/server'
 import * as v from 'valibot'
 
-const config = parseCloudServerConfig({
-  deployment: 'self-hosted',
-  publicURL: 'http://localhost:8787',
-  databaseURL: 'postgresql://test:test@localhost/test',
-  authSecret: 'integration-test-secret-at-least-32-characters',
-  s3Endpoint: 'http://localhost:9000',
-  s3Region: 'us-east-1',
-  s3Bucket: 'openpencil',
-  s3AccessKeyId: 'openpencil',
-  s3SecretAccessKey: 'openpencil-secret'
-})
+import { expectDefined } from '@open-pencil/test-support/assert'
 
-const actor: CloudActor = {
-  userId: 'alice',
-  email: 'alice@example.com',
-  name: 'Alice'
-}
-const checksum = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
-
-async function testApp(initialActor: CloudActor = actor) {
-  let currentActor: CloudActor | null = initialActor
-  const runtime = await createCloudTestDatabase()
-  const objects = createMemoryObjectStore()
-  const app = createCloudApp({
-    config,
-    database: runtime.database,
-    auth: createBetterAuthAdapter(config, runtime.database),
-    objects: objects.store,
-    resolveSession: async () => currentActor
-  })
-  const api = contractClient(app)
-  const workspace = await api.workspaces.create({
-    body: { name: 'Documents', slug: 'documents-team' }
-  })
-  return {
-    runtime,
-    app,
-    objects,
-    api,
-    workspaceId: workspace.workspace.id,
-    setActor: (value: CloudActor | null) => {
-      currentActor = value
-    }
-  }
-}
-
+import { actor, testApp, checksum } from './publication-context'
 /** What accepting an invitation leaves: the grant the API then changes. */
 async function invitationGrant(
   context: Awaited<ReturnType<typeof testApp>>,
@@ -187,6 +136,37 @@ describe('Cloud document routes', () => {
           .select(['parentRevisionId'])
           .executeTakeFirstOrThrow()
         expect(revision.parentRevisionId).toBeNull()
+        if (directGrant) {
+          const params = { documentId: document.document.id }
+          const bob = { userId: 'bob', email: 'bob@example.com', name: 'Bob' }
+          expect(await outcome(context.api.versions.list({ params, query: {} }))).toBe('ok')
+          context.setActor(actor)
+          await context.api.sharing.revokeGrant({ params: { ...params, userId: bob.userId } })
+          context.setActor(bob)
+          expect(await outcome(context.api.documents.download({ params }))).toMatchObject({
+            status: 404
+          })
+          expect(await outcome(context.api.versions.list({ params, query: {} }))).toMatchObject({
+            status: 404
+          })
+          expect(
+            await outcome(
+              context.api.documents.createUpload({
+                params,
+                body: {
+                  baseRevisionId: committed.document.currentRevisionId,
+                  byteSize: 128,
+                  checksum,
+                  contentType: 'application/octet-stream'
+                }
+              })
+            )
+          ).toMatchObject({ status: 404 })
+          context.setActor(actor)
+          expect((await context.api.documents.download({ params })).document.revisionId).toBe(
+            expectDefined(committed.document.currentRevisionId)
+          )
+        }
       } finally {
         await context.runtime.close()
       }
@@ -359,118 +339,4 @@ describe('documents shared with a person', () => {
       await context.runtime.close()
     }
   })
-})
-
-test('presentation serves only raster screens to members and revokes the old link', async () => {
-  const ctx = await testApp()
-  try {
-    const { document } = await ctx.api.documents.create({
-      params: { workspaceId: ctx.workspaceId },
-      body: { name: 'Private design' }
-    })
-    const path = '/api/presentations/manage/' + document.id
-    const send = (data: unknown) =>
-      ctx.app.request(path, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
-      })
-    const frame = { image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', links: [] }
-    expect((await send([{ ...frame, comments: ['secret'] }])).status).toBe(400)
-    const slide = (to: number) => ({ ...frame, links: [{ x: 0, y: 0, w: 10, h: 10, to }] })
-    const response = await send([slide(1), slide(2), slide(-1)])
-    expect(response.status).toBe(200)
-    const token = v.parse(v.object({ token: v.string() }), await response.json()).token
-    const url = '/api/presentations/' + token + '/0'
-    const shown = await ctx.app.request(url)
-    expect(shown.status).toBe(200)
-    const html = await shown.text()
-    expect(html).not.toContain('Private design')
-    const base = '/api/presentations/' + token + '/'
-    expect(html).toContain(base + '1?trail=0')
-    const room = await ctx.app.request(base + '2?trail=0,1')
-    expect(await room.text()).toContain(base + '1?trail=0')
-    expect((await ctx.app.request(base + '2?trail=0,99')).status).toBe(404)
-    expect(shown.headers.get('cache-control')).toContain('no-store')
-    ctx.setActor(null)
-    expect((await ctx.app.request(url)).status).toBe(401)
-    await ctx.runtime.database
-      .insertInto('workspaceMember')
-      .values({ workspaceId: ctx.workspaceId, userId: 'bob', role: 'viewer' })
-      .execute()
-    ctx.setActor({ userId: 'bob', email: 'bob@example.com', name: 'Bob' })
-    expect((await ctx.app.request(url)).status).toBe(200)
-    expect((await send([frame])).status).toBe(404)
-    await ctx.runtime.database
-      .deleteFrom('workspaceMember')
-      .where('userId', '=', 'bob')
-      .where('workspaceId', '=', ctx.workspaceId)
-      .execute()
-    expect((await ctx.app.request(url)).status).toBe(404)
-    expect((await ctx.app.request(base + '2?trail=0,1')).status).toBe(404)
-    ctx.setActor({ userId: 'stranger', name: 'B', email: 'b@example.com' })
-    expect((await ctx.app.request(url)).status).toBe(404)
-    expect((await send(null)).status).toBe(404)
-    ctx.setActor(actor)
-    // A rejected publication must leave the working presentation available.
-    expect((await send([slide(2)])).status).toBe(400)
-    expect((await ctx.app.request(url)).status).toBe(200)
-    await ctx.runtime.database
-      .updateTable('documentPresentation')
-      .set({ expires: new Date(0) })
-      .where('token', '=', token)
-      .execute()
-    expect((await ctx.app.request(url)).status).toBe(404)
-    expect((await ctx.app.request(base + '2?trail=0,1')).status).toBe(404)
-    const existing = await send([frame])
-    const previousToken = v.parse(v.object({ token: v.string() }), await existing.json()).token
-    const previousUrl = '/api/presentations/' + previousToken + '/0'
-    const screens = Array.from({ length: 45 }, (_, i) => slide(i === 44 ? -1 : i + 1))
-    if (!screens[1]) throw Error('No second screen')
-    screens[1].image = 'data:image/png;base64,iVBORw0KGgo' + 'A'.repeat(1200000)
-    const payload = JSON.stringify(screens)
-    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload))
-    const checksum = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join(
-      ''
-    )
-    const uploadId = crypto.randomUUID()
-    const chunk = (part: number) => ({
-      uploadId,
-      checksum,
-      chunk: payload.slice(450000 * part, 450000 * (part + 1)),
-      part,
-      final: part === 2
-    })
-    expect((await send(chunk(0))).status).toBe(200)
-    expect((await send(chunk(2))).status).toBe(409)
-    ctx.setActor({ userId: 'stranger', name: 'B', email: 'b@example.com' })
-    expect((await send(chunk(1))).status).toBe(404)
-    ctx.setActor(actor)
-    expect((await send(chunk(1))).status).toBe(200)
-    expect((await send({ ...chunk(2), chunk: 'corrupt' })).status).toBe(400)
-    expect((await ctx.app.request(url)).status).toBe(404)
-    expect((await ctx.app.request(previousUrl)).status).toBe(200)
-    const replacement = await send(chunk(2))
-    expect((await ctx.app.request(previousUrl)).status).toBe(404)
-    expect((await send(chunk(2))).status).toBe(409)
-    expect(replacement.status).toBe(200)
-    const fresh = v.parse(v.object({ token: v.string() }), await replacement.json()).token
-    expect((await ctx.app.request(url)).status).toBe(404)
-    const nextUrl = '/api/presentations/' + fresh + '/0'
-    expect((await ctx.app.request(nextUrl)).status).toBe(200)
-    const finalUrl =
-      '/api/presentations/' +
-      fresh +
-      '/44?trail=' +
-      Array.from({ length: 44 }, (_, i) => i).join(',')
-    expect((await ctx.app.request(finalUrl)).status).toBe(200)
-    ctx.setActor({ userId: 'stranger', name: 'B', email: 'b@example.com' })
-    expect((await ctx.app.request(finalUrl)).status).toBe(404)
-    ctx.setActor(actor)
-    expect((await send(null)).status).toBe(200)
-    expect((await ctx.app.request(finalUrl)).status).toBe(404)
-    expect((await ctx.app.request(nextUrl)).status).toBe(404)
-  } finally {
-    await ctx.runtime.close()
-  }
 })

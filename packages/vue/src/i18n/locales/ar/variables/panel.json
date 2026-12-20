@@ -119,6 +119,7 @@
   "importReasonUnsupportedType": "نوعه ليس له متغيّر أو نمط",
   "importReasonInvalidValue": "تتعذّر قراءة قيمته",
   "importReasonTypeMismatch": "يحمل متغيّر من نوع آخر هذا الاسم",
+  "importReasonAliasCycle": "مرجع دائري. تم إلغاء الاستيراد.",
   "importReasonMissingAlias": "يشير إلى رمز غير موجود",
   "importReasonNotAdded": "لا يوجد متغيّر بهذا الاسم",
   "importReasonMixedTypes": "أوضاعه من أنواع مختلفة",

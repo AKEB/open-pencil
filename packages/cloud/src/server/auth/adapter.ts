@@ -8,7 +8,7 @@ import type {
 import type { CloudActor } from '#cloud/server/auth/session'
 import type { OAuthProviderSteps } from '#cloud/server/oauth/service'
 
-import type { ProxyIdentity } from './proxy-sso'
+import type { ProxyIdentity } from './schema'
 
 export type CloudMFAStatus = {
   required: boolean
@@ -57,7 +57,7 @@ export type CloudOAuthAuthentication = {
 }
 
 export interface CloudAuthAdapter {
-  signInFromProxy?(headers: Headers, identity: ProxyIdentity): Promise<Response>
+  signInFromProxy?: (headers: Headers, identity: ProxyIdentity) => Promise<Response>
   handler(request: Request): Promise<Response>
   resolveIdentity(headers: Headers): Promise<CloudIdentity | null>
   resolveSession(headers: Headers): Promise<CloudActor | null>

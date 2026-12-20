@@ -1,3 +1,5 @@
+import type { AdminAuditEventTable } from './audit-table'
+export type { AdminAuditEventTable } from './audit-table'
 import type { EnrollmentStatus } from '#cloud/admin/enrollment/service'
 import type {
   CloudSignInMethod,
@@ -13,6 +15,8 @@ import type {
 import type * as OAuth from '#cloud/server/oauth/tables'
 import type { Account, Session } from 'better-auth'
 import type { ColumnType, Generated, Insertable, Selectable, Updateable } from 'kysely'
+
+import type { HandoffTables } from './handoff-tables'
 
 export type TimestampColumn = ColumnType<Date, Date | string | undefined, Date | string | null>
 
@@ -57,6 +61,7 @@ export interface DocumentInvitationTable {
 }
 
 export interface WorkspaceTable {
+  inspectorAudience: Generated<'all' | 'editors' | 'admins' | 'none'>
   id: string
   name: string
   slug: string
@@ -235,6 +240,7 @@ export interface RevisionImageTable {
 
 /** A revision kept in the document's history; see migration 021. */
 export interface DocumentVersionTable {
+  publishedBy: string | null
   id: string
   documentId: string
   revisionId: string
@@ -500,16 +506,6 @@ export interface APIRateLimitTable {
   updatedAt: TimestampColumn
 }
 
-export interface AdminAuditEventTable {
-  id: string
-  actorUserId: string
-  action: string
-  subjectType: string
-  subjectId: string
-  metadata: unknown
-  createdAt: TimestampColumn
-}
-
 export interface AuthSchemaVersionTable {
   id: string
   version: string
@@ -524,8 +520,9 @@ export interface InvitationSendTable {
   sentAt: TimestampColumn
 }
 
-export interface CloudDatabase {
+export interface CloudDatabase extends HandoffTables {
   account: Account
+  deviceCode: { userId: string | null }
   session: Session
   twoFactor: TwoFactorTable
   passkey: PasskeyTable
@@ -538,6 +535,7 @@ export interface CloudDatabase {
   authSchemaVersion: AuthSchemaVersionTable
   enrollment: EnrollmentTable
   apiRateLimit: APIRateLimitTable
+  auditDelivery: { id: number; lastOrder: number }
   adminAuditEvent: AdminAuditEventTable
   workspace: WorkspaceTable
   workspaceMember: WorkspaceMemberTable
@@ -547,30 +545,6 @@ export interface CloudDatabase {
   documentRevision: DocumentRevisionTable
   revisionImage: RevisionImageTable
   workspaceImage: WorkspaceImageTable
-  presentationUpload: {
-    documentId: string
-    author: string
-    uploadId: string
-    checksum: string
-    nextPart: number
-    payload: string
-    expires: Date
-  }
-  documentPresentation: {
-    documentId: string
-    token: string
-    author: string
-    payload: string
-    expires: Date
-  }
-  documentBaseline: {
-    documentId: string
-    layerId: string
-    token: string
-    versionId: string | null
-    createdBy: string
-    createdAt: TimestampColumn
-  }
   documentVersion: DocumentVersionTable
   documentShare: DocumentShareTable
   documentGrant: DocumentGrantTable

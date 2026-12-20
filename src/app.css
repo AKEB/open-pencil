@@ -101,3 +101,12 @@ input[type='number']::-webkit-inner-spin-button,
 input[type='number']::-webkit-outer-spin-button {
   display: none;
 }
+
+.handoff-rules :is(select, input:not([type='checkbox'])) {
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px;
+  border: 1px solid var(--color-border);
+  background: var(--color-panel);
+  border-radius: 5px;
+}

@@ -6,6 +6,9 @@ on:
     branches: [mglabs/corporate-sso]
     paths:
       - '.github/workflows/mglabs-desktop.yml'
+      - 'tools/release/release-packages/src/native/mglabs/**'
+      - 'mglabs/verify-desktop.mjs'
+      - 'tests/fixtures/handoff/offers.fig'
       - 'desktop/tauri.mglabs.conf.json'
       - 'tools/release/release-packages/src/native/sign-mglabs-macos.sh'
       - 'tools/release/release-packages/src/native/notarize-mglabs-macos.sh'
@@ -34,25 +37,12 @@ jobs:
         with:
           tool: cargo-about@0.9.3
       - name: Generate license notices for all six targets
-        run: |
-          bun -e '
-            import { NOTICED_ARTIFACTS } from "./tools/release/release-packages/src/notices/artifacts.ts"
-            import { writeReleaseNotices } from "./tools/release/release-packages/src/notices/rust.ts"
-            const artifacts = NOTICED_ARTIFACTS.map((artifact) => artifact.directory === "desktop"
-              ? { ...artifact, targets: [...artifact.targets, "aarch64-unknown-linux-gnu"] }
-              : artifact)
-            await writeReleaseNotices(process.cwd(), artifacts)
-          '
+        run: bash tools/release/release-packages/src/native/mglabs/notices.sh
       - name: Build and archive the shared desktop frontend
         env:
           VITE_OPENPENCIL_FEEDBACK: 'off'
           VITE_MGLABS_PROTOTYPE_EDIT: 'on'
-        run: |
-          bun run generate:icons --target desktop
-          bun run generate:tauri-menu
-          bun run build:packages
-          bun run vite build
-          tar -cf mglabs-frontend.tar dist desktop/icons desktop/generated
+        run: bash tools/release/release-packages/src/native/mglabs/frontend.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mglabs-frontend
@@ -73,7 +63,7 @@ jobs:
             bundles: nsis
             arch: x64
           - name: windows-arm64
-            runner: windows-2025
+            runner: windows-11-arm
             target: aarch64-pc-windows-msvc
             bundles: nsis
             arch: arm64
@@ -116,17 +106,11 @@ jobs:
           package-manager-cache: false
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
-            build-essential libappindicator3-dev libdbus-1-dev librsvg2-dev \
-            libwebkit2gtk-4.1-dev patchelf pkg-config rpm xdg-utils
+        run: bash tools/release/release-packages/src/native/mglabs/linux-deps.sh
       - name: Install the pinned Rust target and Tauri CLI
         env:
           TARGET: ${{ matrix.target }}
-        run: |
-          rustup target add "$TARGET"
-          npm install --prefix .mglabs-tooling --no-audit --no-fund @tauri-apps/cli@2.12.1
+        run: bash tools/release/release-packages/src/native/mglabs/rust.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: mglabs-${{ matrix.target }}
@@ -136,78 +120,39 @@ jobs:
       # swift-rs 1.0.9 passes the host arch to SwiftPM even for a different macOS target.
       - name: Match the SFSymbols Swift package to the Apple Silicon target
         if: matrix.name == 'macos-apple-silicon'
-        run: |
-          mkdir -p "$RUNNER_TEMP/swift-target"
-          cat >"$RUNNER_TEMP/swift-target/swift" <<'SCRIPT'
-          #!/bin/bash
-          set -eu
-          if [[ "$1" != build || "$PWD" != */swift/sf-symbols ]]; then exec /usr/bin/swift "$@"; fi
-          args=()
-          out=''
-          while [[ $# -gt 0 ]]; do
-            case "$1" in
-              --arch) args+=(--arch arm64); shift 2 ;;
-              --build-path) out=$2; args+=("$1" "$2"); shift 2 ;;
-              *) args+=("$1"); shift ;;
-            esac
-          done
-          /usr/bin/swift "${args[@]}"
-          # SwiftPM output paths vary between Xcode releases. Give rustc a stable
-          # search path instead of relying on swift-rs guessing the host triple.
-          archive=$(find "$out" -type f -name libSFSymbols.a -print -quit)
-          test -n "$archive"
-          lipo "$archive" -verify_arch arm64
-          cp "$archive" "$RUNNER_TEMP/swift-target/libSFSymbols.a"
-          SCRIPT
-          chmod +x "$RUNNER_TEMP/swift-target/swift"
-          echo "$RUNNER_TEMP/swift-target" >> "$GITHUB_PATH"
-          echo "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS=-Lnative=$RUNNER_TEMP/swift-target" >> "$GITHUB_ENV"
+        run: bash tools/release/release-packages/src/native/mglabs/swift.sh
       - name: Build the MGLabs installer
         env:
           TARGET: ${{ matrix.target }}
           BUNDLES: ${{ matrix.bundles }}
-        run: |
-          tar -xf mglabs-frontend.tar
-          cd desktop
-          node ../.mglabs-tooling/node_modules/@tauri-apps/cli/tauri.js build \
-            --target "$TARGET" --features mglabs --bundles "$BUNDLES" \
-            --config tauri.mglabs.conf.json --ci
+        run: bash tools/release/release-packages/src/native/mglabs/installer.sh
       - name: Verify the executable and collect installers
         env:
           TARGET: ${{ matrix.target }}
           PLATFORM: ${{ matrix.name }}
           EXPECTED_ARCH: ${{ matrix.arch }}
-        run: |
-          target_dir="target/$TARGET/release"
-          executable="$target_dir/OpenPencilMGLabs"
-          if [[ "$RUNNER_OS" == Windows ]]; then executable="$executable.exe"; fi
-          description=$(file -b "$executable")
-          echo "$description"
-          if [[ "$EXPECTED_ARCH" == arm64 ]]; then
-            grep -Eiq 'arm64|aarch64|ARM aarch64' <<< "$description"
-          else
-            grep -Eiq 'x86[_-]64|amd64' <<< "$description"
-          fi
-          version=$(node -p 'require("./package.json").version')
-          mkdir -p installers
-          case "$RUNNER_OS" in
-            Windows) extensions=(exe) ;;
-            Linux) extensions=(deb rpm) ;;
-            macOS) extensions=(dmg) ;;
-          esac
-          for extension in "${extensions[@]}"; do
-            bundles=()
-            while IFS= read -r -d '' source; do
-              bundles+=("$source")
-            done < <(find "$target_dir/bundle" -type f -name "*.$extension" -print0)
-            if [[ ${#bundles[@]} -ne 1 ]]; then
-              echo "Expected one .$extension bundle for $TARGET" >&2
-              exit 1
-            fi
-            source="${bundles[0]}"
-            if [[ "$extension" == dmg ]]; then hdiutil verify "$source"; fi
-            cp "$source" "installers/OpenPencil-MGLabs_${version}_$PLATFORM.$extension"
-          done
+        run: bash tools/release/release-packages/src/native/mglabs/collect.sh
+      - name: Launch, save a working copy and reopen it on Linux
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        env:
+          TARGET: ${{ matrix.target }}
+        run: bash tools/release/release-packages/src/native/mglabs/smoke-linux.sh
+      - name: Launch, save a working copy and reopen it on Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+        run: ./tools/release/release-packages/src/native/mglabs/smoke-windows.ps1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os != 'macOS'
+        with:
+          name: save-check-${{ matrix.name }}
+          path: ${{ runner.temp }}/pass-*.fig
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ runner.os == 'macOS' && 'unsigned-' || '' }}OpenPencil-MGLabs-${{ matrix.name }}
@@ -215,65 +160,28 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: ${{ runner.os == 'macOS' && 7 || 90 }}
-      - name: Launch, save a working copy and reopen it on Linux
-        if: runner.os == 'Linux'
-        continue-on-error: true
-        timeout-minutes: 3
-        env:
-          TARGET: ${{ matrix.target }}
-        run: |
-          sudo apt-get install -y xvfb xauth xdotool
-          cp tests/fixtures/handoff/offers.fig "$RUNNER_TEMP/offers.fig"
-          xvfb-run -a bash -eu <<'SCRIPT'
-          for pass in 1 2; do
-            doc="$RUNNER_TEMP/offers.fig"
-            before=$(stat -c %y "$doc")
-            "target/$TARGET/release/OpenPencilMGLabs" "$doc" &
-            pid=$!
-            window=$(timeout 40 xdotool search --sync --onlyvisible --pid "$pid" | head -1)
-            xdotool windowfocus "$window"
-            xdotool getwindowname "$window"
-            sleep 20
-            xdotool key --delay 150 ctrl+a ctrl+d
-            sleep 1
-            xdotool key ctrl+s
-            sleep 6
-            kill -TERM "$pid"
-            wait "$pid" || true
-            test "$(stat -c %y "$doc")" != "$before"
-            unzip -tq "$doc"
-            echo "Verified pass $pass"
-          done
-          SCRIPT
-      - name: Launch, save a working copy and reopen it on Windows
-        if: matrix.name == 'windows-x64'
-        continue-on-error: true
-        timeout-minutes: 3
-        shell: pwsh
-        env:
-          TARGET: ${{ matrix.target }}
-        run: |
-          $doc = Join-Path $env:RUNNER_TEMP offers.fig
-          Copy-Item tests/fixtures/handoff/offers.fig $doc
-          $keys = New-Object -ComObject WScript.Shell
-          foreach ($pass in 1,2) {
-            $before = (Get-Item $doc).LastWriteTimeUtc
-            $app = Start-Process "target/$env:TARGET/release/OpenPencilMGLabs.exe" -ArgumentList ('"' + $doc + '"') -PassThru
-            try {
-              Start-Sleep 15
-              if (!$keys.AppActivate($app.Id)) { throw 'Missing application window' }
-              $keys.SendKeys('^a^d')
-              Start-Sleep 1
-              $keys.SendKeys('^s')
-              Start-Sleep 6
-              if ((Get-Item $doc).LastWriteTimeUtc -eq $before) { throw 'No save' }
-              $zip = [IO.Compression.ZipFile]::OpenRead($doc)
-              try { if (!$zip.GetEntry('canvas.fig')) { throw 'Missing canvas' } } finally { $zip.Dispose() }
-            } finally { if (!$app.HasExited) { $app.Kill() } }
-          }
+
+  verify-saves:
+    needs: native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup/workspace
+        with:
+          cache-scope: mglabs-desktop
+          packages: 'true'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: save-check-*
+          path: saved
+      - name: Check the saved checkout flows before signing
+        run: bash tools/release/release-packages/src/native/mglabs/verify-saves.sh
 
   mac-sign:
-    needs: native
+    needs: verify-saves
     if: github.repository == 'AKEB/open-pencil' && github.ref == 'refs/heads/mglabs/corporate-sso'
     environment: mglabs-macos-signing
     runs-on: macos-15-intel

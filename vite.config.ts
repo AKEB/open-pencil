@@ -24,6 +24,7 @@ import { cloudSitePlugin } from './vite/cloud-site'
 import { donationDefine } from './vite/funding'
 import { aiIconCollection } from './vite/icons'
 import { inlineScriptPlugin } from './vite/inline-script'
+import { mediaPolicyPlugin } from './vite/media-policy'
 import { metricsBrandPlugin } from './vite/metrics'
 import { chunkFileNames, openPencilPwaPlugin } from './vite/pwa'
 import { rawMarkdownPlugin } from './vite/raw-markdown'
@@ -71,6 +72,7 @@ export default defineConfig(async ({ command, mode }) => {
     // behind the campaigns, would make the optimizer reload the page mid-test or mid-story.
     optimizeDeps: { include: ['ai/test', 'semver'] },
     plugins: [
+      mediaPolicyPlugin(env.VITE_MGLABS_MEDIA_ORIGINS),
       rawMarkdownPlugin(),
       inlineScriptPlugin(),
       bootSplashPlugin({

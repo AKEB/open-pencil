@@ -1,14 +1,30 @@
 <script setup lang="ts">
-import { usePreferredReducedMotion } from '@vueuse/core'
+import { useEventListener, usePreferredReducedMotion } from '@vueuse/core'
 import { computed, watch, ref, useTemplateRef, nextTick, onBeforeUnmount } from 'vue'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
 import { hitTestPrototype } from '@open-pencil/scene-graph/hit-test'
+import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import { useEditorStore } from '@/app/editor/active-store'
+import { formRegions } from '@/app/editor/handoff/fields'
 import { descendants, rulesFor, smartTween, type Step } from '@/app/editor/handoff/playback'
-const props = defineProps<{
+import { playFrames, progress, timing } from '@/app/editor/handoff/transition'
+
+import PlaybackTable from './PlaybackTable.vue'
+const {
+  graph: inputGraph,
+  frame: inputFrame,
+  scale: inputScale,
+  motion: inputMotion,
+  revision: inputRevision,
+  swaps: inputSwaps,
+  beforeSwap: inputBeforeSwap,
+  hints: inputHints,
+  active: inputActive
+} = defineProps<{
+  answers: Readonly<Record<number, string>>
   graph: SceneGraph
   frame: SceneNode
   scale: number
@@ -20,6 +36,7 @@ const props = defineProps<{
   active: boolean
 }>()
 const emit = defineEmits<{
+  answer: [slot: number, value: string]
   trigger: [n: SceneNode, event: string, explicit: boolean]
   scroll: [amount: number, dx: number, node: SceneNode]
   error: []
@@ -32,64 +49,66 @@ const image = useTemplateRef('image')
 const previous = useTemplateRef('previous')
 const url = ref('')
 const last = ref('')
-const bounds = computed(() => getAxisAlignedWorldBounds(props.frame, props.graph))
+const bounds = computed(() => getAxisAlignedWorldBounds(inputFrame, inputGraph))
+const inputs = computed(() => {
+  void inputRevision
+  return formRegions(inputGraph, inputFrame)
+})
 const held = new Set<string>()
 function release(s: string) {
   if (held.delete(s)) URL.revokeObjectURL(s)
 }
 onBeforeUnmount(() => held.forEach(release))
 const hints = computed(() => {
-  void props.revision
-  if (!props.hints || !props.active) return []
+  void inputRevision
+  if (!inputHints || !inputActive) return []
   const b = bounds.value
-  return descendants(props.graph, props.frame)
-    .filter((n) => rulesFor(props.graph, n).length)
+  return descendants(inputGraph, inputFrame)
+    .filter((n) => rulesFor(inputGraph, n).length)
     .map((n) => {
-      const box = getAxisAlignedWorldBounds(n, props.graph)
+      const box = getAxisAlignedWorldBounds(n, inputGraph)
       return {
-        left: (box.x - b.x) * props.scale + 'px',
-        top: (box.y - b.y) * props.scale + 'px',
-        width: box.width * props.scale + 'px',
-        height: box.height * props.scale + 'px'
+        left: (box.x - b.x) * inputScale + 'px',
+        top: (box.y - b.y) * inputScale + 'px',
+        width: box.width * inputScale + 'px',
+        height: box.height * inputScale + 'px'
       }
     })
 })
-const easing: Record<string, string> = {
-  IN_CUBIC: 'ease-in',
-  OUT_CUBIC: 'ease-out',
-  INOUT_CUBIC: 'ease-in-out',
-  LINEAR: 'linear'
-}
 watch(
-  () => [props.frame, props.revision, props.swaps] as const,
+  () => [inputFrame, inputRevision, inputSwaps] as const,
   async ([n], old, cleanup) => {
+    const playback = new AbortController()
     let stopped = false
     const animations: Animation[] = []
     cleanup(() => {
+      playback.abort()
       stopped = true
       animations.forEach((a) => a.cancel())
       release(last.value)
       last.value = ''
     })
     const b = bounds.value
-    const graph = props.graph
-    const step = props.motion
-    const animate = old?.[0]?.id !== n.id || old?.[2] !== props.swaps
+    const graph = inputGraph
+    const step = inputMotion
+    const animate = old?.[0]?.id !== n.id || old?.[2] !== inputSwaps
     const kind = step?.motion ?? 'INSTANT_TRANSITION'
-    const duration =
-      animate && kind !== 'INSTANT_TRANSITION' && reduced.value !== 'reduce'
+    function motionDuration() {
+      return animate && kind !== 'INSTANT_TRANSITION' && reduced.value !== 'reduce'
         ? Math.max(0, Math.min(step?.duration ?? 300, 10000))
         : 0
+    }
+    const duration = motionDuration()
     async function render(scene: SceneGraph) {
       const bytes = await store.renderExportImage(
         [n.id],
-        Math.min(Math.max(1, props.scale), 4096 / Math.max(b.width, b.height)),
+        Math.min(Math.max(1, inputScale), 4096 / Math.max(b.width, b.height)),
         'PNG',
         page,
         { useAbsoluteBounds: true, scene }
       )
       if (stopped) return ''
-      if (!bytes) throw Error('Frame unavailable')
+      if (!bytes) throw new Error('Frame unavailable')
       const src = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))
       held.add(src)
       const img = new Image()
@@ -101,36 +120,62 @@ watch(
       }
       return src
     }
-    try {
-      const prior = old?.[2] !== props.swaps ? props.beforeSwap : undefined
+    async function playTween(tween: (k: number) => SceneGraph) {
+      await playFrames({
+        duration,
+        signal: playback.signal,
+        render: (t) => render(tween(progress(t, step))),
+        release,
+        publish: (src) => {
+          release(url.value)
+          url.value = src
+        }
+      })
+    }
+    async function transition() {
+      if (!image.value) return
+      const side = kind.split('_FROM_')[1]
+      const x = 100 * (Number(side === 'RIGHT') - Number(side === 'LEFT'))
+      const y = 100 * (Number(side === 'BOTTOM') - Number(side === 'TOP'))
+      const options = {
+        duration,
+        easing: timing(step),
+        fill: 'both' as const
+      }
+      animations.push(
+        image.value.animate(
+          side
+            ? [{ transform: 'translate(' + x + '%,' + y + '%)' }, { transform: 'none' }]
+            : [{ opacity: 0 }, { opacity: 1 }],
+          options
+        )
+      )
+      if (previous.value && (!side || kind.startsWith('PUSH')))
+        animations.push(
+          previous.value.animate(
+            side
+              ? [{ transform: 'none' }, { transform: 'translate(' + -x + '%,' + -y + '%)' }]
+              : [{ opacity: 1 }, { opacity: 0 }],
+            options
+          )
+        )
+      await Promise.allSettled(animations.map((a) => a.finished))
+    }
+    function prepareTween() {
+      const prior = old?.[2] !== inputSwaps ? inputBeforeSwap : undefined
       const start = prior?.getNode(n.id)
-      const tween =
+      return (
         duration &&
         kind === 'SMART_ANIMATE' &&
         old?.[0] &&
         (old[0].id !== n.id
           ? smartTween(graph, page, old[0], n)
           : start && smartTween(graph, page, start, n, prior))
-      if (tween) {
-        const started = performance.now()
-        while (!stopped) {
-          const t = Math.min(1, (performance.now() - started) / duration)
-          if (t >= 1) break
-          const k =
-            step?.easing === 'LINEAR'
-              ? t
-              : step?.easing === 'IN_CUBIC'
-                ? t ** 3
-                : step?.easing === 'OUT_CUBIC'
-                  ? 1 - (1 - t) ** 3
-                  : t * t * (3 - 2 * t)
-          const src = await render(tween(k))
-          if (!src) return
-          release(url.value)
-          url.value = src
-          await new Promise(requestAnimationFrame)
-        }
-      }
+      )
+    }
+    try {
+      const tween = prepareTween()
+      if (tween) await playTween(tween)
       if (stopped) return
       const src = await render(graph)
       if (!src) return
@@ -139,35 +184,8 @@ watch(
       await nextTick()
       if (stopped) return
       emit('ready', n.id)
-      if (duration && !tween && image.value) {
-        const side = kind.split('_FROM_')[1]
-        const x = side === 'LEFT' ? -100 : side === 'RIGHT' ? 100 : 0
-        const y = side === 'TOP' ? -100 : side === 'BOTTOM' ? 100 : 0
-        const options = {
-          duration,
-          easing: easing[step?.easing ?? ''] ?? 'ease-in-out',
-          fill: 'both' as const
-        }
-        animations.push(
-          image.value.animate(
-            side
-              ? [{ transform: 'translate(' + x + '%,' + y + '%)' }, { transform: 'none' }]
-              : [{ opacity: 0 }, { opacity: 1 }],
-            options
-          )
-        )
-        if (previous.value && (!side || kind.startsWith('PUSH')))
-          animations.push(
-            previous.value.animate(
-              side
-                ? [{ transform: 'none' }, { transform: 'translate(' + -x + '%,' + -y + '%)' }]
-                : [{ opacity: 1 }, { opacity: 0 }],
-              options
-            )
-          )
-        await Promise.allSettled(animations.map((a) => a.finished))
-        if (stopped) return
-      }
+      if (duration && !tween) await transition()
+      if (stopped) return
       release(last.value)
       last.value = ''
     } catch {
@@ -181,16 +199,16 @@ function hit(e: MouseEvent) {
   const b = bounds.value
   return (
     hitTestPrototype(
-      props.graph,
-      b.x + (e.clientX - r.left) / props.scale,
-      b.y + (e.clientY - r.top) / props.scale,
-      props.frame.id
-    ) ?? props.frame
+      inputGraph,
+      b.x + (e.clientX - r.left) / inputScale,
+      b.y + (e.clientY - r.top) / inputScale,
+      inputFrame.id
+    ) ?? inputFrame
   )
 }
-let down: { x: number; y: number; node: SceneNode } | undefined
+let down: { pointerId: number; x: number; y: number; node: SceneNode } | undefined
 let hover: SceneNode | undefined
-const swipe = ref<{ x: number; y: number }>()
+const swipe = ref<Vector>()
 const preview = ref('')
 let generation = 0
 function clearSwipe() {
@@ -201,9 +219,9 @@ function clearSwipe() {
 }
 onBeforeUnmount(clearSwipe)
 async function previewDrag(source: SceneNode) {
-  const action = rulesFor(props.graph, source).find((rule) => rule.trigger === 'DRAG')?.actions[0]
+  const action = rulesFor(inputGraph, source).find((rule) => rule.trigger === 'DRAG')?.actions[0]
   if (action?.kind !== 'NAVIGATE' || !action.target || reduced.value === 'reduce') return
-  const frame = props.graph.getNode(action.target)
+  const frame = inputGraph.getNode(action.target)
   if (!frame || frame.type !== 'FRAME' || !frame.visible || frame.internalOnly) return
   const request = ++generation
   try {
@@ -212,27 +230,47 @@ async function previewDrag(source: SceneNode) {
       Math.min(1, 1440 / Math.max(frame.width, frame.height)),
       'PNG',
       page,
-      { useAbsoluteBounds: true, scene: props.graph }
+      { useAbsoluteBounds: true, scene: inputGraph }
     )
     if (!bytes || request !== generation || !swipe.value) return
     const src = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))
     held.add(src)
     preview.value = src
   } catch {
-    // A failed preview does not prevent navigation on release.
+    if (request === generation) preview.value = ''
   }
 }
 function finishSwipe(event: PointerEvent) {
+  if (down?.pointerId !== event.pointerId) return
+  if (event.type !== 'pointerup') dragged = true
   const gesture = swipe.value,
     source = down?.node
   clearSwipe()
   down = undefined
+  if (source && !dragged && event.type === 'pointerup' && inputActive) {
+    let layer: SceneNode | undefined = source
+    while (layer) {
+      if (rulesFor(inputGraph, layer).some((rule) => rule.trigger === 'MOUSE_UP')) {
+        dragged = true
+        emit('trigger', source, 'MOUSE_UP', event.isTrusted)
+        return
+      }
+      if (layer.id === inputFrame.id) break
+      layer = inputGraph.getNode(layer.parentId ?? '')
+    }
+  }
   if (gesture && source && event.type === 'pointerup' && Math.hypot(gesture.x, gesture.y) >= 14)
     emit('trigger', source, 'DRAG', false)
 }
 let dragged = false
+useEventListener(window, 'blur', () => {
+  if (down) dragged = true
+  down = undefined
+  hover = undefined
+  clearSwipe()
+})
 watch(
-  () => [props.frame.id, props.active] as const,
+  () => [inputFrame.id, inputActive] as const,
   () => {
     if (down) dragged = true
     down = undefined
@@ -241,31 +279,38 @@ watch(
   }
 )
 function press(e: PointerEvent) {
-  if (!props.active || !e.isPrimary || e.button !== 0) return
+  if (down && down.pointerId !== e.pointerId) {
+    down = undefined
+    dragged = true
+    clearSwipe()
+    return
+  }
+  if (!inputActive || !e.isPrimary || e.button !== 0) return
   dragged = false
-  down = { x: e.clientX, y: e.clientY, node: hit(e) }
+  down = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, node: hit(e) }
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   emit('trigger', down.node, 'ON_PRESS', false)
 }
 function leave() {
-  if (props.active && hover) emit('trigger', hover, 'MOUSE_LEAVE', false)
+  if (inputActive && hover) emit('trigger', hover, 'MOUSE_LEAVE', false)
   hover = undefined
 }
 function move(e: PointerEvent) {
-  if (!props.active) return
+  if (!inputActive) return
   if (down) {
+    if (down.pointerId !== e.pointerId) return
     const delta = down.y - e.clientY
     if (!dragged && Math.hypot(e.clientX - down.x, delta) > 7) {
       dragged = true
       let source: SceneNode | undefined = down.node
       while (source) {
-        if (rulesFor(props.graph, source).some((rule) => rule.trigger === 'DRAG')) {
+        if (rulesFor(inputGraph, source).some((rule) => rule.trigger === 'DRAG')) {
           swipe.value = { x: 0, y: 0 }
           void previewDrag(source)
           break
         }
-        if (source.id === props.frame.id) break
-        source = props.graph.getNode(source.parentId ?? '')
+        if (source.id === inputFrame.id) break
+        source = inputGraph.getNode(source.parentId ?? '')
       }
     }
     if (swipe.value) {
@@ -273,7 +318,7 @@ function move(e: PointerEvent) {
       return
     }
     if (dragged) {
-      emit('scroll', delta / props.scale, (down.x - e.clientX) / props.scale, down.node)
+      emit('scroll', delta / inputScale, (down.x - e.clientX) / inputScale, down.node)
       down.x = e.clientX
       down.y = e.clientY
     }
@@ -287,7 +332,7 @@ function move(e: PointerEvent) {
   emit('trigger', n, 'MOUSE_ENTER', false)
 }
 function click(e: MouseEvent) {
-  if (props.active && !dragged) emit('trigger', hit(e), 'ON_CLICK', e.isTrusted)
+  if (inputActive && !dragged) emit('trigger', hit(e), 'ON_CLICK', e.isTrusted)
   dragged = false
 }
 </script>
@@ -301,6 +346,7 @@ function click(e: MouseEvent) {
     @pointerleave="leave"
     @pointerup="finishSwipe"
     @pointercancel="finishSwipe"
+    @lostpointercapture="finishSwipe"
     @wheel.prevent="
       active &&
       emit(
@@ -338,11 +384,37 @@ function click(e: MouseEvent) {
       draggable="false"
       class="absolute inset-0 size-full cursor-pointer"
     />
+    <template v-for="(box, i) in inputs" :key="frame.id + '/' + i">
+      <PlaybackTable
+        v-if="box.rows"
+        :box="box"
+        :rows="box.rows"
+        @answer="(slot, value) => emit('answer', slot, value)"
+      />
+      <input
+        v-else
+        :disabled="!active"
+        type="text"
+        autocomplete="off"
+        spellcheck="false"
+        maxlength="128"
+        v-bind="box.slot ? { value: answers[box.slot] ?? '' } : {}"
+        @input="box.slot && emit('answer', box.slot, ($event.target as HTMLInputElement).value)"
+        :aria-label="'Demo ' + (i + 1)"
+        class="absolute bg-transparent"
+        :style="{ left: box.x + '%', top: box.y + '%', width: box.w + '%', height: box.h + '%' }"
+        @click.stop
+        @pointerdown.stop
+        @pointerup.stop
+        @pointermove.stop
+        @keydown.stop
+      />
+    </template>
     <div
       v-for="(style, i) in hints"
       :key="i"
       :style="style"
-      class="pointer-events-none absolute rounded border-2 border-blue-500 bg-blue-400/25"
+      class="pointer-events-none absolute rounded border-2 border-accent bg-accent/25"
     />
   </div>
 </template>

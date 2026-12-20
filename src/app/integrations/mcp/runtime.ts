@@ -11,8 +11,9 @@ import { getMCPServerURL } from '@/app/automation/mcp/spawn'
 import { describeDiagnosticError, recordMCPConnectionFailure } from '@/app/diagnostics'
 import { appCredentialServices } from '@/app/settings/credentials/app'
 
-import { enabledMCPConnections } from './store'
+import { enabledMCPConnections, mcpAccessRevision, requireCurrentAccess } from './store'
 import type { MCPConnection } from './types'
+import { recheckWorkspace } from './workspace'
 
 export type BuiltInMCPServerOptions = {
   authorizationToken: string | null
@@ -62,6 +63,10 @@ async function externalMCPServer(connection: MCPConnection): Promise<McpServer> 
 }
 
 export async function buildACPMCPServers(options: BuiltInMCPServerOptions): Promise<McpServer[]> {
+  const revision = mcpAccessRevision.value
+  await recheckWorkspace()
+  requireCurrentAccess(revision)
   const external = await Promise.all(enabledMCPConnections.value.map(externalMCPServer))
+  requireCurrentAccess(revision)
   return [builtInMCPServer(options), ...external]
 }

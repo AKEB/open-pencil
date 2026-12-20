@@ -12,6 +12,11 @@ import {
 import { CLOUD_FEATURE_KEYS, type CloudPolicyContext } from './keys'
 
 const DEFAULT_FLAGS = {
+  [CLOUD_FEATURE_KEYS.linkPassword]: {
+    variants: { enabled: true, disabled: false },
+    defaultVariant: 'disabled',
+    disabled: false
+  },
   [CLOUD_FEATURE_KEYS.links]: {
     variants: { enabled: true, disabled: false },
     defaultVariant: 'enabled',
@@ -102,7 +107,11 @@ export class CloudPolicy {
   constructor(private readonly provider: Provider) {}
 
   boolean(key: string, defaultValue: boolean, context: CloudPolicyContext): Promise<boolean> {
-    return resolved(
+    if (key === CLOUD_FEATURE_KEYS.links && context.linkRestriction === 'disabled')
+      return Promise.resolve(false)
+    if (key === CLOUD_FEATURE_KEYS.linkPassword && context.linkRestriction === 'password')
+      return Promise.resolve(true)
+    return resolution(
       () =>
         this.provider.resolveBooleanEvaluation(
           key,
@@ -111,6 +120,8 @@ export class CloudPolicy {
           logger
         ),
       defaultValue
+    ).then(({ value, failed }) =>
+      failed && key === CLOUD_FEATURE_KEYS.linkPassword ? true : value
     )
   }
 

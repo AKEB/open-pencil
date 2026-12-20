@@ -47,28 +47,17 @@ import { enrollmentOptions } from './enrollment'
 import { betterAuthLogger } from './logger'
 import { removeSignInMethod, signInMethodHooks, signInProviders } from './methods'
 import { createMFAAssuranceService, createProofRecorder, verifySecondFactor } from './mfa-assurance'
+import { idleHooks, type CloudAuthRuntimeOptions } from './options'
 import { passwordOptions } from './passwords'
 import { proxySSO } from './proxy-sso'
 import { authRateLimit } from './rate-limit'
+import { actorSession } from './session'
 import { APPLE_AUDIENCE, socialProviders, TRUSTED_SOCIAL_PROVIDERS } from './social-providers'
 
 const BETTER_AUTH_SCHEMA_VERSION = '1.7.7+mfa.1'
 const ACCOUNT_SECURITY_FRESH_AGE_SECONDS = 10 * 60
 
-export type CloudAuthRuntimeOptions = {
-  proxySSO?: boolean
-  email?: AuthenticationEmailService
-  runInBackground?: (promise: Promise<unknown>) => void
-  /**
-   * Whether Better Auth checks the database schema when it starts, off unless asked for. The check
-   * runs in the background and nothing waits for it, so an adapter made briefly, as for one
-   * request, for migrating, or in a test, would leave it querying a database being closed;
-   * `migrateCloudDatabase` has already checked the recorded version. A server's long-lived
-   * adapter turns it on.
-   */
-  validateSchema?: boolean
-}
-
+export type { CloudAuthRuntimeOptions }
 export function createBetterAuthAdapter(
   config: CloudServerConfig,
   database: Kysely<CloudDatabase>,
@@ -163,7 +152,10 @@ export function createBetterAuthAdapter(
         requireLocalEmailVerified: true
       }
     },
-    session: { freshAge: ACCOUNT_SECURITY_FRESH_AGE_SECONDS },
+    session: {
+      freshAge: ACCOUNT_SECURITY_FRESH_AGE_SECONDS,
+      ...(runtime.idleSeconds && { updateAge: 0 })
+    },
     advanced: {
       database: { generateId: 'uuid', validateSchema: runtime.validateSchema ?? false },
       ipAddress: {
@@ -197,7 +189,7 @@ export function createBetterAuthAdapter(
       // Device authorization returns opaque database session tokens, not signed cookies.
       bearer(),
       devices,
-      proxySSO(),
+      proxySSO(config.auditAccess ? database : undefined, runtime.onProxyCreated),
       // After two-step sign-in's own hooks, so a sign-in waiting for its second step is skipped.
       accountActivity(
         activity,
@@ -209,7 +201,11 @@ export function createBetterAuthAdapter(
       ...(appProvider ? [appProvider] : [])
     ],
     socialProviders: socialProviders(config),
-    databaseHooks: { ...joining.databaseHooks, ...signInMethodHooks },
+    databaseHooks: {
+      ...joining.databaseHooks,
+      ...signInMethodHooks,
+      ...idleHooks(runtime.idleSeconds)
+    },
     trustedOrigins: [
       config.publicURL,
       ...config.trustedOrigins,
@@ -305,7 +301,7 @@ export function createBetterAuthAdapter(
       userId: identity.userId,
       twoFactorEnabled: signed.twoFactorEnabled
     })
-    return confirmed ? identity : null
+    return confirmed ? { ...identity, [actorSession]: signed.sessionId } : null
   }
 
   const tokenContext = { database, config, enrollment, terms }

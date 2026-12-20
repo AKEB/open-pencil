@@ -139,11 +139,14 @@ export function createS3ObjectStore(
     },
 
     async createDownload(input) {
-      const expiresIn = Math.max(1, Math.floor((input.expiresAt.getTime() - Date.now()) / 1000))
+      const signingDate = new Date()
+      const expiresIn = Math.floor((input.expiresAt.getTime() - signingDate.getTime()) / 1000)
+      if (!Number.isSafeInteger(expiresIn) || expiresIn < 1)
+        throw new Error('Download window expired')
       const url = await getSignedURL(
         signer,
         new GetObjectCommand({ Bucket: config.s3Bucket, Key: input.key }),
-        { expiresIn }
+        { expiresIn, signingDate }
       )
       return {
         url,

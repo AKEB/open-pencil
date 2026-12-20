@@ -375,7 +375,14 @@ function serializeGeometry(
     if (node.maskIsOutline) nc.maskIsOutline = true
   }
 
-  const network = node.type === 'VECTOR' ? node.vectorNetwork : null
+  // Imported text paths retain their original blob. Newly drawn paths need a network of their own.
+  const path =
+    node.type === 'TEXT' &&
+    node.derivedTextGlyphs?.length &&
+    !('vectorData' in effectiveFigmaRawNodeFields(node))
+      ? node.textPathData
+      : null
+  const network = node.type === 'VECTOR' ? node.vectorNetwork : path?.network
   const {
     table: styleOverrides,
     styleToId,
@@ -387,9 +394,10 @@ function serializeGeometry(
   const vectorData: Record<string, unknown> = {}
   if (network) {
     const blobIdx = blobs.length
-    blobs.push(encodeVectorNetworkBlob(network, styleToId, regionStyleIds))
+    blobs.push(encodeVectorNetworkBlob(network, styleToId, regionStyleIds, path?.startSegment))
     vectorData.vectorNetworkBlob = blobIdx
-    vectorData.normalizedSize = { x: node.width, y: node.height }
+    vectorData.normalizedSize = path?.normalizedSize ?? { x: node.width, y: node.height }
+    if (path) nc.textPathStart = { tValue: path.tValue, forward: path.forward }
   }
 
   if (node.fillGeometry.length > 0) {

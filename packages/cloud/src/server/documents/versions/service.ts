@@ -36,6 +36,7 @@ import { historyStart } from './history'
 const DEFAULT_PAGE_SIZE = 50
 const MAXIMUM_PAGE_SIZE = 100
 
+type Published = DocumentVersion & { publishedBy: string | null }
 type VersionRow = {
   id: string
   revisionId: string
@@ -90,6 +91,7 @@ export function createDocumentVersionService(
         'documentVersion.name',
         'documentVersion.description',
         'documentVersion.createdAt',
+        'documentVersion.publishedBy',
         'documentVersion.createdBy',
         'user.name as createdByName',
         'documentVersion.restoredFromVersionId'
@@ -228,7 +230,7 @@ export function createDocumentVersionService(
       const result = await database.transaction().execute(async (tx) => {
         const doc = await tx
           .selectFrom('document')
-          .select(['currentRevisionId', 'deletedAt'])
+          .select(['currentRevisionId', 'deletedAt', 'workspaceId'])
           .where('id', '=', documentId)
           .forUpdate()
           .executeTakeFirst()
@@ -242,6 +244,18 @@ export function createDocumentVersionService(
             .deleteFrom('documentBaseline')
             .where('documentId', '=', documentId)
             .where('layerId', '=', layerId)
+            .execute()
+        if (revisionId || old)
+          await tx
+            .insertInto('handoffEvent')
+            .values({
+              id: crypto.randomUUID(),
+              documentId,
+              workspaceId: doc.workspaceId,
+              actor: userId,
+              layerId,
+              revisionId
+            })
             .execute()
         if (!revisionId) return null
         if (doc.currentRevisionId !== revisionId) throw new DocumentConflictError()
@@ -320,6 +334,7 @@ export function createDocumentVersionService(
           revisionId,
           kind: 'named',
           name: input.name,
+          publishedBy: userId,
           description,
           createdBy: userId,
           restoredFromVersionId: null
@@ -327,7 +342,7 @@ export function createDocumentVersionService(
         .onConflict((conflict) =>
           conflict
             .column('revisionId')
-            .doUpdateSet({ kind: 'named', name: input.name, description })
+            .doUpdateSet({ kind: 'named', name: input.name, description, publishedBy: userId })
         )
         .execute()
       announceVersions(options.onVersionsChanged, documentId)
@@ -350,8 +365,13 @@ export function createDocumentVersionService(
         .updateTable('documentVersion')
         .set(
           input.name
-            ? { kind: 'named', name: input.name, description: input.description || null }
-            : { kind: 'checkpoint', name: null, description: null }
+            ? {
+                kind: 'named',
+                name: input.name,
+                description: input.description || null,
+                publishedBy: userId
+              }
+            : { kind: 'checkpoint', name: null, description: null, publishedBy: null }
         )
         .where('id', '=', versionId)
         .execute()
@@ -376,8 +396,8 @@ export function createDocumentVersionService(
     async namedSharedIn(
       workspaceId: string,
       documents: { id: string; currentRevisionId: string | null }[]
-    ): Promise<Map<string, DocumentVersion[]>> {
-      const named = new Map(documents.map((document) => [document.id, [] as DocumentVersion[]]))
+    ): Promise<Map<string, Published[]>> {
+      const named = new Map(documents.map((document) => [document.id, [] as Published[]]))
       if (documents.length === 0) return named
       const start = await historyStart(
         database,
@@ -396,7 +416,10 @@ export function createDocumentVersionService(
         documents.map((document) => [document.id, document.currentRevisionId])
       )
       for (const row of rows) {
-        named.get(row.documentId)?.push(versionOf(row, current.get(row.documentId) ?? null))
+        named.get(row.documentId)?.push({
+          ...versionOf(row, current.get(row.documentId) ?? null),
+          publishedBy: row.publishedBy
+        })
       }
       return named
     },
@@ -405,11 +428,11 @@ export function createDocumentVersionService(
     async downloadNamedShared(
       documentId: string,
       versionId: string
-    ): Promise<DocumentVersionDownload> {
+    ): Promise<DocumentVersionDownload & { publishedBy: string | null }> {
       const { document, start } = await sharedHistory(documentId)
       const version = await findVersion(documentId, versionId, start)
       if (version.kind !== 'named') throw new DocumentNotFoundError()
-      return downloadVersion(document, version)
+      return { ...(await downloadVersion(document, version)), publishedBy: version.publishedBy }
     },
 
     /**

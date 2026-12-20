@@ -1,4 +1,4 @@
-import { useIntervalFn } from '@vueuse/core'
+import { useIntervalFn, useTimeoutFn } from '@vueuse/core'
 import { computed, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import type * as Y from 'yjs'
@@ -27,6 +27,8 @@ import type { EditorStore } from '@/app/editor/active-store'
 import { setPeers } from '@/app/presence/registry'
 import { ROOM_STATUS_TICK_MS, ROOM_UNREACHABLE_MS } from '@/constants'
 
+import { watchLocalLayers } from './local-layers'
+
 /** How a tab came to be in a room: by sharing its own document, or by joining someone's. */
 export type RoomOrigin = 'shared' | 'joined'
 
@@ -50,12 +52,14 @@ export interface RoomSession {
   /** What of the room's document its stored revisions hold. */
   readonly saves: RoomSaves
   updateCursor(x: number, y: number, pageId: string): void
+  postCursorNote(text: string, invite?: boolean): boolean
   updateSelection(ids: string[]): void
   /** Writes the tab's whole document into the room and makes its root the room's. */
   shareDocument(): void
   /** Whether the room holds a document yet, from any peer. */
   roomHasDocument(): boolean
   /** Follow peers answering this tab's state with theirs; returns the unsubscribe. */
+  onLocalLayer?(receive: (id: string) => void): () => void
   onSynced(handler: (peerId: string) => void): () => void
   /** Follow peers leaving the room, the relay included; returns the unsubscribe. */
   onPeerLeave(handler: (peerId: string) => void): () => void
@@ -197,6 +201,13 @@ export function openRoomSession({
   const stopAgentPreviews = shareAgentPreviews(store, connection)
   const voice = attachRoomVoice({ awareness, peers, connection })
   let disposed = false
+  const expiry = useTimeoutFn(
+    () => {
+      if (!disposed) awareness.setLocalStateField('cursorNote', null)
+    },
+    8000,
+    { immediate: false }
+  )
 
   return {
     roomId,
@@ -212,11 +223,32 @@ export function openRoomSession({
     updateCursor(x, y, pageId) {
       awareness.setLocalStateField('cursor', { x, y, pageId, zoom: store.state.zoom })
     },
+    postCursorNote(value, invite = false) {
+      const text = value.trim()
+      const cursor = awareness.getLocalState()?.cursor as CursorState | undefined
+      if (
+        disposed ||
+        !text ||
+        text.length > 100 ||
+        !cursor ||
+        cursor.pageId !== store.state.currentPageId
+      )
+        return false
+      awareness.setLocalStateField('cursorNote', {
+        ...(invite ? { invite: true } : {}),
+        text,
+        pageId: cursor.pageId,
+        expires: Date.now() + 8000
+      })
+      expiry.start()
+      return true
+    },
     updateSelection(ids) {
       awareness.setLocalStateField('selection', ids)
     },
     shareDocument: () => room.shareDocument(),
     roomHasDocument: () => room.roomHasDocument(),
+    onLocalLayer: (receive) => watchLocalLayers(room.ydoc, receive),
     onSynced: (handler) => connection.onSynced(handler),
     onPeerLeave: (handler) => connection.onPeerLeave(handler),
     onVersionsChanged: (handler) => connection.onVersionsChanged(handler),
@@ -228,6 +260,7 @@ export function openRoomSession({
     dispose() {
       if (disposed) return
       disposed = true
+      expiry.stop()
       connectionTimer.pause()
       stopNameWatch()
       stopZoomWatch()

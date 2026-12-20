@@ -3,6 +3,7 @@ import * as v from 'valibot'
 export const workspaceEntitlementsSchema = v.object({
   features: v.object({
     links: v.boolean(),
+    linkPassword: v.optional(v.boolean()),
     guestView: v.boolean(),
     guestEdit: v.boolean(),
     guestPresence: v.boolean(),
@@ -53,6 +54,7 @@ export const staticEntitlementsSchema = v.object({
   sharing: v.optional(
     v.object({
       links: v.optional(v.boolean()),
+      requirePassword: v.optional(v.boolean()),
       guestView: v.optional(v.boolean()),
       guestEdit: v.optional(v.boolean()),
       guestPresence: v.optional(v.boolean())

@@ -15,6 +15,7 @@ import { motionStyles } from '@/theme/motion/styles'
 import { floatingSurface } from '@/theme/overlay'
 
 import ArrangeTools from './toolbar/ArrangeTools.vue'
+import BoardTools from './toolbar/BoardTools.vue'
 import ConnectorTools from './toolbar/ConnectorTools.vue'
 import LayerTools from './toolbar/LayerTools.vue'
 import SectionTools from './toolbar/SectionTools.vue'
@@ -116,6 +117,13 @@ const open = computed(
         <LayerTools
           v-else-if="kind === 'layer' || kind === 'group'"
           :ungroup="kind === 'group' && !several"
+        />
+        <BoardTools
+          v-if="
+            layers.every(
+              (layer) => !layer.locked && ['TEXT', 'STICKY', 'SHAPE_WITH_TEXT'].includes(layer.type)
+            )
+          "
         />
         <template v-if="several">
           <span v-if="kind !== 'mixed' && kind !== 'image'" :class="styles.divider()" />

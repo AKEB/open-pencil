@@ -1,13 +1,19 @@
 import { test, expect } from 'bun:test'
 
 import { SceneGraph } from '@open-pencil/scene-graph'
+import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { notes } from '@/app/editor/handoff/annotations'
 import { linkedCode } from '@/app/editor/handoff/mapping'
 import { nativeCode } from '@/app/editor/handoff/native'
 import { pixelDiff, layerDifferences } from '@/app/editor/handoff/pixels'
-import { rulesFor } from '@/app/editor/handoff/playback'
-import { scrollDistance, scrollScene, smartTween, sceneFor } from '@/app/editor/handoff/playback'
+import {
+  rulesFor,
+  scrollDistance,
+  scrollScene,
+  smartTween,
+  sceneFor
+} from '@/app/editor/handoff/playback'
 import { retargetRules } from '@/app/editor/handoff/prototype'
 
 test('a moving knob still takes the short rotation path when a label appears', () => {
@@ -18,7 +24,7 @@ test('a moving knob still takes the short rotation path when a label appears', (
     return frame
   })
   g.createNode('TEXT', frames[1].id, { name: 'new' })
-  const middle = smartTween(g, g.getPages()[0].id, frames[0], frames[1])!(0.5)
+  const middle = expectDefined(smartTween(g, g.getPages()[0].id, frames[0], frames[1]))(0.5)
   const [knob, label] = middle.getChildren(frames[1].id)
   expect(knob.x).toBe(50)
   expect(knob.rotation % 360).toBe(0)
@@ -59,7 +65,7 @@ test('B22 · retired badge fades as a new badge appears without editing either s
   const old = g.createNode('FRAME', from.id, { name: 'Trial', opacity: 0.8 })
   g.createNode('TEXT', old.id, { name: 'Badge' })
   const paid = g.createNode('TEXT', to.id, { name: 'Paid' })
-  const middle = smartTween(g, page, from, to)!(0.5)
+  const middle = expectDefined(smartTween(g, page, from, to))(0.5)
   expect(middle.getChildren(to.id).find((n) => n.name === 'Trial')?.opacity).toBeCloseTo(0.4)
   expect(middle.getNode(paid.id)?.opacity).toBe(0.5)
   expect(g.getChildren(to.id)).toHaveLength(1)
@@ -116,7 +122,7 @@ test('B30 · a library keeps boolean and number props typed, rejects expressions
     ['Items', 'Infinity'],
     ['Size', 'Medium']
   ]) {
-    const old = values.get(key)!
+    const old = expectDefined(values.get(key))
     values.set(key, invalid)
     expect(render()).toBeUndefined()
     values.set(key, old)
@@ -138,9 +144,11 @@ test('B31 · a switch changes its knob geometry and color halfway through a vari
     width: 22,
     fills: [{ type: 'SOLID', visible: true, opacity: 1, color: { r: 0, g: 1, b: 0, a: 1 } }]
   })
-  const mid = smartTween(g, page, previous.getNode(root.id)!, root, previous)!(0.5).getNode(
-    knob.id
-  )!
+  const mid = expectDefined(
+    expectDefined(smartTween(g, page, expectDefined(previous.getNode(root.id)), root, previous))(
+      0.5
+    ).getNode(knob.id)
+  )
   expect([mid.x, mid.width, mid.fills[0].color.g]).toEqual([13, 20, 0.5])
   expect(previous.getNode(knob.id)?.x).toBe(2)
   expect(knob.x).toBe(24)
@@ -154,8 +162,8 @@ test('B32 · native handoff preserves layout and literals and omits invisible co
   })
   g.createNode('TEXT', frame.id, { x: 8, y: 10, text: 'Pay "$5" \\(total)\nNow', fontSize: 17 })
   g.createNode('TEXT', frame.id, { visible: false, text: 'hidden note' })
-  const swift = nativeCode(g, frame, 'SwiftUI')!,
-    android = nativeCode(g, frame, 'Compose')!
+  const swift = expectDefined(nativeCode(g, frame, 'SwiftUI')),
+    android = expectDefined(nativeCode(g, frame, 'Compose'))
   expect(swift).toContain('width: 320, height: 60')
   expect(swift).toContain('offset(x: 8, y: 10)')
   expect(android).toContain('320.dp, 60.dp')
@@ -176,8 +184,8 @@ test('B39 · a resizable price row keeps the margin, gap and flexible descriptio
   })
   graph.createNode('TEXT', row.id, { text: 'Price', layoutGrow: 1 })
   graph.createNode('TEXT', row.id, { text: '$40' })
-  const swift = nativeCode(graph, row, 'SwiftUI')!,
-    compose = nativeCode(graph, row, 'Compose')!
+  const swift = expectDefined(nativeCode(graph, row, 'SwiftUI')),
+    compose = expectDefined(nativeCode(graph, row, 'Compose'))
   expect(swift).toContain('HStack')
   expect(swift).toContain('spacing: 8')
   expect(swift).toContain('maxWidth: .infinity')
@@ -208,7 +216,7 @@ test('B41 · elevation and shadow softness change continuously without modifying
       ]
     })
   )
-  const mid = smartTween(graph, page, a, b)!(0.5).getNode(b.id)!
+  const mid = expectDefined(expectDefined(smartTween(graph, page, a, b))(0.5).getNode(b.id))
   expect(mid.effects[0]).toMatchObject({
     radius: 8,
     spread: 1,
@@ -225,13 +233,14 @@ test('B42 · Flutter checkout uses real widgets, escaped prices and no private d
       itemSpacing: 12,
       paddingLeft: 8
     })
-  g.createNode('TEXT', root.id, { text: 'Cost ${total}' })
+  g.createNode('TEXT', root.id, { text: `Cost \${total}` })
   g.createNode('TEXT', root.id, { text: 'draft', visible: false })
   g.createNode('RECTANGLE', root.id, { width: 12, height: 12 })
-  const code = nativeCode(g, root, 'Flutter')!
+  const code = expectDefined(nativeCode(g, root, 'Flutter'))
   expect(code).toContain('Column(')
   expect(code).toContain('SizedBox(height: 12)')
-  expect(code).toContain('Cost \\${total}')
+  const priceVariable = '$'
+  expect(code).toContain('Cost \\' + priceVariable + '{total}')
   expect(code).not.toContain('draft')
 })
 
@@ -329,4 +338,94 @@ test('B76 · replacing the help overlay leaves checkout and original undo data a
   expect(rules?.[0].actions[0]).toMatchObject({ kind: 'OVERLAY', target: 'support', duration: 250 })
   expect(source.prototypeClick).toBe('checkout')
   expect(source.prototypeRules[0].actions[0].target).toBe('help')
+})
+
+test('rerouting the timed checkout keeps a click on the same original receipt', () => {
+  const g = new SceneGraph()
+  const source = g.createNode('FRAME', g.getPages()[0].id, {
+    prototypeRules: [
+      { trigger: 'ON_CLICK', actions: [{ kind: 'NAVIGATE', target: 'receipt' }] },
+      { trigger: 'AFTER_TIMEOUT', delay: 800, actions: [{ kind: 'NAVIGATE', target: 'receipt' }] }
+    ]
+  })
+  const rules = retargetRules(source, 'receipt', 'help', 1)
+  expect(rules?.map((r) => r.actions[0].target)).toEqual(['receipt', 'help'])
+  expect(rules?.[1].delay).toBe(800)
+  expect(source.prototypeRules[1].actions[0].target).toBe('receipt')
+})
+
+test('reviewers can distinguish a semi-transparent edge from a changed brand colour at each breakpoint', () => {
+  for (const width of [320, 768, 1440]) {
+    const design = new Uint8ClampedArray(width * 4).fill(255)
+    const capture = design.slice()
+    capture[3] = 190
+    capture[4] = 0
+    expect(pixelDiff(design, capture, width, 0)).toMatchObject({
+      uncertain: 1,
+      changed: 1,
+      shifted: 0
+    })
+  }
+})
+
+test('checkout animation respects the matching budget and never mutates the destination', () => {
+  for (const count of [399, 400, 401]) {
+    const g = new SceneGraph(),
+      page = g.getPages()[0].id
+    const start = g.createNode('FRAME', page),
+      end = g.createNode('FRAME', page)
+    for (let i = 0; i < count; i++) {
+      g.createNode('RECTANGLE', start.id, { name: String(i), x: 0 })
+      g.createNode('RECTANGLE', end.id, { name: String(i), x: 100 })
+    }
+    const tween = smartTween(g, page, start, end)
+    expect(!!tween).toBe(count <= 400)
+    expect(g.getChildren(end.id).every((n) => n.x === 100)).toBe(true)
+  }
+})
+
+test('A cashier scrolls products vertically without sliding sideways or moving the checkout bar', () => {
+  const graph = new SceneGraph()
+  const frame = graph.createNode('FRAME', graph.getPages()[0].id, {
+    width: 100,
+    height: 100,
+    clipsContent: true,
+    prototypeScroll: 'VERTICAL'
+  })
+  const content = graph.createNode('RECTANGLE', frame.id, { width: 400, height: 800 })
+  const checkout = graph.createNode('FRAME', frame.id, { y: 80, prototypeFixed: true })
+  expect(scrollScene(graph, frame, 60, 0, 'x')).toBe(0)
+  expect(content.x).toBe(0)
+  expect(scrollScene(graph, frame, 60, 0, 'y')).toBe(60)
+  expect(content.y).toBe(-60)
+  expect(checkout.y).toBe(80)
+  graph.updateNode(frame.id, { prototypeScroll: 'NONE' })
+  expect(scrollScene(graph, frame, 10, 60, 'y')).toBe(60)
+})
+test('A masked portrait uses the complete rendered frames instead of exposing layers in between', () => {
+  const g = new SceneGraph()
+  const page = g.getPages()[0].id
+  const a = g.createNode('FRAME', page, { width: 120, height: 120 })
+  const b = g.createNode('FRAME', page, { width: 120, height: 120 })
+  g.createNode('ELLIPSE', a.id, { isMask: true, name: 'Crop' })
+  g.createNode('RECTANGLE', a.id, { name: 'Photo' })
+  g.createNode('RECTANGLE', b.id, { name: 'Photo' })
+  expect(smartTween(g, page, a, b)).toBeUndefined()
+})
+
+test('changing a nested crop between screens never reveals hidden content in an interpolated layer', () => {
+  const g = new SceneGraph(),
+    page = g.getPages()[0].id
+  const source = g.createNode('FRAME', page, { width: 200, height: 200 })
+  const target = g.createNode('FRAME', page, { width: 200, height: 200 })
+  for (const root of [source, target]) {
+    const window = g.createNode('FRAME', root.id, {
+      name: 'Window',
+      width: 40,
+      height: 40,
+      clipsContent: root === source
+    })
+    g.createNode('RECTANGLE', window.id, { name: 'Card', width: 120, height: 120 })
+  }
+  expect(smartTween(g, page, source, target)).toBeUndefined()
 })

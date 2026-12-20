@@ -114,7 +114,12 @@ test('B74 · a pre-pilot design survives upgrade, application rollback and a sec
       database
     )
     await sql`set session_replication_role = origin`.execute(database)
-    for (const version of ['024_presentation_upload', '021_slides', '024_presentation_upload']) {
+    for (const version of [
+      '024_presentation_upload',
+      '025_presentation_guest',
+      '021_slides',
+      '025_presentation_guest'
+    ]) {
       expect((await migrator.migrateTo(version)).error).toBeUndefined()
       expect(await database.selectFrom('document').select(['kind', 'name']).execute()).toEqual([
         { name: 'Review', kind: 'design' }

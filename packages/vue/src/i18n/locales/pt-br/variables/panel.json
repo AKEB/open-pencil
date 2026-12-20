@@ -119,6 +119,7 @@
   "importReasonUnsupportedType": "o tipo dele não tem variável nem estilo correspondente",
   "importReasonInvalidValue": "não foi possível ler o valor dele",
   "importReasonTypeMismatch": "uma variável de outro tipo tem este nome",
+  "importReasonAliasCycle": "Referência circular. Importação cancelada.",
   "importReasonMissingAlias": "ele aponta para um token que não existe",
   "importReasonNotAdded": "nenhuma variável tem este nome",
   "importReasonMixedTypes": "os modos dele têm tipos diferentes",

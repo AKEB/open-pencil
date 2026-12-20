@@ -22,7 +22,7 @@ export interface SubmissionErrorOptions {
 
 /** Explains why a message could not be sent, with the fix when there is one. */
 export function reportSubmissionError(options: SubmissionErrorOptions, error: unknown): void {
-  console.error('Chat error:', error)
+  // Provider errors may carry the original headers, request or response. Only show mapped errors.
   if (error instanceof AgentSetupError) {
     options.reportError(options.messages.value.agentSetup[error.problem], {
       label: options.messages.value.runSetup,

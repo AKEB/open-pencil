@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import { useIntervalFn } from '@vueuse/core'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { tv } from 'tailwind-variants'
-import { computed, watchEffect, useTemplateRef } from 'vue'
+import { computed, onScopeDispose, watch, watchEffect, useTemplateRef } from 'vue'
 
-import { resolveEditorProfile } from '@open-pencil/core'
-import { useMessages } from '@open-pencil/vue/i18n'
+import { handoffProfile, resolveEditorProfile } from '@open-pencil/core'
+import { useMessages, useLocale } from '@open-pencil/vue/i18n'
+import { vTestId } from '@open-pencil/vue/testing'
 
 import { useAIChat } from '@/app/ai/chat/use'
-import { isVersionHistoryOpen } from '@/app/cloud/integration'
+import { cloudHandoff, isVersionHistoryOpen } from '@/app/cloud/integration'
 import { useEditorStore } from '@/app/editor/active-store'
 import { countIssues } from '@/app/editor/design-check/issues'
 import { handoff } from '@/app/editor/handoff/rollout'
@@ -20,27 +22,74 @@ import CommentsPanel from './comments/CommentsPanel.vue'
 import DesignCheckPanel from './design-check/DesignCheckPanel.vue'
 import DesignPanel from './DesignPanel.vue'
 import ZoomDropdown from './editor/ZoomDropdown.vue'
+import DeckPlayer from './handoff/DeckPlayer.vue'
 import InspectPanel from './handoff/InspectPanel.vue'
+import LocalAssistant from './handoff/LocalAssistant.vue'
+import PenTip from './handoff/PenTip.vue'
 import PrototypePanel from './handoff/PrototypePanel.vue'
+import ReviewCard from './handoff/ReviewCard.vue'
 
 const propertiesTabs = tv(propertiesTabsTheme)
 
 const { activeTab } = useAIChat()
+const { locale } = useLocale()
 const panels = useMessages('panels')
 const checkMessages = useMessages('design-check')
+const selectedFlow = defineModel<string>('selectedFlow', { default: '' })
+const emit = defineEmits<{ playFlow: [id: string] }>()
 const store = useEditorStore()
 
 const codePanel = useTemplateRef('codePanel')
 function showSource(source: 'vue' | 'react') {
+  if (disabled.value) return
   activeTab.value = 'code'
   void codePanel.value?.changeSource(source)
 }
-const modes = handoff.inspect
-  ? (['design', 'prototype', 'inspect'] as const)
-  : (['design', 'prototype'] as const)
-const inspecting = computed(() => store.state.canvasView.id === 'inspect')
-const designFile = computed(() => store.state.documentKind === 'design')
+const cloud = computed(() => cloudHandoff(store))
+const disabled = computed(() => handoffProfile(store.state).inspectDisabled)
+let checking = false
+let closed = false
+onScopeDispose(() => {
+  closed = true
+})
+function restrict(blocked: boolean) {
+  if (Boolean(disabled.value) !== blocked) store.setHostRestrictions({ inspectDisabled: blocked })
+}
+async function checkAccess() {
+  const api = cloud.value
+  if (closed || !api || checking) return
+  checking = true
+  try {
+    const rule = await api.inspector()
+    if (!closed && api === cloud.value) restrict(!rule?.manage && !rule?.allowed)
+  } catch {
+    if (!closed && api === cloud.value) restrict(true)
+  } finally {
+    checking = false
+    if (api !== cloud.value) void checkAccess()
+  }
+}
+watch(
+  cloud,
+  (api, previous) => {
+    if (!api && !previous) return
+    restrict(Boolean(api))
+    void checkAccess()
+  },
+  { immediate: true }
+)
+useIntervalFn(() => {
+  if (!document.hidden) void checkAccess()
+}, 5000)
+const modes = computed(() =>
+  handoff.inspect && !disabled.value
+    ? (['design', 'prototype', 'inspect'] as const)
+    : (['design', 'prototype'] as const)
+)
+const inspecting = computed(() => handoffProfile(store.state).inspecting)
+const designFile = computed(() => handoffProfile(store.state).design)
 function chooseMode(mode: 'design' | 'inspect' | 'prototype') {
+  if (mode === 'inspect' && disabled.value) return
   if (inspecting.value) store.leaveCanvasView()
   activeTab.value = mode === 'prototype' ? 'prototype' : 'design'
   if (mode === 'inspect') {
@@ -49,6 +98,7 @@ function chooseMode(mode: 'design' | 'inspect' | 'prototype') {
   }
 }
 watchEffect(() => {
+  if (disabled.value && activeTab.value === 'code') activeTab.value = 'design'
   if (!designFile.value && activeTab.value === 'prototype') activeTab.value = 'design'
 })
 const tabStyles = propertiesTabs()
@@ -93,7 +143,7 @@ const problemCount = computed(() => {
         <button
           v-for="mode in modes"
           :key="mode"
-          :data-test-id="'mode-' + mode"
+          v-test-id="'mode-' + mode"
           :aria-pressed="
             inspecting
               ? mode === 'inspect'
@@ -115,7 +165,12 @@ const problemCount = computed(() => {
         >
           {{ inspecting ? 'Inspect' : panels.design }}
         </TabsTrigger>
-        <TabsTrigger value="code" data-test-id="properties-tab-code" :class="tabStyles.trigger()">
+        <TabsTrigger
+          v-if="!disabled"
+          value="code"
+          data-test-id="properties-tab-code"
+          :class="tabStyles.trigger()"
+        >
           <icon-lucide-code :class="tabStyles.icon()" aria-hidden="true" />
           <span :class="tabStyles.label()">{{ panels.code }}</span>
         </TabsTrigger>
@@ -157,13 +212,34 @@ const problemCount = computed(() => {
         :hidden="activeTab !== 'design'"
       >
         <InspectPanel v-if="inspecting" @code="showSource" />
-        <DesignPanel v-else />
+        <template v-else>
+          <DeckPlayer v-if="!designFile && handoff.assets" :ru="locale === 'ru'" />
+          <LocalAssistant
+            v-if="!designFile && handoff.edit && resolveEditorProfile(store.state).edits"
+            :ru="locale === 'ru'"
+            class="max-h-[50%] overflow-auto p-3 text-xs"
+          />
+          <PenTip
+            v-if="designFile && resolveEditorProfile(store.state).edits"
+            :ru="locale === 'ru'"
+          />
+          <ReviewCard
+            v-if="designFile && handoff.inspect && resolveEditorProfile(store.state).edits"
+            :ru="locale === 'ru'"
+          />
+          <DesignPanel />
+        </template>
       </TabsContent>
 
       <TabsContent value="prototype" class="flex min-h-0 flex-1 flex-col">
-        <PrototypePanel v-if="activeTab === 'prototype'" />
+        <PrototypePanel
+          v-model:selected-flow="selectedFlow"
+          @play-flow="emit('playFlow', $event)"
+          v-if="activeTab === 'prototype'"
+        />
       </TabsContent>
       <TabsContent
+        v-if="!disabled"
         value="code"
         class="flex min-h-0 flex-1 flex-col"
         :force-mount="true"

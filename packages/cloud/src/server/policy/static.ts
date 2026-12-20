@@ -21,6 +21,7 @@ export function staticEntitlementsFromTOML(
     storage: { maximumBytes: value.storage?.maximum_bytes },
     sharing: {
       links: value.sharing?.links,
+      requirePassword: value.sharing?.require_password,
       guestView: value.sharing?.guest_view,
       guestEdit: value.sharing?.guest_edit,
       guestPresence: value.sharing?.guest_presence
@@ -47,6 +48,7 @@ export function staticEntitlementValues(input: unknown): Record<string, boolean 
     [CLOUD_FEATURE_KEYS.revisionHistory]: entitlements.documents.revisionHistory,
     [CLOUD_FEATURE_KEYS.maximumStorageBytes]: entitlements.storage.maximumBytes,
     [CLOUD_FEATURE_KEYS.links]: entitlements.sharing.links,
+    [CLOUD_FEATURE_KEYS.linkPassword]: entitlements.sharing.requirePassword,
     [CLOUD_FEATURE_KEYS.guestView]: entitlements.sharing.guestView,
     [CLOUD_FEATURE_KEYS.guestEdit]: entitlements.sharing.guestEdit,
     [CLOUD_FEATURE_KEYS.guestPresence]: entitlements.sharing.guestPresence,

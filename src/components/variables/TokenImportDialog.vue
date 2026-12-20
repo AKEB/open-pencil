@@ -154,6 +154,7 @@ const REASONS: Record<ImportSkipReason, () => string> = {
   'unsupported-type': () => variables.value.importReasonUnsupportedType,
   'invalid-value': () => variables.value.importReasonInvalidValue,
   'type-mismatch': () => variables.value.importReasonTypeMismatch,
+  'alias-cycle': () => variables.value.importReasonAliasCycle,
   'missing-alias': () => variables.value.importReasonMissingAlias,
   'not-added': () => variables.value.importReasonNotAdded,
   'mixed-types': () => variables.value.importReasonMixedTypes
@@ -275,7 +276,7 @@ function importTokens() {
             :key="`${index}:${skip.name}`"
             class="flex items-baseline justify-between gap-3 border-b border-border px-3 py-1.5 last:border-b-0"
           >
-            <span class="truncate text-surface">{{ skip.name }}</span>
+            <span class="break-words text-surface">{{ skip.name }}</span>
             <span class="shrink-0 text-muted">{{ REASONS[skip.reason]() }}</span>
           </li>
         </ul>

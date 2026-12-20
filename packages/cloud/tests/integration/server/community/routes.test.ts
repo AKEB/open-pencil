@@ -79,7 +79,14 @@ async function gallery() {
 
   const communityId = await workspace('Community')
   const studioId = await workspace('Studio')
-  const community = app({ ...config, community: { workspaceId: communityId } }, false)
+  const community = app(
+    {
+      ...config,
+      communityPublishers: { alice: 'Release engineering' },
+      community: { workspaceId: communityId }
+    },
+    false
+  )
   return {
     runtime,
     ownerAPI,
@@ -155,6 +162,7 @@ describe('community gallery', () => {
             id: release,
             name: '0.17.0',
             description: 'The release tour',
+            publisher: 'Release engineering',
             createdAt: expect.any(String),
             // Saved again since it was named, so the gallery holds a newer state.
             current: false
@@ -401,8 +409,13 @@ describe('community gallery', () => {
     const server = await gallery()
     const board = await server.document(server.workspace.community, 'Sprint board')
     const first = await server.save(board, null, 'first')
-    await server.nameVersion(board, '0.17.0')
+    const credit = 'Studio Alba · reuse in internal presentations with attribution'
+    await server.nameVersion(board, '0.17.0', credit)
     await server.save(board, first, 'second')
+    await server.ownerAPI.documents.update({
+      params: { documentId: board },
+      body: { description: 'Studio Alba · preview only' }
+    })
     // Storage answers only the deployment's own pages, so nothing is read from it directly.
     let fromStorage = 0
     const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -428,6 +441,28 @@ describe('community gallery', () => {
     if (!current) throw new Error('The board was not found')
     expect(current.version).toBeNull()
     expect(await contents(current.bytes)).toBe('second')
+    expect(current.description).toBe('Studio Alba · preview only')
+    expect(released.description).toBe(credit)
+    expect(released.publisher).toBe('Release engineering')
+    expect(current.publisher).toBeUndefined()
+    expect(JSON.stringify((await server.visitorAPI.community.list()).body)).not.toContain('alice')
+    const install = (version: string) =>
+      fetchCommunityExample('http://localhost:8787', 'Sprint board', {
+        version,
+        fetch,
+        exactVersion: true
+      })
+    expect(await install('removed')).toBeNull()
+    const copy = await server.document(server.workspace.studio, 'My sprint')
+    const local = await server.save(copy, null, await contents(released.bytes))
+    await server.save(copy, local, 'revised retrospective')
+    const original = await install('0.17.0')
+    if (!original) throw new Error('Missing source template')
+    expect(await contents(original.bytes)).toBe('first')
+    expect(original.description).toBe(credit)
+    expect((await server.visitorAPI.community.list()).body.documents.map((d) => d.name)).toEqual([
+      'Sprint board'
+    ])
     expect(await fetchCommunityExample('http://localhost:8787', 'Missing', { fetch })).toBeNull()
     expect(fromStorage).toBe(0)
   })

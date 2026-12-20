@@ -4,20 +4,18 @@ import type { SceneNode, SceneGraph } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
 
 import { externalLink } from './playback'
-
-export function field(node: SceneNode, key: string) {
-  return node.pluginData.find((p) => p.pluginId === 'mglabs-handoff' && p.key === key)?.value
-}
-const schema = v.pipe(
+import { field } from './plugin-field'
+export { field }
+const measureSchema = v.pipe(
   v.string(),
   v.parseJson(),
   v.array(
     v.object({ kind: v.picklist(['width', 'height', 'x', 'y']), target: v.optional(v.string()) })
   )
 )
-export type Measure = v.InferOutput<typeof schema>[number]
+export type Measure = v.InferOutput<typeof measureSchema>[number]
 export function measures(node: SceneNode) {
-  const result = v.safeParse(schema, field(node, 'measures'))
+  const result = v.safeParse(measureSchema, field(node, 'measures'))
   return result.success ? result.output : []
 }
 const linksSchema = v.pipe(
@@ -39,7 +37,7 @@ export function anchors(
   revision?: number
 ): ReadonlyMap<string, SceneNode | null> {
   const cached = index.get(graph)
-  if (cached && cached.page === page && cached.revision === revision) return cached.targets
+  if (cached?.page === page && cached.revision === revision) return cached.targets
   const map = new Map<string, SceneNode | null>()
   for (const n of graph.getAllNodes()) {
     const key = field(n, 'anchor')
@@ -66,7 +64,7 @@ export function dimension(
   const gap = m.kind === 'x' || m.kind === 'y'
   if (gap) {
     const target = m.target && targets.get(m.target)
-    if (!target || target.id === node.id) return
+    if (!target || target.id === node.id) return undefined
     const b = getAxisAlignedWorldBounds(target, g)
     start = Math.min(end, b[axis] + b[size])
     end = Math.max(start, a[axis], b[axis])

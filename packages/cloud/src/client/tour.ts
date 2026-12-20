@@ -8,12 +8,23 @@ import { discoverCloud, type CloudFetch } from './discovery'
 import { downloadCloudDocument } from './files'
 
 /** A document of a server's community gallery, as one file, and the release it was named for. */
-export type CommunityExample = { name: string; version: string | null; bytes: Uint8Array }
+export type CommunityExample = {
+  name: string
+  version: string | null
+  bytes: Uint8Array
+  publisher?: string
+  description?: string | null
+}
 
 /** The tour a server's gallery names, as one file, and the release it was named for. */
 export type CommunityTour = CommunityExample
 
-type CommunityFetchOptions = { version?: string | null; fetch?: CloudFetch; signal?: AbortSignal }
+type CommunityFetchOptions = {
+  exactVersion?: boolean
+  version?: string | null
+  fetch?: CloudFetch
+  signal?: AbortSignal
+}
 
 /**
  * The tour a Cloud server's community gallery names (`[community] tour`), with its images, as
@@ -88,13 +99,20 @@ async function fetchCommunityDocument(
   )
   if (!picked) return null
   const release = picked.versions.find((version) => version.name === options.version) ?? null
-  const download = await cloud.getCommunityDocument(picked.id, release?.id ?? null)
+  if (options.exactVersion && !release) return null
+  const releaseId = release?.id ?? null
+  const download = await cloud.getCommunityDocument(picked.id, releaseId)
+  if (
+    options.exactVersion &&
+    (download.version?.id !== releaseId || download.version.name !== options.version)
+  )
+    return null
   // Each part is read through the gallery's own route, which any page may read, rather than the
   // storage link, which answers only the deployment's pages. Each is bounded too, its body
   // included, as the API's requests are: a caller such as the docs landing passes no signal and
   // keeps the answer it waits for.
   const bytes = await downloadCloudDocument(
-    throughGallery(download.document, discovery.apiURL, picked.id, release?.id ?? null),
+    throughGallery(download.document, discovery.apiURL, picked.id, releaseId),
     (input, init) =>
       fetch(input, {
         ...init,
@@ -102,5 +120,13 @@ async function fetchCommunityDocument(
       }),
     { signal: options.signal }
   )
-  return { name: picked.name, version: download.version?.name ?? null, bytes }
+  return {
+    name: picked.name,
+    publisher: download.version?.publisher,
+    version: download.version?.name ?? null,
+    bytes,
+    description: download.version
+      ? download.version.description
+      : download.document.document.description
+  }
 }

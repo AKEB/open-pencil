@@ -6,6 +6,7 @@ import {
   type ResolveDocumentShareInput
 } from '#cloud/contract'
 import type { CloudActor } from '#cloud/server/auth'
+import { actorSession } from '#cloud/server/auth/session'
 import type { CloudDatabase } from '#cloud/server/db'
 import { DocumentNotFoundError } from '#cloud/server/documents'
 import { resolveDocumentAccess } from '#cloud/server/documents/access'
@@ -14,6 +15,7 @@ import type { CloudPolicy } from '#cloud/server/policy/policy'
 import { storageLimitReached } from '#cloud/server/policy/storage'
 import { workspacePolicyContext } from '#cloud/server/policy/workspace'
 import type { DocumentSharingService } from '#cloud/server/sharing'
+import { hashCapability } from '#cloud/server/sharing/crypto'
 import { base64url, SignJWT } from 'jose'
 import type { Kysely } from 'kysely'
 import { withQuery } from 'ufo'
@@ -37,6 +39,9 @@ async function derivedRoomKey(authSecret: string, documentId: string, roomEpoch:
 }
 
 export type CollaborationTicketClaims = {
+  sessionId?: string
+  shareId?: string
+  passDigest?: string
   authSecret: string
   documentId: string
   principal: CollaborationPrincipal
@@ -58,6 +63,9 @@ export async function signCollaborationTicket({
   principal,
   permission,
   readOnly,
+  shareId,
+  passDigest,
+  sessionId,
   roomEpoch,
   relayURL
 }: CollaborationTicketClaims): Promise<CollaborationTicket> {
@@ -66,6 +74,7 @@ export async function signCollaborationTicket({
   const roomId = `cloud:${documentId}:${roomEpoch}`
   const roomKey = await derivedRoomKey(authSecret, documentId, roomEpoch)
   const claims = {
+    ...(sessionId && relayURL && { sessionId }),
     documentId,
     roomId,
     principal,
@@ -73,7 +82,7 @@ export async function signCollaborationTicket({
     roomEpoch,
     serverEnforcedWrites: Boolean(relayURL)
   }
-  const token = await new SignJWT(claims)
+  const token = await new SignJWT(shareId ? { ...claims, shareId, passDigest } : claims)
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setIssuedAt(issuedAt)
     .setExpirationTime(expiresAtSeconds)
@@ -154,6 +163,7 @@ export function createCollaborationTicketService({
       return signCollaborationTicket({
         authSecret,
         documentId,
+        sessionId: actor[actorSession],
         principal: { kind: 'user', userId: actor.userId, name: actor.name, email: actor.email },
         ...(await ticketPermission(documentId, access.permission)),
         roomEpoch: document.collaborationEpoch,
@@ -191,6 +201,9 @@ export function createCollaborationTicketService({
       return signCollaborationTicket({
         authSecret,
         documentId: resolved.documentId,
+        shareId,
+        passDigest: hashCapability(resolved.accessSecret ?? input.secret),
+        sessionId: actor?.[actorSession],
         principal: resolved.principal,
         ...(await ticketPermission(resolved.documentId, resolved.permission)),
         roomEpoch: document.collaborationEpoch,

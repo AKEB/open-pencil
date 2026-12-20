@@ -8,6 +8,7 @@ import type {
 import { workspaceRoleCan } from '#cloud/server/auth/access-control'
 import { createUploadCleanupService } from '#cloud/server/cleanup'
 import type { CloudDatabase } from '#cloud/server/db'
+import { recordGrant } from '#cloud/server/db/access-audit'
 import {
   canDeleteDocument,
   canEditDocument,
@@ -47,6 +48,7 @@ import { createStorageQuotaService, StorageQuotaExceededError } from '#cloud/ser
 import type { Kysely } from 'kysely'
 
 export type DocumentServiceOptions = {
+  auditAccess?: boolean
   policy?: CloudPolicy
   technicalMaximumUploadBytes?: number
   /** Called once a save adds a checkpoint to the document's history. */
@@ -158,6 +160,11 @@ export function createDocumentService(
     async access(userId: string, documentId: string) {
       const access = await resolveDocumentAccess(database, userId, documentId)
       if (!access) throw new DocumentNotFoundError()
+      if (options.auditAccess)
+        await recordGrant(database, userId, documentId, {
+          action: 'document.access-granted',
+          subjectType: 'document'
+        })
       return access
     },
 
@@ -188,7 +195,13 @@ export function createDocumentService(
     async download(userId: string, documentId: string): Promise<DocumentDownload> {
       const access = await resolveDocumentAccess(database, userId, documentId)
       if (!access) throw new DocumentNotFoundError()
-      return createDownload(documentId)
+      const result = await createDownload(documentId)
+      if (options.auditAccess)
+        await recordGrant(database, userId, documentId, {
+          action: 'document.download-issued',
+          subjectType: 'document'
+        })
+      return result
     },
 
     /**

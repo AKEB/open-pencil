@@ -137,6 +137,25 @@ export function createDocumentTrash(
     async restore(userId: string, documentId: string, now = new Date()): Promise<void> {
       await database.transaction().execute(async (transaction) => {
         await lockInTrash(transaction, userId, documentId, now)
+        // Serialize with password verification. Restoring content must not restore an old
+        // document or presentation session. Keep the verifiers so guests can sign in again.
+        const locks = await transaction
+          .selectFrom('linkLock')
+          .select('id')
+          .where('documentId', '=', documentId)
+          .orderBy('id')
+          .forUpdate()
+          .execute()
+        if (locks.length) {
+          await transaction
+            .deleteFrom('linkPass')
+            .where(
+              'lockId',
+              'in',
+              transaction.selectFrom('linkLock').select('id').where('documentId', '=', documentId)
+            )
+            .execute()
+        }
         await transaction
           .updateTable('document')
           // Changed now, so devices that deleted it stop hiding it (see `reconcileStorageDocuments`).

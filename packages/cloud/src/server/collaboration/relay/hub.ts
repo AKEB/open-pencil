@@ -2,7 +2,6 @@ import { RELAY_CLOSE, type RelayServerFrame } from '#cloud/contract'
 import { logCloud, loggedError } from '#cloud/server/logging'
 
 import { COLLAB_ACTIONS, MAX_COLLAB_MESSAGE_BYTES, RELAY_SERVER_PEER } from '@open-pencil/collab'
-import { DEADLINE_MS, SECOND_MS } from '@open-pencil/std/timing'
 
 import type { RelayAuthorization } from './authorize'
 import { stampAwareness } from './awareness'
@@ -14,6 +13,15 @@ import {
   type RelayRoomFrame,
   type RelaySocket
 } from './connection'
+import {
+  PERSIST_DELAY_MS,
+  PERSIST_RETRY_MS,
+  AUTH_TIMEOUT_MS,
+  COMPACTION_GROWTH_SHARE,
+  COMPACTION_GROWTH_BYTES,
+  COMPACTION_FULL_SHARE,
+  COMPACTION_ANSWER_MS
+} from './limits'
 import { openRoomLog } from './log'
 import type { CollaborationStateStore } from './persistence'
 import type { RelayPeerState } from './resume'
@@ -29,26 +37,6 @@ import {
   type RoomContent
 } from './room'
 
-/** How long a room waits after an edit before saving, so a burst of edits saves once. */
-const PERSIST_DELAY_MS = 2 * SECOND_MS
-/** How long a room waits to save again after a save failed. */
-const PERSIST_RETRY_MS = 30 * SECOND_MS
-/** How long a new socket has to present its ticket before the room closes it. */
-const AUTH_TIMEOUT_MS = DEADLINE_MS.request
-/**
- * How much a room grows past its last compaction before the relay asks an editor for its copy:
- * a share of its size, and at least `COMPACTION_GROWTH_BYTES`, so a small room is not compacted
- * after every few edits.
- */
-const COMPACTION_GROWTH_SHARE = 0.25
-const COMPACTION_GROWTH_BYTES = 1024 * 1024
-/**
- * How full a room is before any growth asks for a compaction, since only a compaction frees what
- * the room's deletions hold, and a full room takes nothing more until it is freed.
- */
-const COMPACTION_FULL_SHARE = 0.75
-/** How long an editor has to answer a compaction request before another may be asked. */
-const COMPACTION_ANSWER_MS = 30 * SECOND_MS
 /** A state vector naming nothing, which a peer answers with its whole document. */
 const NOTHING_HELD = new Uint8Array([0])
 
@@ -66,6 +54,7 @@ function ticketIds({ documentId, principal }: RelayAuthorization): RelayErrorIds
 }
 
 export type CollaborationRelayOptions = {
+  stillAllowed?: (authorization: RelayAuthorization) => Promise<boolean>
   authSecret: string
   store: CollaborationStateStore
   /**
@@ -349,7 +338,7 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
   /** Handles a room message from an admitted peer; a promise while the room's document loads. */
   function deliver(peer: RelayPeer, frame: RelayRoomFrame): Promise<void> | undefined {
     const room = rooms.get(peer.authorization.roomId)
-    if (!room) {
+    if (!room || room.peers.get(peer.id) !== peer) {
       peer.socket.close(RELAY_CLOSE.unauthorized, 'Expected a collaboration ticket')
       return undefined
     }
@@ -377,6 +366,10 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
     socket: RelaySocket,
     authorization: RelayAuthorization
   ): Promise<RelayPeer | null> {
+    if (options.stillAllowed && !(await options.stillAllowed(authorization))) {
+      socket.close(RELAY_CLOSE.unauthorized, 'Document access changed')
+      return null
+    }
     let room: Room
     let limit: number | null | undefined
     let epoch: number | null | undefined
@@ -470,6 +463,7 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
     maximumMessageBytes: options.maximumMessageBytes,
     maximumUpdateBytes: maximumRoomBytes,
     authTimeoutMs,
+    stillAllowed: options.stillAllowed,
     admit,
     refreshed: remember,
     deliver,
@@ -482,6 +476,33 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
   }
 
   return {
+    async recheckAccess() {
+      const check = options.stillAllowed
+      if (!check) return
+      const peers = Array.from(rooms.values()).flatMap((room) => [...room.peers.values()])
+      // Bound concurrent queries even when a large team shares a single room.
+      for (let start = 0; start < peers.length; start += 8) {
+        await Promise.all(
+          peers.slice(start, start + 8).map(async (peer) => {
+            const auth = peer.authorization
+            let allowed = false
+            try {
+              allowed = await check(auth)
+            } catch (error) {
+              report('Checking document access failed', error, ticketIds(auth))
+            }
+            if (
+              allowed ||
+              peer.authorization !== auth ||
+              rooms.get(auth.roomId)?.peers.get(peer.id) !== peer
+            )
+              return
+            depart(peer)
+            peer.socket.close(RELAY_CLOSE.unauthorized, 'Document access changed')
+          })
+        )
+      }
+    },
     connect(socket: RelaySocket): RelayConnection {
       return openRelayConnection(socket, null, connectionRelay)
     },

@@ -4,6 +4,9 @@ import { createCloudTestDatabase } from '#cloud-tests/helpers/database'
 import { createMemoryObjectStore } from '#cloud-tests/helpers/objects'
 import {
   createCollaborationTicketService,
+  createAccountEntitlementRepository,
+  DatabaseEntitlementSource,
+  createEntitlementService,
   createDefaultCloudPolicy,
   createDocumentService,
   createDocumentSharingService,
@@ -142,4 +145,47 @@ describe('an owner at their storage limit', () => {
       await context.runtime.close()
     }
   })
+})
+
+test('an owner changes plan at full capacity. The reported quota, ability to upload and editor permission follow the same entitlement without losing usage', async () => {
+  const { runtime, workspaceId, documentId } = await seed(MAXIMUM_BYTES)
+  try {
+    const repo = createAccountEntitlementRepository(runtime.database)
+    const policy = createDefaultCloudPolicy(
+      new EntitlementOpenFeatureProvider(new DatabaseEntitlementSource(runtime.database))
+    )
+    const entitlement = createEntitlementService(runtime.database, policy, 1_000_000)
+    const documents = createDocumentService(runtime.database, createMemoryObjectStore().store, {
+      policy
+    })
+    const tickets = createCollaborationTicketService({
+      database: runtime.database,
+      sharing: createDocumentSharingService(runtime.database),
+      authSecret: 'storage-limit-test-secret-at-least-32-characters',
+      policy
+    })
+    for (const maximumBytes of [1000, 2000, 500, null]) {
+      await repo.set(
+        'owner',
+        {
+          storage: maximumBytes === null ? {} : { maximumBytes },
+          collaboration: { enabled: true }
+        },
+        'billing'
+      )
+      const view = await entitlement.workspace('owner', workspaceId)
+      expect(view.limits.maximumStorageBytes).toBe(maximumBytes)
+      expect(view.usage.committedStorageBytes).toBe(MAXIMUM_BYTES)
+      const full = maximumBytes !== null && maximumBytes <= MAXIMUM_BYTES
+      const entry = await tickets.issueUserTicket(editor, documentId)
+      expect(entry.permission).toBe(full ? 'view' : 'edit')
+      if (full)
+        await expect(documents.createUpload('owner', documentId, upload)).rejects.toBeInstanceOf(
+          StorageQuotaExceededError
+        )
+      else expect(await documents.createUpload('owner', documentId, upload)).toBeDefined()
+    }
+  } finally {
+    await runtime.close()
+  }
 })

@@ -115,7 +115,10 @@ export async function saveAccountArchive(
       client.getDocument(document.id),
       client.documentComments(document.id).list()
     ])
-    const lean = await downloadCloudDocument(stored, objectFetch, { signal: options.signal })
+    const lean = await downloadCloudDocument(stored, objectFetch, {
+      signal: options.signal,
+      refresh: () => client.getDocument(document.id)
+    })
     // The server keeps the comments; the file taken out of Cloud carries them again.
     const bytes = await withCloudComments(lean, comments.threads)
     return { bytes, fileName: documentFileName(document.name, stored.document.kind) }

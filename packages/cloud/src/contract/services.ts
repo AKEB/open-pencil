@@ -153,6 +153,9 @@ export const usageEntrySchema = v.object({
   kind: v.picklist(['model', 'image', 'search']),
   modelID: v.nullable(v.string()),
   userId: v.pipe(v.string(), v.minLength(1)),
+  pending: v.optional(v.boolean()),
+  inputTokens: v.optional(creditsSchema),
+  outputTokens: v.optional(creditsSchema),
   credits: creditsSchema
 })
 export type UsageEntry = v.InferOutput<typeof usageEntrySchema>

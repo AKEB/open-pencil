@@ -23,7 +23,12 @@ import { addGridContainer, addGridPlacement } from './grid'
 import { addBackground, addImageStyle, addStroke, type FieldCSS } from './paint-style'
 import { addPositioning, constraintSizes, placement } from './position'
 import { addFlexGap, addPadding } from './spacing'
-import { textCaseToCSS, textElementContent, uniformLetterSpacing } from './text'
+import {
+  fontFeatureSettings,
+  textCaseToCSS,
+  textElementContent,
+  uniformLetterSpacing
+} from './text'
 
 const DOM_CSS_PLUGIN_ID = 'open-pencil-dom-css'
 const IMAGE_SOURCE_URL_KEY = 'image-source-url'
@@ -302,6 +307,8 @@ function styleFromTextNode(
   const color = fillToCSS(node.fills.at(0), profile)
   style.color = color ? css('fills/0/color', color) : cssColor(BLACK, profile)
   style['font-family'] = node.fontFamily
+  if (node.fontFeatures.length)
+    style['font-feature-settings'] = fontFeatureSettings(node.fontFeatures)
   style['font-size'] = css('fontSize', px(node.fontSize))
   style['font-weight'] = String(node.fontWeight)
   if (node.italic) style['font-style'] = 'italic'

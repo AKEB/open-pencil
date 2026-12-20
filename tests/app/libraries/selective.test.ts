@@ -262,3 +262,19 @@ test('a republished style replaces the version a kept component uses', async () 
   const styles = [...revision.graph.getAllNodes()].filter((node) => node.sharedStyleType)
   expect(styles.map((node) => node.fills[0]?.color.r)).toEqual([0.5])
 })
+
+test('a viewer cannot publish the team library or create a revision by opening a shared design', async () => {
+  const { graph } = iconLibrary()
+  const editor = createEditorStore(graph)
+  const catalog = new MemoryLibraryCatalog()
+  const service = new LibraryService(catalog)
+  editor.setReadOnly(true)
+  await expect(
+    service.publishSelected(editor, {
+      libraryId: 'library',
+      name: 'Library',
+      selectedAssetKeys: new Set(['icon', 'button', 'card'])
+    })
+  ).rejects.toThrow()
+  expect(await catalog.listLibraries()).toHaveLength(0)
+})

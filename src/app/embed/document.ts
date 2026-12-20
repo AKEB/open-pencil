@@ -1,5 +1,7 @@
 import {
   CloudAPIError,
+  openProtected,
+  requestPassword,
   cloudTicketRelayJoin,
   createCloudAPIClient,
   discoverCloud,
@@ -148,7 +150,16 @@ export async function openEmbed(
       client.getCommunityDocument(source.documentId, source.versionId)
     )
     const name = document.document.name
-    await show(editor, await downloadCloudDocument(document, guestFetch, { signal }), name, signal)
+    await show(
+      editor,
+      await downloadCloudDocument(document, guestFetch, {
+        signal,
+        refresh: async () =>
+          (await client.getCommunityDocument(source.documentId, source.versionId)).document
+      }),
+      name,
+      signal
+    )
     return {
       name,
       editorURL: cloudCommunityURL(origin, source.documentId, source.versionId),
@@ -156,9 +167,23 @@ export async function openEmbed(
     }
   }
   const input: ResolveDocumentShareInput = { secret: source.secret }
-  const { document } = await unlessUnavailable(client.getSharedDocument(source.shareId, input))
+  const { document } = await unlessUnavailable(
+    openProtected(
+      input,
+      (attempt) => client.getSharedDocument(source.shareId, attempt),
+      (retry) => requestPassword(origin, retry, signal)
+    )
+  )
   const name = document.document.name
-  await show(editor, await downloadCloudDocument(document, guestFetch, { signal }), name, signal)
+  await show(
+    editor,
+    await downloadCloudDocument(document, guestFetch, {
+      signal,
+      refresh: async () => (await client.getSharedDocument(source.shareId, input)).document
+    }),
+    name,
+    signal
+  )
   // Without its room the embed still shows the document as it was opened.
   const room = discovery.capabilities.collaboration
     ? await joinShareRoom(editor, client, source.shareId, input, onRestart).catch(

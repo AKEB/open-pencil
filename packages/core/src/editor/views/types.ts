@@ -25,6 +25,7 @@ export type LayerEdits = (typeof LAYER_EDIT_LEVELS)[number]
  * then `'none'` where a host needs it; the host's level and the view's combine to the narrower.
  */
 export interface EditorRestrictions {
+  inspectDisabled?: boolean
   /**
    * A read-only document, as for a viewer or an earlier version, can be looked at, selected in,
    * and copied from, not changed.

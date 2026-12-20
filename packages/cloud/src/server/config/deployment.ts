@@ -157,10 +157,13 @@ export function parseCloudDeploymentConfig(
 ): CloudServerConfig {
   const config = v.parse(cloudDeploymentConfigSchema, input)
   return parseCloudServerConfig({
+    auditAccess: config.deployment.audit_access,
     deployment: config.deployment.mode,
     publicURL: config.deployment.public_url,
     indexingPolicy: config.deployment.indexing,
     trustedOrigins: config.deployment.trusted_origins,
+    workspaceCreation: config.deployment.workspace_creation,
+    shareLifetimeDays: config.deployment.share_lifetime_days,
     localEditor: config.deployment.local_editor,
     embeddingEnabled: config.deployment.embedding.enabled,
     embeddingOrigins: config.deployment.embedding.allowed_origins,
@@ -216,6 +219,7 @@ export function parseCloudDeploymentConfig(
     ...serviceConfig(config, environment),
     legal: legalConfig(config),
     oauthEnabled: config.oauth?.enabled ?? false,
+    communityPublishers: config.community?.publishers,
     community: config.community
       ? { workspaceId: config.community.workspace, tourDocumentId: config.community.tour }
       : undefined,

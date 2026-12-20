@@ -46,9 +46,19 @@ export function attachCollaborationRelay(
     })
   }
 
+  let checking = false
+  const timer = setInterval(() => {
+    if (checking) return
+    checking = true
+    void relay.recheckAccess().finally(() => {
+      checking = false
+    })
+  }, SESSION_CHECK_MS)
+  timer.unref()
   server.on('upgrade', upgrade)
   return {
     async close() {
+      clearInterval(timer)
       server.off('upgrade', upgrade)
       await relay.close()
       for (const client of sockets.clients) client.terminate()
@@ -58,3 +68,5 @@ export function attachCollaborationRelay(
     }
   }
 }
+
+const SESSION_CHECK_MS = 15_000

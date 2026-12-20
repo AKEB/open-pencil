@@ -304,7 +304,7 @@ export function useCanvasInput(
   }
 
   function onMouseUp() {
-    if (!drag.value) return
+    if (stylus !== null || !drag.value) return
     const d = drag.value
 
     if (handleNodeEditPointerUp(drag, editor)) return
@@ -341,6 +341,7 @@ export function useCanvasInput(
   }
 
   function cancelPointerInteraction() {
+    stylus = null
     const d = drag.value
     // Cleared first: ending a preview fires events whose listeners cancel again.
     drag.value = null
@@ -349,13 +350,38 @@ export function useCanvasInput(
     clearTransientInteractionFeedback()
   }
 
+  let stylus: number | null = null
   function onPointerDown(e: PointerEvent) {
+    if (stylus !== null) {
+      e.preventDefault()
+      return
+    }
+    if (
+      e.pointerType === 'pen' &&
+      e.button === 0 &&
+      editor.state.activeTool === 'PENCIL' &&
+      editor.state.pencilNib &&
+      !drag.value &&
+      isEnabled()
+    ) {
+      e.preventDefault()
+      stylus = e.pointerId
+      if (e.isTrusted) canvasRef.value?.setPointerCapture(e.pointerId)
+      onMouseDown(e)
+      return
+    }
     if (e.pointerType !== 'mouse' || e.button !== 0) return
     canvasRef.value?.setPointerCapture(e.pointerId)
   }
 
   function onPointerUp(e: PointerEvent) {
-    if (e.pointerType !== 'mouse') return
+    if (
+      stylus === null
+        ? e.pointerType !== 'mouse'
+        : e.pointerType !== 'pen' || e.pointerId !== stylus
+    )
+      return
+    stylus = null
     onMouseUp()
     if (canvasRef.value?.hasPointerCapture(e.pointerId)) {
       canvasRef.value.releasePointerCapture(e.pointerId)
@@ -363,7 +389,13 @@ export function useCanvasInput(
   }
 
   function onPointerCancel(e: PointerEvent) {
-    if (e.pointerType !== 'mouse') return
+    if (
+      stylus === null
+        ? e.pointerType !== 'mouse'
+        : e.pointerType !== 'pen' || e.pointerId !== stylus
+    )
+      return
+    stylus = null
     cancelPointerInteraction()
     if (canvasRef.value?.hasPointerCapture(e.pointerId)) {
       canvasRef.value.releasePointerCapture(e.pointerId)
@@ -371,11 +403,24 @@ export function useCanvasInput(
   }
 
   useEventListener(canvasRef, 'pointerdown', onPointerDown)
+  useEventListener(canvasRef, 'pointermove', (e: PointerEvent) => {
+    if (stylus !== e.pointerId || e.pointerType !== 'pen') return
+    const samples = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : []
+    if (samples.length) for (const sample of samples) onMouseMove(sample)
+    else onMouseMove(e)
+  })
   useEventListener(canvasRef, 'pointerup', onPointerUp)
   useEventListener(canvasRef, 'pointercancel', onPointerCancel)
+  useEventListener(canvasRef, 'lostpointercapture', (event: PointerEvent) => {
+    if (stylus === event.pointerId) cancelPointerInteraction()
+  })
   useEventListener(canvasRef, 'dblclick', onDblClick)
-  useEventListener(canvasRef, 'mousedown', onMouseDown)
-  useEventListener(canvasRef, 'mousemove', onMouseMove)
+  useEventListener(canvasRef, 'mousedown', (event: MouseEvent) => {
+    if (stylus === null) onMouseDown(event)
+  })
+  useEventListener(canvasRef, 'mousemove', (event: MouseEvent) => {
+    if (stylus === null) onMouseMove(event)
+  })
   useEventListener(canvasRef, 'mouseup', onMouseUp)
   useEventListener(window, 'keydown', (event) => {
     if (guideInput.deleteSelected(event)) return

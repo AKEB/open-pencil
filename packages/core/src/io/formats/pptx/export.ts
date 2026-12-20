@@ -48,7 +48,7 @@ import type {
  * px→pt for fonts, letter spacing, line height and stroke widths (1in = 96px =
  * 72pt) — with no hand-tuned factors.
  *
- * Each requested top-level FRAME becomes one slide. Non-frame roots are
+ * Each requested top-level FRAME or SLIDE becomes one slide. Non-frame roots are
  * exported as a single image on their own slide.
  */
 
@@ -89,7 +89,10 @@ export async function renderNodesToPPTX(
 ): Promise<Uint8Array | null> {
   const roots = nodeIds
     .map((id) => graph.getNode(id))
-    .filter((node): node is SceneNode => node?.visible === true)
+    .filter(
+      (node): node is SceneNode =>
+        node?.visible === true && (options.includeSkippedSlides === true || !node.slide?.skipped)
+    )
   if (!roots.length) return null
 
   const { default: PptxGen } = await import('pptxgenjs')
@@ -117,6 +120,7 @@ export async function renderNodesToPPTX(
     const offsetX = (slideW - contentWidth) / 2
     const offsetY = (slideH - contentHeight) / 2
     const slide = pptx.addSlide()
+    if (options.includeSpeakerNotes && root.slide?.notes) slide.addNotes(root.slide.notes)
     const ctx: ExportCtx = {
       slide,
       graph,
@@ -131,7 +135,7 @@ export async function renderNodesToPPTX(
       stats
     }
 
-    if (root.type !== 'FRAME') {
+    if (root.type !== 'FRAME' && root.type !== 'SLIDE') {
       // Non-frame root: export as a single image on its own slide.
       await addFallbackImage(ctx, root, root.opacity, `root node type ${root.type}`)
       continue

@@ -236,3 +236,23 @@ describe('document data in a room', () => {
     }
   })
 })
+
+test('a quick price question is visible only in presence and leaves both design reviews unchanged', async () => {
+  await withRoom(async ({ host, guest, hostSession, guestSession, settle }) => {
+    const before = [host.state.sceneVersion, guest.state.sceneVersion]
+    hostSession.updateCursor(12, 18, host.state.currentPageId)
+    expect(hostSession.postCursorNote(' '.repeat(5))).toBe(false)
+    expect(hostSession.postCursorNote('A'.repeat(101))).toBe(false)
+    expect(hostSession.postCursorNote(' Price? ')).toBe(true)
+    await settle()
+    expect(
+      guestSession.peers.value.find((p) => p.clientId === hostSession.clientId)?.cursorNote?.text
+    ).toBe('Price?')
+    expect([host.state.sceneVersion, guest.state.sceneVersion]).toEqual(before)
+    expect(readComments(guest.graph)).toEqual(readComments(host.graph))
+    expect(threadIds(guest)).toEqual(['t1'])
+    hostSession.dispose()
+    await settle()
+    expect(guestSession.peers.value.some((p) => p.cursorNote)).toBe(false)
+  })
+})

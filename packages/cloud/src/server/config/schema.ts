@@ -12,6 +12,16 @@ import {
   CLOUD_DEFAULT_MAX_CONNECTIONS_PER_ROOM
 } from './limits'
 
+export const publishersSchema = v.record(
+  v.pipe(v.string(), v.regex(/^[a-zA-Z0-9_-]{1,128}$/)),
+  v.pipe(
+    v.string(),
+    v.trim(),
+    v.minLength(1),
+    v.maxLength(70),
+    v.check((s) => !/[\p{Cc}\p{Cf}@]/u.test(s))
+  )
+)
 export const httpURLSchema = v.pipe(
   v.string(),
   v.url(),
@@ -43,6 +53,7 @@ export const deletedPrefixSchema = v.pipe(
 )
 
 const rawCloudServerConfigSchema = v.object({
+  auditAccess: v.optional(v.boolean()),
   deployment: v.picklist(['official', 'self-hosted']),
   publicURL: httpURLSchema,
   listingMinimumEditorVersion: v.optional(cloudEditorVersionSchema),
@@ -76,6 +87,8 @@ const rawCloudServerConfigSchema = v.object({
   authSecret: v.pipe(v.string(), v.minLength(32)),
   trustedOrigins: v.optional(v.array(httpURLSchema), []),
   /** The server's editor works with files on this device without signing in to the server. */
+  workspaceCreation: v.optional(v.picklist(['everyone', 'admins'])),
+  shareLifetimeDays: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(3650))),
   localEditor: v.optional(v.boolean(), true),
   /** Other sites may show documents shared by link and community documents in a frame. */
   embeddingEnabled: v.optional(v.boolean(), false),
@@ -200,6 +213,7 @@ const rawCloudServerConfigSchema = v.object({
    * The workspace whose documents anyone may open read-only, without signing in or a link: the
    * deployment's community gallery. Without it the server has none.
    */
+  communityPublishers: v.optional(publishersSchema),
   community: v.optional(
     v.object({
       workspaceId: v.pipe(v.string(), v.uuid()),

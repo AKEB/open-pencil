@@ -28,6 +28,7 @@ import { fillToCSS, letterSpacingToCSS, lineHeightToCSS } from './css'
 /** The character styles CSS writes, as a text layer and its runs hold them. */
 type CharacterStyle = Pick<
   SceneNode,
+  | 'fontFeatures'
   | 'fontFamily'
   | 'fontSize'
   | 'fontWeight'
@@ -47,6 +48,7 @@ type CharacterStyle = Pick<
 type CharacterStyleKey = keyof CharacterStyle
 
 const CHARACTER_STYLE_KEYS: readonly CharacterStyleKey[] = [
+  'fontFeatures',
   'fontFamily',
   'fontSize',
   'fontWeight',
@@ -180,6 +182,7 @@ function characterCSS(
   return {
     color: fillToCSS(style.fills.at(0), profile) ?? '',
     'font-family': style.fontFamily,
+    'font-feature-settings': fontFeatureSettings(style.fontFeatures),
     'font-size': px(style.fontSize),
     'font-weight': String(style.fontWeight),
     'font-style': style.italic ? 'italic' : 'normal',
@@ -468,4 +471,13 @@ export function textElementContent(
     return { tagName: 'span', style, children: inlineContent(projection, 0, node.text.length) }
   }
   return { tagName: 'div', style, children: blockContent(projection) }
+}
+
+export function fontFeatureSettings(features: SceneNode['fontFeatures']) {
+  const entries = features.filter(({ tag }) => /^[A-Za-z0-9]{4}$/.test(tag))
+  return (
+    entries
+      .map(({ tag, enabled }) => '"' + tag.toLowerCase() + '" ' + (enabled ? '1' : '0'))
+      .join(', ') || 'normal'
+  )
 }

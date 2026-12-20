@@ -2,11 +2,13 @@ import { useEditorKeyboard, type EditorShortcut } from '@open-pencil/vue/editor/
 
 import { isCloudBinding, openVersionDialog } from '@/app/cloud/integration'
 import { useComments } from '@/app/comments/use'
+import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
 import {
   copySelectionProperties,
   pasteClipboardProperties
 } from '@/app/editor/clipboard/properties'
 import { requestRenameSelection } from '@/app/editor/selection/rename-dialog'
+import { follow, presenceOf } from '@/app/presence/registry'
 import { openSettingsDialog } from '@/app/settings/dialog'
 import { setSnappingPreference } from '@/app/settings/preferences/apply'
 import { toggleGuides } from '@/app/settings/preferences/guides'
@@ -138,8 +140,19 @@ export function appShortcuts(options: KeyboardShortcutOptions): EditorShortcut[]
       global: true
     },
     { id: 'open-file', keys: menuKeys('open'), run: options.openFileDialog },
-    // An open comment card takes Escape first; with none open the editor's Escape runs.
-    { id: 'close-comment-card', keys: 'Escape', run: () => useComments().closeCard() }
+    // Dismiss the current comment, then follow mode, before clearing the selection.
+    {
+      id: 'close-comment-card',
+      keys: 'Escape',
+      view: true,
+      run: () => {
+        if (useComments().closeCard()) return true
+        const active = getActiveEditorStoreOrNull()
+        if (!active || !presenceOf(active).following.value) return false
+        follow(active, null)
+        return true
+      }
+    }
   ]
 }
 

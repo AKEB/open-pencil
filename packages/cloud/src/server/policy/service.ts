@@ -55,6 +55,7 @@ export function createEntitlementService(
   ): Promise<Omit<WorkspaceEntitlements, 'usage'>> {
     const [
       links,
+      linkPassword,
       guestView,
       guestEdit,
       guestPresence,
@@ -67,6 +68,7 @@ export function createEntitlementService(
       monthlyCreditAllowance
     ] = await Promise.all([
       policy.boolean(CLOUD_FEATURE_KEYS.links, false, context),
+      policy.boolean(CLOUD_FEATURE_KEYS.linkPassword, false, context),
       policy.boolean(CLOUD_FEATURE_KEYS.guestView, false, context),
       policy.boolean(CLOUD_FEATURE_KEYS.guestEdit, false, context),
       policy.boolean(CLOUD_FEATURE_KEYS.guestPresence, false, context),
@@ -83,6 +85,7 @@ export function createEntitlementService(
     return {
       features: {
         links,
+        linkPassword,
         guestView,
         guestEdit,
         guestPresence,

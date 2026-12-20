@@ -4,85 +4,295 @@ import { computed, ref } from 'vue'
 import { cloudHandoff } from '@/app/cloud/integration'
 import { downloadBlob } from '@/app/document/io/browser'
 import { useEditorStore } from '@/app/editor/active-store'
-import { offlineHtml, presentation } from '@/app/editor/handoff/presentation'
+import { offlineHTML } from '@/app/editor/handoff/offline'
+import { presentation } from '@/app/editor/handoff/presentation'
 
-const props = defineProps<{ start: string; ru: boolean }>()
+const { start: inputStart, ru: inputRu } = defineProps<{ start: string; ru: boolean }>()
 const store = useEditorStore()
 const remote = computed(() => cloudHandoff(store))
+const includeTables = ref(false)
+const includeMedia = ref(false)
+const hours = ref(24)
+const transfer = ref<AbortController>()
+const link = ref(''),
+  password = ref(''),
+  guest = ref(''),
+  result = ref('')
+async function changeGuest(remove: boolean) {
+  const client = remote.value
+  if (!client || busy.value || !link.value) return
+  busy.value = true
+  try {
+    const credential = remove ? undefined : password.value || undefined
+    password.value = ''
+    await client.setGuest(link.value, remove ? null : guest.value.trim(), credential)
+    result.value = inputRu ? 'Настройки обновлены' : 'Settings updated'
+    guest.value = ''
+  } catch {
+    result.value = inputRu
+      ? 'Проверьте права, политику гостей и срок ссылки.'
+      : 'Check permissions, guest policy and link expiry.'
+  } finally {
+    busy.value = false
+  }
+}
 const busy = ref(false),
   status = ref('')
+async function current() {
+  const cloud = remote.value
+  if (!cloud || busy.value) return
+  busy.value = true
+  link.value = ''
+  guest.value = ''
+  result.value = ''
+  try {
+    const active = await cloud.currentPresentation()
+    if (!active) {
+      status.value = inputRu ? 'Нет активной ссылки' : 'No active link'
+      return
+    }
+    link.value = active.link
+    guest.value = active.guestId ?? ''
+    status.value = active.link
+    result.value =
+      (inputRu ? 'Действует до ' : 'Expires ') +
+      new Date(active.expires).toLocaleString(inputRu ? 'ru' : 'en')
+  } catch {
+    status.value = inputRu ? 'Не удалось проверить ссылку' : 'Unable to check the current link'
+  } finally {
+    busy.value = false
+  }
+}
+async function revoke() {
+  const cloud = remote.value
+  if (
+    cloud &&
+    window.confirm(inputRu ? 'Отозвать текущую ссылку документа?' : 'Revoke current document link?')
+  ) {
+    await cloud.revokePresentation(link.value)
+    link.value = ''
+    result.value = ''
+    status.value = inputRu ? 'Ссылка отозвана' : 'Link revoked'
+  }
+}
 async function run(mode: 'html' | 'publish' | 'revoke') {
   busy.value = true
   status.value = ''
   const cloud = remote.value
   try {
-    if (mode === 'revoke') {
-      if (
-        cloud &&
-        window.confirm(
-          props.ru ? 'Отозвать текущую ссылку документа?' : 'Revoke current document link?'
-        )
-      ) {
-        await cloud.publish(null)
-        status.value = props.ru ? 'Ссылка отозвана' : 'Link revoked'
-      }
+    if (mode === 'revoke') return await revoke()
+    const { slides, names, skipped, omissions } = await presentation(
+      store,
+      inputStart,
+      mode === 'html',
+      includeMedia.value,
+      includeTables.value
+    )
+    function summaryText() {
+      const explanations: Record<string, string> = inputRu
+        ? {
+            table: 'таблица отключена',
+            trigger: 'событие не поддерживается',
+            empty: 'нет действий',
+            clipped: 'за границей кадра',
+            media: 'медиа отключено или формат не поддерживается',
+            logic: 'ошибка условия',
+            navigation: 'неподдерживаемый переход',
+            target: 'цель недоступна',
+            limit: 'превышен лимит состояний'
+          }
+        : {
+            table: 'table excluded',
+            trigger: 'unsupported event',
+            empty: 'no actions',
+            clipped: 'outside frame',
+            media: 'media excluded or unsupported omitted',
+            logic: 'logic error',
+            navigation: 'unsupported navigation',
+            target: 'unavailable destination',
+            limit: 'state limit exceeded'
+          }
+      return (
+        names.join(' → ') +
+        (inputRu ? '\nПропущено взаимодействий: ' : '\nSkipped interactions: ') +
+        skipped +
+        omissions
+          .map(
+            (o) =>
+              '\n' + o.screen + ' / ' + o.layer + ' · ' + o.trigger + ' · ' + explanations[o.reason]
+          )
+          .join('')
+      )
+    }
+    let summary = summaryText()
+    if (includeTables.value)
+      summary += inputRu
+        ? '\nПолучатель получит все строки таблиц.'
+        : '\nRecipients get all table rows.'
+    includeTables.value = false
+    if (mode === 'publish' && omissions.some((o) => o.reason === 'limit')) {
+      status.value = inputRu
+        ? 'Больше 100 состояний. Сократите сценарий перед публикацией.'
+        : 'More than 100 states. Shorten the flow before publishing.'
       return
     }
-    const { slides, names, skipped } = await presentation(store, props.start, mode === 'html')
-    const summary =
-      names.join(' → ') +
-      (props.ru ? '\nПропущено взаимодействий: ' : '\nSkipped interactions: ') +
-      skipped
     if (mode === 'html') {
       if (
         window.confirm(
-          summary + (props.ru ? '\nСкачать автономный HTML?' : '\nDownload offline HTML?')
+          summary + (inputRu ? '\nСкачать автономный HTML?' : '\nDownload offline HTML?')
         )
       )
-        downloadBlob(new TextEncoder().encode(offlineHtml(slides)), 'prototype.html', 'text/html')
+        downloadBlob(new TextEncoder().encode(offlineHTML(slides)), 'prototype.html', 'text/html')
       return
     }
     if (
       cloud &&
       window.confirm(
         summary +
-          (props.ru
-            ? '\nЗаменить ссылку? Участники пространства со ссылкой смогут смотреть 24 часа.'
-            : '\nReplace link? Workspace members with the link can view for 24 hours.')
+          (inputRu
+            ? '\nЗаменить ссылку? Участники пространства со ссылкой смогут смотреть ' +
+              hours.value +
+              ' ч.'
+            : '\nReplace link? Workspace members with the link can view for ' + hours.value + ' h.')
       )
-    )
-      status.value = await cloud.publish(slides)
-  } catch {
-    status.value = props.ru
-      ? 'Не удалось выполнить действие. Проверьте права и размер сценария.'
-      : 'Check permissions and presentation size.'
+    ) {
+      transfer.value = new AbortController()
+      status.value = await cloud.publish(slides, transfer.value.signal, hours.value)
+      link.value = status.value
+      result.value = ''
+      guest.value = ''
+    }
+  } catch (err) {
+    handleFailure(mode, err)
   } finally {
+    transfer.value = undefined
     busy.value = false
   }
+}
+function handleFailure(mode: string, err: unknown) {
+  if (transfer.value?.signal.aborted) {
+    status.value = inputRu
+      ? 'Передача прервана. Проверьте состояние ссылки.'
+      : 'Transfer interrupted. Check link status.'
+    return
+  }
+  if (err instanceof Error && err.message === 'Presentation exceeds 24 MiB') {
+    status.value = inputRu
+      ? 'Пакет больше 24 МиБ. Уменьшите изображения или сократите сценарий.'
+      : 'Over 24 MiB. Reduce images or shorten the flow.'
+    return
+  }
+  if (mode === 'revoke') {
+    link.value = ''
+    status.value = inputRu
+      ? 'Не удалось отозвать. Проверьте текущую ссылку.'
+      : 'Revocation failed. Check the current link.'
+    return
+  }
+  status.value = inputRu
+    ? 'Не удалось выполнить действие. Проверьте права и размер сценария.'
+    : 'Check permissions and presentation size.'
 }
 </script>
 <template>
   <details>
     <summary class="cursor-pointer">{{ ru ? 'Передать сценарий' : 'Share flow' }}</summary>
     <div class="grid grid-cols-1 gap-2 py-2">
+      <button v-if="transfer" @click="transfer.abort()">
+        {{ ru ? 'Прервать передачу' : 'Cancel transfer' }}
+      </button>
       <p class="text-muted">
         {{
           ru
-            ? 'Клики, условия и переменные. Cloud до 100 состояний. HTML до 96 МиБ изображений и 80 динамических шагов. В HTML также диалоги, затухание и прокрутка по шагам.'
-            : 'Clicks, conditions and variables. Cloud up to 100 states. HTML up to 96 MiB of images and 80 dynamic steps. HTML also supports overlays, fades and paged scrolling.'
+            ? 'Клик, жест, клавиша, таймер, условия и переменные. Cloud до 100 состояний. HTML до 96 МиБ изображений и медиа и 80 динамических шагов. Диалоги и прокрутка по шагам доступны в обоих режимах. Затухание доступно в HTML.'
+            : 'Clicks, swipes, keys, timers, conditions and variables. Cloud up to 100 states. HTML up to 96 MiB of images and media and 80 dynamic steps. Both support dialogs and paged scrolling. Fades are available in HTML.'
         }}
       </p>
+      <label
+        ><input
+          type="checkbox"
+          v-model="includeTables"
+          data-test-id="share-tables"
+          :disabled="busy"
+        />{{
+          ru
+            ? 'Включить все строки таблиц в следующую передачу'
+            : 'Include all table rows in the next export'
+        }}</label
+      >
+      <label
+        ><input
+          data-test-id="offline-media"
+          v-model="includeMedia"
+          type="checkbox"
+          :disabled="busy"
+        />
+        {{
+          ru
+            ? 'Вложить исходные медиафайлы в HTML. Получатель сможет их извлечь.'
+            : 'Include original media files in HTML. Recipients can extract them.'
+        }}</label
+      >
       <button data-test-id="prototype-html" :disabled="busy" @click="run('html')">
         {{ ru ? 'Скачать HTML' : 'Download HTML' }}
       </button>
       <template v-if="remote">
+        <label
+          >{{ ru ? 'Срок новой ссылки' : 'New link lifetime' }}
+          <select class="bg-transparent" v-model.number="hours" :disabled="busy">
+            <option v-for="n in [1, 4, 8, 24]" :key="n" :value="n">
+              {{ n }} {{ ru ? 'ч' : 'h' }}
+            </option>
+          </select>
+        </label>
         <button :disabled="busy" @click="run('publish')">
           {{ ru ? 'Создать ссылку Cloud' : 'Create Cloud link' }}
         </button>
-        <button :disabled="busy" @click="run('revoke')">
+        <button :disabled="busy" @click="current">
+          {{ ru ? 'Проверить текущую ссылку' : 'Check current link' }}
+        </button>
+        <button :disabled="busy || !link" @click="run('revoke')">
           {{ ru ? 'Отозвать ссылку' : 'Revoke link' }}
         </button>
       </template>
+      <div v-if="remote && link" class="grid gap-2">
+        <label
+          >{{ ru ? 'ID гостя Cloud для просмотра' : 'Cloud guest ID for playback' }}
+          <input
+            v-model="guest"
+            maxlength="128"
+            autocomplete="off"
+            class="w-full border border-border bg-transparent"
+        /></label>
+        <small>{{
+          ru
+            ? 'Один авторизованный гость. Замена отменяет прежнее приглашение. Передайте ссылку самостоятельно.'
+            : 'One signed-in guest. Replaces any previous guest. Send the link separately.'
+        }}</small>
+        <label
+          >{{
+            ru
+              ? 'Пароль гостя, от 12 символов. Передайте отдельно.'
+              : 'Guest password, at least 12 characters. Share separately.'
+          }}
+          <input
+            type="password"
+            v-model="password"
+            maxlength="128"
+            autocomplete="new-password"
+            class="w-full border border-border bg-transparent"
+        /></label>
+        <button
+          :disabled="busy || !guest.trim() || Boolean(password && password.trim().length < 12)"
+          @click="changeGuest(false)"
+        >
+          {{ ru ? 'Разрешить просмотр' : 'Allow playback' }}
+        </button>
+        <button :disabled="busy" @click="changeGuest(true)">
+          {{ ru ? 'Отозвать доступ гостя' : 'Remove guest' }}
+        </button>
+        <span role="status">{{ result }}</span>
+      </div>
       <p v-if="status" class="select-text break-all">{{ status }}</p>
     </div>
   </details>

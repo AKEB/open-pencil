@@ -168,3 +168,18 @@ export function offeredTool(state: EditorProfileInputs, tool: Tool): Tool {
   const { tools } = resolveEditorProfile(state)
   return !tools || tools.has(tool) ? tool : 'SELECT'
 }
+
+/** Dev Mode keeps the canvas locked while allowing annotations for document editors. */
+export function handoffProfile(state: EditorProfileInputs) {
+  const edit = resolveEditorProfile({
+    documentKind: state.documentKind,
+    canvasView: EDIT_VIEW,
+    hostRestrictions: state.hostRestrictions
+  })
+  return {
+    inspectDisabled: Boolean(state.hostRestrictions.inspectDisabled),
+    inspecting: state.canvasView.id === 'inspect',
+    design: state.documentKind === 'design',
+    annotate: edit.edits && edit.layerEdits === 'all'
+  }
+}

@@ -50,6 +50,17 @@ export function createWorkspaceRequests(
     async revokeWorkspaceInvitation(workspaceId: string, invitationId: string): Promise<void> {
       await contract.revokeInvitation({ params: { workspaceId, invitationId } })
     },
+    async transferWorkspace(
+      workspaceId: string,
+      userId: string,
+      additional: string[] = []
+    ): Promise<void> {
+      if (additional.length) {
+        await contract.transferMany({ params: { workspaceId, userId }, body: { additional } })
+        return
+      }
+      await contract.transfer({ params: { workspaceId, userId } })
+    },
     async updateWorkspaceMember(
       workspaceId: string,
       userId: string,

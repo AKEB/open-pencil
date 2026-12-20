@@ -1,7 +1,8 @@
-import { useDevicesList, useLocalStorage, useUserMedia } from '@vueuse/core'
+import { useEventListener, useDevicesList, useLocalStorage, useUserMedia } from '@vueuse/core'
 import { computed, effectScope, ref, shallowRef, watch } from 'vue'
 
 import type { RoomSession } from '@/app/collab/session'
+import { IS_BROWSER } from '@/constants'
 
 /** Why joining a call failed, for the guidance shown with it. */
 export type VoiceCallError = 'unsupported' | 'denied' | 'no-microphone' | 'unavailable'
@@ -67,11 +68,15 @@ export function createVoiceCall({ navigator }: VoiceCallOptions = {}) {
     microphone.stop()
   }
 
+  let generation = 0
   function leave() {
+    generation++
     room.value?.voice.leave()
     release()
   }
 
+  // An offline/online cycle must never re-enable audio without a fresh join.
+  useEventListener('offline', leave)
   async function openMicrophone(): Promise<VoiceCallError | null> {
     if (!microphone.isSupported.value) return 'unsupported'
     if (!(await devices.ensurePermissions())) {
@@ -87,12 +92,17 @@ export function createVoiceCall({ navigator }: VoiceCallOptions = {}) {
   async function join(session: RoomSession) {
     if (room.value === session || joining.value) return
     leave()
+    if (IS_BROWSER && !window.navigator.onLine) {
+      error.value = 'unavailable'
+      return
+    }
+    const request = generation
     error.value = null
     joining.value = true
     const failure = await openMicrophone()
     joining.value = false
     // The prompt can outlast the room: its tab may close or leave while it is open.
-    if (failure || !session.voice.join(false)) {
+    if (request !== generation || failure || !session.voice.join(false)) {
       error.value = failure
       microphone.stop()
       return
@@ -117,11 +127,17 @@ export function createVoiceCall({ navigator }: VoiceCallOptions = {}) {
     }
   )
 
+  function stopIfUnclaimed() {
+    if (!room.value && !joining.value) microphone.stop()
+  }
   watch(inputDevice, async () => {
     if (!room.value) return
+    const request = generation
     try {
       await microphone.restart()
+      if (request !== generation) stopIfUnclaimed()
     } catch {
+      if (request !== generation) return
       error.value = 'unavailable'
       leave()
     }

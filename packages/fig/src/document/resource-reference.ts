@@ -3,14 +3,16 @@ import { guidToString } from '@open-pencil/kiwi/fig/guid'
 
 /** Exact versioned lookup; explicit unversioned records win, otherwise ambiguous keys reject. */
 export function createResourceResolver(resources: readonly NodeChange[]) {
-  const keys = new Map<string, Map<string, string>>()
+  const keys = new Map<string, Map<string, string | undefined>>()
   for (const resource of resources) {
     if (!resource.guid || typeof resource.key !== 'string') continue
-    const versions = keys.get(resource.key) ?? new Map<string, string>()
+    const versions = keys.get(resource.key) ?? new Map<string, string | undefined>()
     const version = typeof resource.version === 'string' ? resource.version : ''
     const id = guidToString(resource.guid)
     if (versions.has(version) && versions.get(version) !== id) {
-      throw new Error(`Ambiguous resource ${resource.key} version ${version}`)
+      // Keep conflicts unresolved even when another copy appears later in the archive.
+      versions.set(version, undefined)
+      continue
     }
     versions.set(version, id)
     keys.set(resource.key, versions)

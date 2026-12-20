@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import { CLOUD_FEATURE_KEYS, seedSharing, sharingWithPolicy } from '#cloud-tests/helpers/sharing'
 import {
+  createDocumentSharingService,
   DocumentForbiddenError,
   DocumentNotFoundError,
   DocumentShareInvalidError,
@@ -155,6 +156,23 @@ describe('document sharing capabilities integration', () => {
           },
           deploymentMode
         )
+        const input = { secret: capability.secret, guestName: 'Visitor' }
+        await expect(
+          disabled.createShare('owner', context.documentId, { permission: 'view' })
+        ).rejects.toBeInstanceOf(DocumentForbiddenError)
+        await expect(
+          disabled.rotateShare('owner', context.documentId, capability.share.id)
+        ).rejects.toBeInstanceOf(DocumentForbiddenError)
+        await expect(disabled.resolveShare(capability.share.id, input)).rejects.toBeInstanceOf(
+          DocumentShareInvalidError
+        )
+        await expect(
+          disabled.resolveShare(capability.share.id, input, {
+            userId: 'alice',
+            name: 'Alice',
+            email: 'a@example.com'
+          })
+        ).rejects.toBeInstanceOf(DocumentShareInvalidError)
         await expect(
           disabled.updateShare('owner', context.documentId, capability.share.id, {
             permission: 'view'
@@ -251,4 +269,41 @@ describe('document sharing capabilities integration', () => {
       await context.runtime.close()
     }
   })
+})
+
+test('a company deadline applies to old links, new links, removal of expiry and rotation', async () => {
+  const { runtime, sharing, documentId } = await seedSharing()
+  try {
+    const old = await sharing.createShare('owner', documentId, { permission: 'view' })
+    await runtime.database
+      .updateTable('documentShare')
+      .set({ createdAt: new Date(Date.now() - 86400001) })
+      .where('id', '=', old.share.id)
+      .execute()
+    const governed = createDocumentSharingService(runtime.database, { shareLifetimeDays: 1 })
+    await expect(
+      governed.resolveShare(old.share.id, { secret: old.secret })
+    ).rejects.toBeInstanceOf(DocumentShareInvalidError)
+    const rotated = await governed.rotateShare('owner', documentId, old.share.id)
+    await expect(
+      governed.resolveShare(old.share.id, { secret: rotated.secret })
+    ).rejects.toBeInstanceOf(DocumentShareInvalidError)
+    const fresh = await governed.createShare('owner', documentId, { permission: 'view' })
+    const deadline = Date.parse(fresh.share.createdAt) + 86400000
+    expect(Date.parse(fresh.share.expiresAt ?? '')).toBeLessThanOrEqual(deadline)
+    for (const expiresAt of [null, new Date(deadline + 300000).toISOString()]) {
+      const changed = await governed.updateShare('owner', documentId, fresh.share.id, { expiresAt })
+      expect(Date.parse(changed.expiresAt ?? '')).toBe(deadline)
+    }
+    const early = new Date(Date.now() + 45000).toISOString()
+    expect(
+      (await governed.updateShare('owner', documentId, fresh.share.id, { expiresAt: early }))
+        .expiresAt
+    ).toBe(early)
+    await expect(
+      governed.resolveShare(fresh.share.id, { secret: fresh.secret })
+    ).resolves.toMatchObject({ documentId })
+  } finally {
+    await runtime.close()
+  }
 })

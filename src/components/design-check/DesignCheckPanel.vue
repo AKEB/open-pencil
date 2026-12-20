@@ -10,6 +10,7 @@ import SegmentedControl from '@/components/ui/select/SegmentedControl.vue'
 
 import DesignCheckRulesMenu from './DesignCheckRulesMenu.vue'
 import IssueGroup from './IssueGroup.vue'
+import PaletteAudit from './PaletteAudit.vue'
 import SeverityFilters from './SeverityFilters.vue'
 import type { DesignCheckScope } from './types'
 import { designCheck } from './ui'
@@ -65,6 +66,7 @@ const scopeModel = computed({
       </div>
     </div>
 
+    <PaletteAudit v-if="active" />
     <p v-if="documentNote" :class="styles.status()" data-test-id="design-check-document-note">
       {{ documentNote }}
     </p>

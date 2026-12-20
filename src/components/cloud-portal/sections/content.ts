@@ -55,7 +55,9 @@ export function useContentActions(reload: () => Promise<void> | undefined, chang
     ) => {
       if (action === 'download') {
         const download = await portal.api.downloadDocument(target.document.id)
-        const bytes = await downloadCloudDocument(download, globalThis.fetch.bind(globalThis))
+        const bytes = await downloadCloudDocument(download, globalThis.fetch.bind(globalThis), {
+          refresh: () => portal.api.downloadDocument(target.document.id)
+        })
         downloadBlob(
           bytes,
           documentFileName(target.document.name, target.document.kind),

@@ -20,8 +20,11 @@ import * as v from 'valibot'
 
 import { MINUTE_MS } from '@open-pencil/std/timing'
 
+import { permitsAttachments } from './attachments'
+import { reserveBudget } from './budget'
 import type { ServicesConfig } from './config'
 import type { ServicesDatabase } from './db'
+import { holdGeneration, type Hold } from './hold'
 import { creditsFor, meteredUsage } from './metering'
 import { ServicesUsageCursorError, createServicesUsageStore, spender } from './usage'
 
@@ -112,8 +115,9 @@ function concurrencyLimiter(maximum: number) {
 /**
  * The reference AI service: it verifies Cloud-signed tokens, proxies chat completions to one
  * OpenAI-compatible upstream with one key, and holds each workspace to its monthly allowance.
- * A request is admitted while the workspace has credits left and charged once its usage is known,
- * so concurrent requests can overdraw the allowance by what they cost.
+ * Strict per-call budgets reserve a ceiling first. Otherwise a single request may cost more
+ * than the remaining balance. When the operator
+ * sets a monthly cap, workspaces of the same account take turns across all workers.
  * `/health` answers without a token, for uptime checks; it says nothing about the upstream.
  */
 export function createServicesApp(services: ServicesAppDependencies) {
@@ -121,6 +125,20 @@ export function createServicesApp(services: ServicesAppDependencies) {
   const upstreamFetch = services.fetch ?? ((input, init) => fetch(input, init))
   const now = services.now ?? (() => new Date())
   const usage = createServicesUsageStore(services.database)
+  function allowance(claim: number | null) {
+    const cap = config.monthlyCreditCap
+    return cap === undefined ? claim : Math.min(claim ?? cap, cap)
+  }
+  const serializeCharges =
+    config.monthlyCreditCap !== undefined || config.maximumRequestCredits !== undefined
+  async function rejectGeneration(hold: Hold, ok: boolean, release: () => Promise<void>) {
+    try {
+      if (!ok) await hold?.refund()
+      else if (hold) reportBackgroundError(new Error('Missing body. Reservation retained.'))
+    } finally {
+      await release()
+    }
+  }
   const models = new Map(config.catalog.models.map((model) => [model.id, model]))
   const limiter = concurrencyLimiter(config.maximumConcurrentRequests)
   const allowedOrigins = new Set(config.allowedOrigins)
@@ -166,7 +184,9 @@ export function createServicesApp(services: ServicesAppDependencies) {
     .get(CLOUD_SERVICES_API_PATHS.catalog, (context) => context.json(config.catalog))
     .get(CLOUD_SERVICES_API_PATHS.wallet, async (context) => {
       const claims = context.get('claims')
-      return context.json(await usage.wallet(spender(claims), claims.monthlyCreditAllowance, now()))
+      return context.json(
+        await usage.wallet(spender(claims), allowance(claims.monthlyCreditAllowance), now())
+      )
     })
     .get(CLOUD_SERVICES_API_PATHS.usage, validatedQuery(usageQuerySchema), async (context) => {
       try {
@@ -193,34 +213,77 @@ export function createServicesApp(services: ServicesAppDependencies) {
         if (!parsed.success)
           return context.json({ error: { code: 'invalid_request' as const } }, 400)
         const request = pick(parsed.output, FORWARDED_FIELDS)
+        if (!permitsAttachments(request.messages, config))
+          return context.json({ error: { code: 'invalid_request' as const } }, 400)
         const model = models.get(request.model)
         if (!model) return aiError(context, 'model_not_allowed')
-        const wallet = await usage.wallet(spender(claims), claims.monthlyCreditAllowance, now())
-        if (wallet.balance === 0) {
-          return aiError(context, 'insufficient_credits', {
-            resetsAt: wallet.buckets[0]?.expiresAt ?? undefined
-          })
+        const account = spender(claims)
+        const timeout = services.upstreamTimeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS
+        const claimedAt = now()
+        const unlock = !serializeCharges
+          ? undefined
+          : await reserveBudget(services.database, account.accountId, claimedAt, timeout)
+        if (unlock === null) return aiError(context, 'rate_limited')
+        let free: (() => void) | undefined
+        const release = async () => {
+          free?.()
+          if (unlock) await unlock().catch(reportBackgroundError)
         }
-        const release = limiter.acquire(spender(claims).accountId)
-        if (!release) return aiError(context, 'rate_limited')
-
         const streamed = request.stream === true
+        const cap = config.maximumRequestCredits
         let upstream: Response
+        let hold: Hold = null
+        let requestId: string | undefined
         try {
+          const wallet = await usage.wallet(
+            account,
+            allowance(claims.monthlyCreditAllowance),
+            claimedAt
+          )
+          if (wallet.balance === 0) {
+            await release()
+            return aiError(context, 'insufficient_credits', {
+              resetsAt: wallet.buckets[0]?.expiresAt ?? undefined
+            })
+          }
+          const slot = limiter.acquire(account.accountId)
+          if (!slot) {
+            await release()
+            return aiError(context, 'rate_limited')
+          }
+          free = slot
+          const prepare = async () => {
+            if (cap === undefined) return true
+            hold = await holdGeneration(
+              services.database,
+              claims,
+              model,
+              request,
+              Math.min(wallet.balance ?? cap, cap),
+              claimedAt
+            )
+            if (hold) requestId = hold.id
+            return !!hold
+          }
+          if (!(await prepare())) {
+            await release()
+            return aiError(context, 'insufficient_credits')
+          }
           upstream = await upstreamFetch(`${config.upstreamURL}/chat/completions`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
+              ...(requestId ? { 'X-Client-Request-Id': requestId } : {}),
               Authorization: `Bearer ${config.upstreamKey}`
             },
             body: JSON.stringify(
               streamed ? { ...request, stream_options: { include_usage: true } } : request
             ),
             // Aborting also errors a stream in progress, so metering ends and frees the slot.
-            signal: AbortSignal.timeout(services.upstreamTimeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS)
+            signal: AbortSignal.timeout(timeout)
           })
         } catch (error) {
-          release()
+          await release()
           throw error
         }
         const headers = new Headers()
@@ -228,7 +291,7 @@ export function createServicesApp(services: ServicesAppDependencies) {
         if (contentType) headers.set('Content-Type', contentType)
         if (streamed) headers.set('Cache-Control', 'no-cache')
         if (!upstream.ok || !upstream.body) {
-          release()
+          await rejectGeneration(hold, upstream.ok, release)
           return new Response(upstream.body, { status: upstream.status, headers })
         }
 
@@ -237,7 +300,10 @@ export function createServicesApp(services: ServicesAppDependencies) {
         const [answer, metered] = upstream.body.tee()
         const settle = async () => {
           const tokens = await meteredUsage(metered, streamed)
-          // An upstream that reports no usage leaves the request uncharged, so operators hear of it.
+          if (hold) {
+            if (!tokens) throw new Error('Missing usage. Reservation retained for reconciliation.')
+            return hold.settle(tokens)
+          }
           if (!tokens)
             throw new Error(`The upstream reported no usage for ${model.id}; not charged`)
           await usage.record({
@@ -249,10 +315,18 @@ export function createServicesApp(services: ServicesAppDependencies) {
             inputTokens: tokens.inputTokens,
             outputTokens: tokens.outputTokens,
             credits: creditsFor(model, tokens),
-            createdAt: now()
+            createdAt: unlock ? claimedAt : now()
           })
         }
-        const settled = settle().catch(reportBackgroundError).finally(release)
+        const settled = (async () => {
+          try {
+            await settle()
+          } catch (error) {
+            reportBackgroundError(error)
+          } finally {
+            await release()
+          }
+        })()
         services.waitUntil?.(settled)
         // The answer ends once its charge is recorded, so a wallet read after it includes the charge.
         const charged = answer.pipeThrough(new TransformStream({ flush: () => settled }))

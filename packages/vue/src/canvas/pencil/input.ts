@@ -3,19 +3,35 @@ import type { Editor } from '@open-pencil/core'
 import { findEnclosingDrawParent } from '#vue/shared/input/drop-target'
 import type { DragState } from '#vue/shared/input/types'
 
+function pressure(e?: MouseEvent) {
+  return e &&
+    'pointerType' in e &&
+    e.pointerType === 'pen' &&
+    'pressure' in e &&
+    typeof e.pressure === 'number'
+    ? e.pressure
+    : 1
+}
 export function startPencilInput(
   cx: number,
   cy: number,
   editor: Editor,
-  setDrag: (drag: DragState) => void
+  setDrag: (drag: DragState) => void,
+  event?: MouseEvent
 ) {
-  editor.pencilBegin(cx, cy)
+  editor.pencilBegin(cx, cy, pressure(event))
   setDrag({ type: 'pencil-drag' })
 }
 
 /** Holding Shift draws on straight from where it was pressed, horizontally or vertically. */
-export function handlePencilDragMove(cx: number, cy: number, shiftKey: boolean, editor: Editor) {
-  editor.pencilAddPoint(cx, cy, shiftKey)
+export function handlePencilDragMove(
+  cx: number,
+  cy: number,
+  shiftKey: boolean,
+  editor: Editor,
+  event?: MouseEvent
+) {
+  editor.pencilAddPoint(cx, cy, shiftKey, pressure(event))
 }
 
 /** Adds the stroke to the frame that holds all of it, or to the page. */

@@ -126,6 +126,7 @@ export const variablesMessageDefaults = {
   importReasonUnsupportedType: 'its type has no variable or style',
   importReasonInvalidValue: 'its value can’t be read',
   importReasonTypeMismatch: 'a variable of another type has this name',
+  importReasonAliasCycle: 'Circular reference. Import cancelled.',
   importReasonMissingAlias: 'it points at a token that isn’t there',
   importReasonNotAdded: 'no variable has this name',
   importReasonMixedTypes: 'its modes have different types',

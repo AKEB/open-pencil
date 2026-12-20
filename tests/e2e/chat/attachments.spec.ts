@@ -194,3 +194,43 @@ test('a full message shows why more images cannot be dropped', async ({ configur
   await expect(chat.page.getByRole('button', { name: /Remove image/ })).toHaveCount(4)
   await expect(chat.page.getByText('Up to 4 images per message', { exact: true })).toBeVisible()
 })
+
+test('a buyer reviews CSV rows, cancels or includes only approved data with a picture, no requests on invalid files', async ({
+  configuredChat: chat
+}) => {
+  const picker = chat.page.getByTestId('chat-text-file')
+  const panel = chat.page.getByRole('dialog').filter({ hasText: 'File data' })
+  const draft = chat.page.locator('html')
+  const ask = () => draft.getAttribute('data-last-chat-request')
+  const initial = await ask()
+  const csv = (text: string) => ({
+    name: 'private-supplier.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(text)
+  })
+  for (const bad of [
+    csv('X'.repeat(16385)),
+    csv('https://example.org'),
+    { ...csv('Product'), mimeType: 'image/png' },
+    csv('')
+  ]) {
+    await picker.setInputFiles(bad)
+    await expect(panel.getByRole('alert')).toBeVisible()
+    await panel.getByText('Cancel').click()
+  }
+  await picker.setInputFiles(csv('exclude this row'))
+  await panel.getByText('Cancel').click()
+  await picker.setInputFiles(csv('Order,Total\nAZ72,150'))
+  await expect(panel.locator('pre')).toContainText('AZ72,150')
+  await panel.getByText('Insert into draft').click()
+  await expect(chat.input).toContainText('AZ72,150')
+  expect(await ask()).toBe(initial)
+  const chooser = chat.page.waitForEvent('filechooser')
+  await chat.page.getByRole('button', { name: 'Attach images' }).click()
+  await (await chooser).setFiles(PILOT)
+  await expect(chat.page.getByText('pilot_avatar.png', { exact: true })).toBeVisible()
+  await chat.input.click()
+  await chat.page.keyboard.press('Enter')
+  await expect.poll(ask).toContain('AZ72')
+  expect(await ask()).not.toMatch(/exclude this row|private-supplier/)
+})

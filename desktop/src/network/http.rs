@@ -32,6 +32,8 @@ pub struct ProxyHttpRequest {
     timeout_ms: Option<u64>,
     /// Set when a web page asks for the file, such as a picture or stylesheet of an imported page.
     page_resource: Option<PageResource>,
+    design_resource: Option<bool>,
+    media_origins: Option<String>,
 }
 
 /// The page a requested file belongs to.
@@ -42,8 +44,7 @@ pub struct PageResource {
     page_url: Option<String>,
 }
 
-/// The most redirects a request follows.
-const MAX_REDIRECTS: usize = 5;
+use super::media;
 
 /// Status and headers; the body follows on the request's channel.
 #[derive(Serialize)]
@@ -159,25 +160,6 @@ fn public_only(resource: Option<&PageResource>) -> bool {
     }
 }
 
-fn redirect_policy(follow: bool, public_only: bool) -> reqwest::redirect::Policy {
-    if !follow {
-        return reqwest::redirect::Policy::none();
-    }
-    if !public_only {
-        return reqwest::redirect::Policy::limited(MAX_REDIRECTS);
-    }
-    // Names are checked as they resolve; an address written into the redirect never resolves.
-    reqwest::redirect::Policy::custom(|attempt| {
-        if attempt.previous().len() >= MAX_REDIRECTS {
-            attempt.error("too many redirects")
-        } else if literal_ip(attempt.url()).is_some_and(|ip| !is_public(ip)) {
-            attempt.error("the page redirected to a private network address")
-        } else {
-            attempt.follow()
-        }
-    })
-}
-
 async fn send(request: ProxyHttpRequest) -> Result<reqwest::Response, ProxyHttpError> {
     let parsed =
         reqwest::Url::parse(&request.url).map_err(|e| ProxyHttpError::request(e.to_string()))?;
@@ -185,6 +167,14 @@ async fn send(request: ProxyHttpRequest) -> Result<reqwest::Response, ProxyHttpE
         return Err(ProxyHttpError::request(
             "Only HTTP(S) requests are supported",
         ));
+    }
+    let sites = if request.page_resource.is_some() || request.design_resource == Some(true) {
+        media::ORIGINS.map(str::to_owned).or(request.media_origins)
+    } else {
+        None
+    };
+    if !media::allowed(&parsed, sites.as_deref()) {
+        return Err(ProxyHttpError::request("Address refused by media policy"));
     }
     let public_only = public_only(request.page_resource.as_ref());
     if public_only && literal_ip(&parsed).is_some_and(|ip| !is_public(ip)) {
@@ -194,9 +184,10 @@ async fn send(request: ProxyHttpRequest) -> Result<reqwest::Response, ProxyHttpE
     }
 
     let mut client = reqwest::Client::builder()
-        .redirect(redirect_policy(
+        .redirect(media::redirects(
             request.follow_redirects.unwrap_or(true),
             public_only,
+            sites,
         ))
         // An idle limit, not a total one: a streamed model response can run for
         // minutes while still delivering bytes. Callers cap the total with timeout_ms.
@@ -381,6 +372,8 @@ mod tests {
             follow_redirects: None,
             timeout_ms: Some(5_000),
             page_resource,
+            design_resource: None,
+            media_origins: None,
         }
     }
 
@@ -445,7 +438,7 @@ mod tests {
         // directly: the app's requests follow the redirect, a page's are stopped.
         let client = |public_only| {
             reqwest::Client::builder()
-                .redirect(super::redirect_policy(true, public_only))
+                .redirect(super::media::redirects(true, public_only, None))
                 .build()
                 .unwrap()
         };

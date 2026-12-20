@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import { useMessages } from '@open-pencil/vue/i18n'
+import { useMessages, useLocale } from '@open-pencil/vue/i18n'
 
 import { cloudCommunityTabs } from '@/app/cloud/community/link'
 import { openSaveTo } from '@/app/storage/save-to/session'
@@ -18,6 +18,11 @@ const store = computed(() => {
   const shown = activeTab.value?.store
   return shown && cloudCommunityTabs.value.has(shown) ? shown : null
 })
+const { locale } = useLocale()
+const publisher = computed(
+  () => store.value && cloudCommunityTabs.value.get(store.value)?.publisher
+)
+const notice = computed(() => store.value && cloudCommunityTabs.value.get(store.value)?.notice)
 </script>
 
 <template>
@@ -25,6 +30,16 @@ const store = computed(() => {
     <span class="inline-flex items-center gap-1.5">
       <icon-lucide-eye class="size-3.5 shrink-0" />
       {{ t.communityBanner }}
+      <strong v-if="publisher"
+        >{{ locale === 'ru' ? 'Издатель в Cloud' : 'Cloud publisher' }} ·
+        <bdi>{{ publisher }}</bdi></strong
+      >
+      <bdi
+        v-if="notice"
+        class="max-h-20 max-w-[50vw] overflow-auto text-start whitespace-pre-wrap break-words"
+        tabindex="0"
+        >{{ notice }}</bdi
+      >
     </span>
     <template #action>{{ t.communitySaveCopy }}</template>
   </AppBanner>

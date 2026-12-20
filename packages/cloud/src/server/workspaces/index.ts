@@ -1,6 +1,6 @@
+export { handOverOwnership } from './ownership'
 export {
   createWorkspaceMemberService,
-  handOverOwnership,
   WorkspaceAlreadyMemberError,
   WorkspaceForbiddenError,
   WorkspaceInvitationInvalidError,

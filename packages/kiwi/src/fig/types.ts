@@ -52,3 +52,25 @@ export interface EasingDataValue {
     }
   }
 }
+
+export interface CompiledSchema {
+  encodeMessage(message: unknown): Uint8Array
+  decodeMessage(data: Uint8Array): unknown
+  encodePaint(paint: unknown): Uint8Array
+  encodeNodeChange(nodeChange: unknown): Uint8Array
+}
+
+export interface ParentIndex {
+  guid: GUID
+  position: string
+}
+
+export interface ImageSource {
+  hash: string | Uint8Array
+  name?: string
+  dataBlob?: number
+}
+
+export interface VideoSource {
+  hash: string | Uint8Array
+}

@@ -56,6 +56,8 @@ export interface PublishLibraryInput {
 }
 
 export interface LibrarySummary {
+  /** Optional team pin supplied by the catalogue, never part of the published revision. */
+  defaultRevisionId?: string
   libraryId: string
   name: string
   latestRevisionId: string
@@ -69,7 +71,7 @@ export interface StoredLibraryLatestManifest {
 }
 
 export interface LibraryCatalog {
-  listLibraries(): Promise<LibrarySummary[]>
+  listLibraries(workspaceId?: string): Promise<LibrarySummary[]>
   getRevision(libraryId: string, revisionId?: string): Promise<ComponentLibraryRevision>
   publishRevision(input: PublishLibraryInput): Promise<ComponentLibraryRevision>
 }

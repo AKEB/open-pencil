@@ -1,6 +1,7 @@
 import { describe, expect, mock, spyOn, test } from 'bun:test'
 
 import type { Chat } from '@ai-sdk/vue'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { UIMessage } from 'ai'
 import { ref, shallowRef } from 'vue'
 
@@ -116,3 +117,41 @@ describe('useChatSubmission', () => {
 function fakeChat(sendMessage: () => Promise<void> = async () => undefined): Chat<UIMessage> {
   return asDouble<Chat<UIMessage>>({ messages: [], status: 'ready', sendMessage })
 }
+
+test('when a tracker is down before submission the analyst can retry the same draft. An echoed credential stays out of errors', async () => {
+  const token = crypto.randomUUID()
+  const send = mock(async () => undefined)
+  const target = fakeChat(send)
+  let offline = true
+  const client = new Client({ name: 'Tasks', version: '1.0.0' })
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: (req) => new Response(req.headers.get('authorization'), { status: 503 })
+  })
+  const log = spyOn(console, 'error').mockImplementation(() => undefined)
+  try {
+    const { chat, reportError } = submission(async () => {
+      if (offline)
+        await client.connect(
+          new StreamableHTTPClientTransport(new URL('/mcp', server.url), {
+            requestInit: { headers: { Authorization: 'Bearer ' + token } }
+          })
+        )
+      return target
+    })
+    const draft = { ...message, displayText: 'Check DES-1', modelText: 'Check DES-1' }
+    expect(await chat.submit(draft)).toBe(false)
+    expect(target.messages).toHaveLength(0)
+    expect(reportError).toHaveBeenCalledWith('Request failed')
+    expect(log).not.toHaveBeenCalled()
+    expect(draft.displayText).toBe('Check DES-1')
+    offline = false
+    expect(await chat.submit(draft)).toBe(true)
+    expect(target.sendMessage).toHaveBeenCalledWith({ text: 'Check DES-1' })
+  } finally {
+    log.mockRestore()
+    await client.close()
+    server.stop(true)
+  }
+})

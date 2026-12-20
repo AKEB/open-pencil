@@ -34,6 +34,10 @@ const MEMBER_SEARCH_THRESHOLD = 8
  */
 const {
   workspaceName,
+  workspaceId,
+  managed = [],
+  otherOwned = [],
+  owner = false,
   canManage = false,
   self = null,
   members = null,
@@ -44,7 +48,11 @@ const {
   resent = null
 } = defineProps<{
   workspaceName: string
+  workspaceId?: string
+  managed?: { id: string; name: string }[]
+  otherOwned?: { id: string; name: string }[]
   /** The person administers the workspace. */
+  owner?: boolean
   canManage?: boolean
   /** The person's own user id, so their row offers Leave rather than Remove. */
   self?: string | null
@@ -61,11 +69,13 @@ const {
 
 const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{
+  switchTeam: [id: string]
   rename: [name: string]
   invite: [email: string, role: WorkspaceRole]
   resend: [invitationId: string]
   revoke: [invitationId: string]
   changeRole: [userId: string, role: WorkspaceRole]
+  transfer: [userId: string, additional?: string[]]
   remove: [userId: string]
   leave: []
   delete: []
@@ -87,7 +97,10 @@ watch(
   }
 )
 watch(open, (isOpen) => {
-  if (!isOpen) return
+  if (!isOpen) {
+    confirming.value = null
+    return
+  }
   email.value = ''
   search.value = ''
   tab.value = 'members'
@@ -113,8 +126,16 @@ const memberOptions = computed(() => [
   ...roleOptions.value,
   { value: 'remove' as const, label: t.value.shareRemoveAccess, description: '' }
 ])
-function changeMember(userId: string, name: string, next: WorkspaceRole | 'remove') {
-  if (next === 'remove') confirming.value = { kind: 'remove', userId, name }
+const successorOptions = computed(() => [
+  ...memberOptions.value,
+  { value: 'transfer' as const, label: t.value.transferWorkspace, description: '' }
+])
+const additional = ref<string[]>([])
+function changeMember(userId: string, name: string, next: WorkspaceRole | 'remove' | 'transfer') {
+  if (next === 'transfer') {
+    additional.value = []
+    confirming.value = { kind: 'transfer', userId, name }
+  } else if (next === 'remove') confirming.value = { kind: 'remove', userId, name }
   else emit('changeRole', userId, next)
 }
 const roleLabels = computed<Record<WorkspaceRole, string>>(() => ({
@@ -148,12 +169,21 @@ function invitationDetail(invitation: WorkspaceMembers['invitations'][number]): 
 
 /** Leaving or removing someone takes away access, so it is asked once more. */
 const confirming = ref<
-  { kind: 'leave' } | { kind: 'delete' } | { kind: 'remove'; userId: string; name: string } | null
+  | { kind: 'leave' }
+  | { kind: 'delete' }
+  | { kind: 'remove' | 'transfer'; userId: string; name: string }
+  | null
 >(null)
 const confirmingShown = useHeldContent(confirming)
 const confirmation = computed(() => {
   const pending = confirmingShown.value
   if (!pending) return null
+  if (pending.kind === 'transfer')
+    return {
+      heading: t.value.transferHeading({ name: pending.name, workspace: workspaceName }),
+      description: t.value.transferDescription,
+      confirm: t.value.transferWorkspace
+    }
   if (pending.kind === 'delete') {
     return {
       heading: t.value.deleteWorkspaceHeading({ workspace: workspaceName }),
@@ -178,7 +208,10 @@ function confirm() {
   confirming.value = null
   if (pending?.kind === 'leave') emit('leave')
   else if (pending?.kind === 'delete') emit('delete')
-  else if (pending) emit('remove', pending.userId)
+  else if (pending?.kind === 'transfer') {
+    if (additional.value.length) emit('transfer', pending.userId, additional.value)
+    else emit('transfer', pending.userId)
+  } else if (pending) emit('remove', pending.userId)
 }
 
 function invite() {
@@ -194,6 +227,19 @@ function invite() {
     <AppDialogHeader :heading="workspaceName" :description="t.membersDescription" />
     <AppDialogBody>
       <div :class="ui.stack()">
+        <label v-if="canManage && managed.length > 1" class="flex items-center gap-2">
+          {{ t.workspaceName }}
+          <select
+            class="min-w-0 flex-1 rounded border border-border bg-transparent p-1"
+            :value="workspaceId"
+            :disabled="busy"
+            @change="emit('switchTeam', ($event.target as HTMLSelectElement).value)"
+          >
+            <option v-for="w in managed" :key="w.id" :value="w.id">
+              {{ w.name }} · {{ w.id.slice(0, 8) }}
+            </option>
+          </select>
+        </label>
         <AppAlert v-if="failure" tone="error" :heading="failure" />
         <AppTabsRoot v-model="tab">
           <AppTabsList :label="t.membersSections">
@@ -292,7 +338,13 @@ function invite() {
                     v-if="canManage"
                     :model-value="member.role"
                     :label="t.memberRole({ name: member.name })"
-                    :options="member.userId === self ? roleOptions : memberOptions"
+                    :options="
+                      member.userId === self
+                        ? roleOptions
+                        : owner && member.role === 'admin'
+                          ? successorOptions
+                          : memberOptions
+                    "
                     :disabled="busy"
                     :ui="{ trigger: ui.roleSelect() }"
                     @update:model-value="(next) => changeMember(member.userId, member.name, next)"
@@ -431,5 +483,24 @@ function invite() {
     :confirm-text="confirmingShown?.kind === 'delete' ? workspaceName : undefined"
     @update:open="(isOpen) => !isOpen && (confirming = null)"
     @confirm="confirm"
-  />
+  >
+    <fieldset
+      v-if="confirmingShown?.kind === 'transfer' && otherOwned.length"
+      class="max-h-48 overflow-y-auto"
+    >
+      <legend>{{ t.transferWorkspace }}</legend>
+      <label class="flex items-center gap-2"
+        ><input type="checkbox" checked disabled />{{ workspaceName }}</label
+      >
+      <label v-for="scope in otherOwned" :key="scope.id" class="flex items-center gap-2">
+        <input
+          v-model="additional"
+          type="checkbox"
+          :value="scope.id"
+          :disabled="!additional.includes(scope.id) && additional.length >= 99"
+        />
+        <span class="break-all">{{ scope.name }} · {{ scope.id.slice(0, 8) }}</span>
+      </label>
+    </fieldset>
+  </AppConfirmationDialog>
 </template>

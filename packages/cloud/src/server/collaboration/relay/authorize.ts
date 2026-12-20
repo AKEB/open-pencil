@@ -9,6 +9,9 @@ import * as v from 'valibot'
 const relayClaimsSchema = v.object({
   documentId: v.pipe(v.string(), v.uuid()),
   roomId: v.string(),
+  sessionId: v.optional(v.pipe(v.string(), v.uuid())),
+  shareId: v.optional(v.string()),
+  passDigest: v.optional(v.string()),
   principal: collaborationPrincipalSchema,
   permission: v.picklist(['view', 'edit']),
   roomEpoch: v.pipe(v.number(), v.integer(), v.minValue(0)),
@@ -17,6 +20,9 @@ const relayClaimsSchema = v.object({
 })
 
 export type RelayAuthorization = {
+  sessionId?: string
+  shareId?: string
+  passDigest?: string
   roomId: string
   documentId: string
   roomEpoch: number
@@ -39,6 +45,9 @@ export async function authorizeRelayTicket(
     throw new Error('Collaboration ticket names a different room')
   }
   return {
+    ...(claims.sessionId && { sessionId: claims.sessionId }),
+    ...(claims.shareId && { shareId: claims.shareId }),
+    ...(claims.passDigest && { passDigest: claims.passDigest }),
     roomId: claims.roomId,
     documentId: claims.documentId,
     roomEpoch: claims.roomEpoch,

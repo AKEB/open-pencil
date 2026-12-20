@@ -24,10 +24,16 @@ const amount = computed(() => {
   const p = preparation.progress
   if (!p || p.total <= 0) return ''
   if (p.unit !== 'bytes') return `${p.completed} / ${p.total}`
-  const divisor = p.total >= 1e6 ? 1e6 : p.total >= 1e3 ? 1e3 : 1
+  const [divisor, unit] =
+    (
+      [
+        [1e6, 'megabyte'],
+        [1e3, 'kilobyte']
+      ] as const
+    ).find(([size]) => p.total >= size) ?? ([1, 'byte'] as const)
   const formatter = new Intl.NumberFormat(locale.value, {
     style: 'unit',
-    unit: divisor === 1e6 ? 'megabyte' : divisor === 1e3 ? 'kilobyte' : 'byte',
+    unit,
     maximumFractionDigits: 1
   })
   return [p.completed, p.total].map((n) => formatter.format(n / divisor)).join(' / ')
@@ -54,11 +60,7 @@ const elapsed = computed(() => {
       <div class="flex w-full max-w-sm flex-col items-center gap-4 text-center">
         <BrandMark variant="app-icon" :appearance="resolvedAppTheme" decorative class="size-12" />
         <div class="w-full space-y-1">
-          <p
-            v-if="preparation.subject"
-            class="truncate text-base font-semibold text-surface"
-            :title="preparation.subject"
-          >
+          <p v-if="preparation.subject" class="break-words text-base font-semibold text-surface">
             {{ preparation.subject }}
           </p>
           <p

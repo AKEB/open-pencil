@@ -1,6 +1,6 @@
 {
   "name": "open-pencil-app",
-  "version": "0.18.2",
+  "version": "0.19.0",
   "private": true,
   "license": "MIT",
   "workspaces": [
@@ -242,6 +242,7 @@
     "mdast-util-gfm": "^3",
     "mdast-util-to-markdown": "^2.1.2",
     "mdast-util-to-string": "^4.0.0",
+    "mediabunny": "1.41.0",
     "micromark-extension-gfm": "^3",
     "motion-v": "^2.5.2",
     "nanostores": "^1.5.4",

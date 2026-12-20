@@ -75,7 +75,7 @@ export function prototypeIndex(graph: SceneGraph, page: string) {
     }
     if (node.prototypeClick && node.prototypeClick !== 'back')
       add(node.prototypeClick, 'ON_CLICK', node.prototypeMotion?.motion ?? 'INSTANT_TRANSITION')
-    for (const r of node.prototypeRules ?? [])
+    for (const r of node.prototypeRules)
       for (const a of prototypeActions([r]))
         if (['NAVIGATE', 'OVERLAY', 'SWAP'].includes(a.kind))
           add(a.target ?? '', r.trigger, a.motion ?? 'INSTANT_TRANSITION')
@@ -85,23 +85,26 @@ export function prototypeIndex(graph: SceneGraph, page: string) {
   return { incoming, broken, owners, flows: flowsFor(frames) }
 }
 
-export function retargetRules(node: SceneNode, old: string, target: string) {
+export function retargetRules(node: SceneNode, old: string, target: string, index?: number) {
   const rules = structuredClone(node.prototypeRules)
   let changed = false
-  for (const action of prototypeActions(rules)) {
+  for (const [i, action] of Array.from(prototypeActions(rules)).entries()) {
+    if (index !== undefined && index !== i) continue
     if (action.target === old && ['NAVIGATE', 'OVERLAY', 'SWAP'].includes(action.kind)) {
       action.target = target
       changed = true
+      break
     }
   }
   return changed ? rules : undefined
 }
 export function ruleConnection(node: SceneNode) {
-  if (node.prototypeClick) return
-  for (const [i, r] of (node.prototypeRules ?? []).entries()) {
+  if (node.prototypeClick) return undefined
+  for (const [i, r] of node.prototypeRules.entries()) {
     const j = r.actions.findIndex((a) => ['NAVIGATE', 'OVERLAY', 'SWAP'].includes(a.kind))
-    if (j >= 0) return { i, j, target: r.actions[j].target }
+    if (j !== -1) return { i, j, target: r.actions[j].target }
   }
+  return undefined
 }
 
 export function wireConnection(store: EditorStore, source: string, target: string | null) {
@@ -138,7 +141,8 @@ export function moveFlow(store: EditorStore, index: number, delta: 1 | -1) {
   if (!handoff.edit || !resolveEditorProfile(store.state).edits) return
   const flows = flowsFor(screens(store.graph, store.state.currentPageId))
   if (!flows[index] || !flows[index + delta]) return
-  flows.splice(index + delta, 0, ...flows.splice(index, 1))
+  const [moved] = flows.splice(index, 1)
+  flows.splice(index + delta, 0, moved)
   const positions = siblingOrderKeys(flows.map((f) => f.position))
   store.undo.runBatch('Reorder flows', () =>
     flows.forEach((f, i) => {

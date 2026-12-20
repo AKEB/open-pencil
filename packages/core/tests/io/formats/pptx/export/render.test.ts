@@ -544,3 +544,33 @@ describe('renderNodesToPPTX()', () => {
     expect(files['ppt/slides/slide2.xml']).toBeDefined()
   })
 })
+
+test('audience export keeps private notes and skipped review slides out of the deck', async () => {
+  const g = makeGraph()
+  const customer = makeSlideFrame(g, 'Welcome'),
+    internal = makeSlideFrame(g, 'Staff only')
+  g.updateNode(customer.id, {
+    slide: { notes: 'CONFIDENTIAL-CUE', skipped: false, transition: null }
+  })
+  g.updateNode(internal.id, { slide: { notes: 'PRIVATE-ONLY', skipped: true, transition: null } })
+  const render = async (includeSpeakerNotes: boolean) =>
+    unzipPPTX(
+      expectDefined(
+        await renderNodesToPPTX(g, pageId(g), [customer.id, internal.id], {
+          rasterize: stubRasterize,
+          includeSpeakerNotes
+        })
+      )
+    )
+  const content = (files: Record<string, Uint8Array>) =>
+    Object.values(files)
+      .map((a) => new TextDecoder().decode(a))
+      .join('')
+  const audience = await render(false)
+  expect(content(audience)).not.toContain('CONFIDENTIAL-CUE')
+  expect(audience['ppt/slides/slide2.xml']).toBeUndefined()
+  const speaker = await render(true)
+  expect(content(speaker)).toContain('CONFIDENTIAL-CUE')
+  expect(content(speaker)).not.toContain('PRIVATE-ONLY')
+  expect(slideXML(speaker, 1)).not.toContain('CONFIDENTIAL-CUE')
+})

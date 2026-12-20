@@ -58,6 +58,7 @@ export interface TokenImportOptions {
 export type ImportSkipReason =
   | DecodeFailure
   | 'type-mismatch'
+  | 'alias-cycle'
   | 'missing-alias'
   | 'not-added'
   | 'mixed-types'
@@ -399,6 +400,47 @@ function planValues(planner: Planner, index: number, rows: ReturnType<typeof pla
   }
 }
 
+// Iterative traversal avoids overflowing the call stack on long alias chains.
+function circularReference(collections: PlannedCollection[]): ImportSkip | undefined {
+  const checked = new Set<PlannedValue>()
+  for (const collection of collections)
+    for (const initial of collection.variables) {
+      for (const [index, start] of initial.values.entries()) {
+        if (!start || checked.has(start) || start.kind !== 'alias') continue
+        const positions = new Map<PlannedValue, number>()
+        const path: string[] = []
+        let current: PlannedValue | undefined = start
+        let name = initial.name
+        let mode = index
+        let source = collection
+        while (current?.kind === 'alias' && current.target.kind === 'planned') {
+          const seen = positions.get(current)
+          if (seen !== undefined)
+            return {
+              collection: source.name,
+              name: [...path.slice(seen), name].join(' → '),
+              reason: 'alias-cycle'
+            }
+          if (checked.has(current)) break
+          positions.set(current, path.length)
+          checked.add(current)
+          path.push(name)
+          const next: PlannedCollection = collections[current.target.collection]
+          const variable: PlannedVariable = next.variables[current.target.variable]
+          if (next !== source)
+            mode = Math.max(
+              0,
+              next.modes.findIndex((m) => m.isDefault)
+            )
+          current = variable.values[mode]
+          source = next
+          name = variable.name
+        }
+      }
+    }
+  return undefined
+}
+
 /**
  * What importing a bundle with these choices would do, without doing it: the collections, modes,
  * and variables it adds or updates, the styles it makes, and what it skips and why. Nothing is
@@ -453,6 +495,14 @@ export function planTokenImport(
     planVariables(planner, index, collection, modeIndexes, options.addMissing)
   )
   rows.forEach((collectionRows, index) => planValues(planner, index, collectionRows))
+  const cycle = circularReference(planner.collections)
+  if (cycle)
+    return {
+      collections: [],
+      styles: [],
+      skipped: [cycle],
+      counts: { added: 0, updated: 0, skipped: 1 }
+    }
   const styles = options.styles
     ? planStyles(
         planner.graph,

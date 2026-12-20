@@ -8,7 +8,8 @@ export async function listen(
   port: number,
   hostname: string
 ) {
-  const listener = getRequestListener(fetch)
+  // Other servers may share this process and require native Fetch responses.
+  const listener = getRequestListener(fetch, { overrideGlobalObjects: false })
   const server = createServer((request, response) => {
     void listener(request, response)
   })

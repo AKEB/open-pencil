@@ -25,6 +25,25 @@ import * as slides from './migrations/021_slides'
 import * as handoff from './migrations/022_handoff'
 import * as presentation from './migrations/023_presentation'
 import * as upload from './migrations/024_presentation_upload'
+import * as guest from './migrations/025_presentation_guest'
+import * as events from './migrations/026_handoff_event'
+import * as poll from './migrations/027_session_poll'
+import * as guestToken from './migrations/028_guest_presentation_token'
+import * as pollSummary from './migrations/029_poll_summary'
+import * as workshopTimer from './migrations/030_workshop_timer'
+import * as teamTemplate from './migrations/031_team_template'
+import * as workshopMusic from './migrations/032_workshop_music'
+import * as auditCursor from './migrations/033_audit_cursor'
+import * as inspectorUsage from './migrations/034_inspector_usage'
+import * as brief from './migrations/035_document_brief'
+import * as linkPassword from './migrations/036_link_password'
+import * as inspectorInstall from './migrations/037_inspector_install'
+import * as pollPresenter from './migrations/038_poll_presenter'
+import * as ownerLinks from './migrations/039_owner_links'
+import * as publisher from './migrations/040_publisher'
+import * as domainClaim from './migrations/041_domain_claim'
+import * as studioTeams from './migrations/042_studio_teams'
+import * as layerTouch from './migrations/043_layer_touch'
 import type { CloudDatabase } from './tables'
 
 /**
@@ -59,7 +78,26 @@ const migrations: Record<string, CloudMigration> = {
   '021_slides': slides,
   '022_handoff': handoff,
   '023_presentation': presentation,
-  '024_presentation_upload': upload
+  '024_presentation_upload': upload,
+  '025_presentation_guest': guest,
+  '026_handoff_event': events,
+  '027_session_poll': poll,
+  '028_guest_presentation_token': guestToken,
+  '029_poll_summary': pollSummary,
+  '030_workshop_timer': workshopTimer,
+  '031_team_template': teamTemplate,
+  '032_workshop_music': workshopMusic,
+  '033_audit_cursor': auditCursor,
+  '034_inspector_usage': inspectorUsage,
+  '035_document_brief': brief,
+  '036_link_password': linkPassword,
+  '037_inspector_install': inspectorInstall,
+  '038_poll_presenter': pollPresenter,
+  '039_owner_links': ownerLinks,
+  '040_publisher': publisher,
+  '041_domain_claim': domainClaim,
+  '042_studio_teams': studioTeams,
+  '043_layer_touch': layerTouch
 }
 
 /** Cloud's migrations, in order. */

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
+import { handoffProfile } from '@open-pencil/core'
 import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 
 import { useEditorStore } from '@/app/editor/active-store'
@@ -9,18 +10,18 @@ import { mappingTarget, linkedCode } from '@/app/editor/handoff/mapping'
 import { field } from '@/app/editor/handoff/measure'
 
 import CompanyLibrary from './CompanyLibrary.vue'
-const props = defineProps<{ id: string; ru: boolean }>()
+import GitHubLibrary from './GitHubLibrary.vue'
+import MappingPlayground from './MappingPlayground.vue'
+const { id, ru } = defineProps<{ id: string; ru: boolean }>()
 const store = useEditorStore()
 const data = useSceneComputed(() => {
-  const node = store.graph.getNode(props.id)
+  const node = store.graph.getNode(id)
   return node ? mappingTarget(store.graph, node) : undefined
 })
 const saved = computed(() => data.value && field(data.value.target, 'mapping'))
 const raw = ref(''),
   vue = ref(false)
-const writable = computed(
-  () => !store.state.hostRestrictions.readOnly && store.state.hostRestrictions.layerEdits === 'all'
-)
+const writable = computed(() => handoffProfile(store.state).annotate)
 watch(
   saved,
   (value) => {
@@ -47,6 +48,7 @@ function save(value: string | null) {
       {{ ru ? 'Компонент в коде' : 'Code mapping' }} · {{ data.target.name }}
     </summary>
     <div class="mt-2 grid grid-cols-1 gap-2">
+      <GitHubLibrary v-if="writable" :ru="ru" />
       <CompanyLibrary v-if="writable" :ru="ru" /><template v-if="writable"
         ><small
           >{{ ru ? 'Свойства' : 'Properties' }} · {{ [...data.values.keys()].join(', ') }}</small
@@ -64,6 +66,7 @@ function save(value: string | null) {
           {{ ru ? 'Удалить привязку' : 'Remove mapping' }}
         </button></template
       >
+      <MappingPlayground :id="id" :raw="raw" :vue="vue" :ru="ru" />
       <template v-if="code && (saved || raw)"
         ><label><input v-model="vue" type="checkbox" /> Vue</label>
         <pre class="select-text whitespace-pre-wrap break-all">{{ code }}</pre>

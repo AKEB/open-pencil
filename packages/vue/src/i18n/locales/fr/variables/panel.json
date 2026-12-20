@@ -119,6 +119,7 @@
   "importReasonUnsupportedType": "son type n’a ni variable ni style",
   "importReasonInvalidValue": "sa valeur est illisible",
   "importReasonTypeMismatch": "une variable d’un autre type porte ce nom",
+  "importReasonAliasCycle": "Référence circulaire. Importation annulée.",
   "importReasonMissingAlias": "il renvoie à un token absent",
   "importReasonNotAdded": "aucune variable ne porte ce nom",
   "importReasonMixedTypes": "ses modes ont des types différents",

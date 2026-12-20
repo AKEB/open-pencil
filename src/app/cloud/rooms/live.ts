@@ -28,6 +28,7 @@ import { cloudConnection, cloudConnections, type CloudSessionState } from '../se
 import { cloudShareTarget } from '../sharing/document'
 import { versionsChanged } from '../versions/history'
 import { accountRoomIdentity } from './identity'
+import { reportLayers } from './touches'
 import { onceOnServer, shareRoomUploads, uploadStoredDocument } from './upload'
 
 /** Each Cloud tab's permission in its room, for the status beside the name. */
@@ -251,6 +252,7 @@ export function openCloudDocumentRoom(
       setAtStorageLimit(store, false)
       store.setReadOnly(false)
     })
+    if (canSave) onScopeDispose(reportLayers(session))
     followRelay(store, session)
     // Someone named, renamed, or saved a checkpoint anywhere: an open history loads it again.
     onScopeDispose(session.onVersionsChanged(() => versionsChanged(store)))

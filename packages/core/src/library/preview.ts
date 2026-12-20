@@ -1,5 +1,6 @@
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
 import { cloneNodeProps } from '@open-pencil/scene-graph/copy'
+import { remapInstanceOverrideState } from '@open-pencil/scene-graph/instances/overrides'
 
 import { reapplyInstanceComponentProperties } from '#core/editor/components/properties'
 
@@ -20,7 +21,8 @@ function copyPreviewDefinitions(
   source: SceneGraph,
   target: SceneGraph,
   components: SceneNode[],
-  pageId: string
+  pageId: string,
+  definitions?: ReadonlyMap<string, string>
 ): Map<string, string> {
   const mapped = new Map<string, string>()
   const copy = (node: SceneNode, parentId: string): string => {
@@ -33,8 +35,18 @@ function copyPreviewDefinitions(
   }
   for (const component of components) copy(component, pageId)
   for (const [sourceId, targetId] of mapped) {
-    const componentId = source.getNode(sourceId)?.componentId
-    const remapped = componentId ? mapped.get(componentId) : null
+    const original = source.getNode(sourceId)
+    if (!original) continue
+    if (original.type === 'INSTANCE') {
+      target.updateNode(targetId, {
+        instanceOverrides: remapInstanceOverrideState(original.instanceOverrides, {
+          node: (id) => mapped.get(id) ?? definitions?.get(id) ?? id,
+          variable: (id) => id
+        })
+      })
+    }
+    const componentId = original.componentId
+    const remapped = componentId ? (mapped.get(componentId) ?? definitions?.get(componentId)) : null
     if (remapped) target.updateNode(targetId, { componentId: remapped })
   }
   return mapped
@@ -122,8 +134,21 @@ export function createLibraryUpdatePreview(
   graph.updateNode(updatedComponentId, {
     componentPropertyDefinitions: propertyDefinitions(latest.graph, updatedComponent)
   })
-  const currentNodeId = createPreviewInstance(graph, page.id, currentComponentId, instance)
-  const updatedNodeId = createPreviewInstance(graph, page.id, updatedComponentId, instance)
+  // Start from the actual layer tree, including overrides on nested text. Instances
+  // without generated children still need to be expanded from the original master.
+  const copyInstance = () => {
+    if (!instance.childIds.length)
+      return createPreviewInstance(graph, page.id, currentComponentId, instance)
+    const id = copyPreviewDefinitions(consumer, graph, [instance], page.id, currentMapped).get(
+      instance.id
+    )
+    if (!id) throw new Error('Preview instance could not be copied')
+    graph.updateNode(id, { x: 0, y: 0 })
+    return id
+  }
+  const currentNodeId = copyInstance()
+  const updatedNodeId = copyInstance()
+  graph.swapInstanceComponent(updatedNodeId, updatedComponentId)
   reapplyInstanceComponentProperties({ graph }, currentNodeId)
   reapplyInstanceComponentProperties({ graph }, updatedNodeId)
   graph.updateNode(currentComponentId, { internalOnly: true })

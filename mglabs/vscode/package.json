@@ -1,0 +1,36 @@
+{
+  "name": "mglabs-inspect",
+  "displayName": "MGLabs Inspect",
+  "version": "0.3.0",
+  "publisher": "mglabs",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./dist/extension.cjs",
+  "activationEvents": [
+    "onLanguage:json"
+  ],
+  "contributes": {
+    "commands": [
+      {"command":"mglabs.browseDesign","title":"MGLabs: Browse Published Design Revision","enablement":"isWorkspaceTrusted"},
+      {
+        "command": "mglabs.inspectSnapshot",
+        "title": "MGLabs: Inspect Active Layer Snapshot"
+      },
+      {
+        "command": "mglabs.insertSnapshotCSS",
+        "title": "MGLabs: Insert CSS from Workspace Snapshot",
+        "enablement": "isWorkspaceTrusted && editorLangId =~ /^(css|scss|less)$/"
+      }
+    ]
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "scripts": {
+    "build": "bun build extension.mjs --target=node --format=cjs --external vscode --outfile=dist/extension.cjs",
+    "vscode:prepublish": "bun run build"
+  }
+}

@@ -6,6 +6,7 @@ import type { SceneGraph } from '../graph'
 import Matrix from '../matrix'
 import type { Vector } from '../primitives'
 import type { ConnectorControlPoint, ConnectorEndpoint, SceneNode, StrokeCap } from '../types'
+import { avoidsCards, avoidCards } from './avoid'
 import { elbowControlPoints } from './controls'
 import { CONNECTOR_LABEL_PADDING, placeConnectorLabel, type ConnectorLabelLayout } from './label'
 import { connectorNetwork, piecesBounds, type ConnectorPiece } from './pieces'
@@ -120,11 +121,13 @@ export function connectorRoute(graph: SceneGraph, connector: SceneNode): Connect
     connector.connectorCurveHandles,
     connector
   )
+  const sides = connectorSides(start, end)
+  const pieces = routeConnector(connector.connectorLineType, start, end, weight, controls)
   return {
     start,
     end,
-    sides: connectorSides(start, end),
-    pieces: routeConnector(connector.connectorLineType, start, end, weight, controls),
+    sides,
+    pieces: avoidCards(graph, connector, sides, pieces),
     controls
   }
 }
@@ -269,12 +272,13 @@ export function attachedConnectors(graph: SceneGraph, ids: Iterable<string>): Sc
 export function connectorsAffectedBy(graph: SceneGraph, ids: ReadonlySet<string>): SceneNode[] {
   if (ids.size === 0) return []
   const affected: SceneNode[] = []
+  const parents = new Set(Array.from(ids, (id) => graph.getNode(id)?.parentId))
   for (const node of connectorsIn(graph)) {
     const watched = [node.id, node.connectorStart?.nodeId, node.connectorEnd?.nodeId]
     const touched =
       watched.some((id) => id && withinAny(graph, id, ids)) ||
       node.childIds.some((id) => ids.has(id))
-    if (touched) affected.push(node)
+    if (touched || (parents.has(node.parentId) && avoidsCards(node))) affected.push(node)
   }
   return affected
 }

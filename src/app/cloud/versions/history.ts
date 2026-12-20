@@ -152,7 +152,11 @@ export async function previewVersion(store: EditorStore, version: DocumentVersio
       target.documentId,
       version.id
     )
-    const bytes = await downloadCloudDocument(download, storageFetch, { signal: load.signal })
+    const bytes = await downloadCloudDocument(download, storageFetch, {
+      signal: load.signal,
+      refresh: async () =>
+        (await target.client.getDocumentVersion(target.documentId, version.id)).document
+    })
     const name = document.state.documentName
     preview = createEditorStore(await readFigBytes(bytes, name, load.signal))
     preview.state.documentName = name

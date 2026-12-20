@@ -10,6 +10,8 @@ import { nextNumberedName } from '#core/editor/structure/rename'
 import type { EditorContext } from '#core/editor/types'
 import { freehandNetwork, simplifyFreehand } from '#core/vector/freehand'
 
+import { nibOutline, checkedNib, readPencilNib, type Nib } from './nib'
+
 const STYLE_FIELDS = ['strokes', 'strokeCap', 'strokeJoin'] as const
 
 type PencilStyle = Pick<SceneNode, (typeof STYLE_FIELDS)[number]>
@@ -31,23 +33,31 @@ export function createPencilActions(ctx: EditorContext, createShape: CreateShape
   let lastNodeId: string | null = null
   let remembered: PencilStyle | null = null
 
-  function pencilBegin(x: number, y: number) {
+  function setPencilNib(nib: Nib | null) {
+    ctx.state.pencilNib = nib ? checkedNib(nib) : undefined
+  }
+
+  function pencilBegin(x: number, y: number, pressure = 1) {
+    const nib = ctx.state.pencilNib
     const stroke = strokeStyle(undefined).strokes.find((paint) => paint.visible)
     ctx.state.pencilState = {
       points: [{ x, y }],
+      nib: nib ? { ...nib } : undefined,
+      pressure: nib ? [pressure] : undefined,
       straightFrom: null,
       preview: {
         color: stroke?.color ?? readableForeground(ctx.state.pageColor),
-        weight: stroke?.weight ?? PENCIL_STROKE_WEIGHT
+        weight: nib?.width ?? stroke?.weight ?? PENCIL_STROKE_WEIGHT
       }
     }
     ctx.requestRepaint()
   }
 
   /** Adds a sample; while `straight`, the stroke runs from where Shift was pressed along an axis. */
-  function pencilAddPoint(x: number, y: number, straight = false) {
+  function pencilAddPoint(x: number, y: number, straight = false, pressure = 1) {
     const pencil = ctx.state.pencilState
     if (!pencil) return
+    if (pencil.pressure && pencil.points.length >= 32768) return
     if (!straight) {
       pencil.straightFrom = null
       pencil.points.push({ x, y })
@@ -56,6 +66,10 @@ export function createPencilActions(ctx: EditorContext, createShape: CreateShape
       const anchor = pencil.points[pencil.straightFrom]
       pencil.points.length = pencil.straightFrom + 1
       pencil.points.push(axisLocked(anchor, { x, y }))
+    }
+    if (pencil.pressure) {
+      pencil.pressure.length = pencil.points.length - 1
+      pencil.pressure.push(pressure)
     }
     ctx.requestRepaint()
   }
@@ -104,8 +118,32 @@ export function createPencilActions(ctx: EditorContext, createShape: CreateShape
    * without movement draws nothing.
    */
   function pencilCommit(parentId?: string): string | null {
-    const points = ctx.state.pencilState?.points ?? []
+    const pencil = ctx.state.pencilState
+    const points = pencil?.points ?? []
     ctx.state.pencilState = null
+    if (pencil?.nib && pencil.pressure) {
+      ctx.requestRepaint()
+      const data = nibOutline(points, pencil.pressure, pencil.nib)
+      if (!data) return null
+      const ink = strokeStyle(parentId).strokes.find((s) => s.visible)
+      const color = ink?.color ?? readableForeground(background(parentId))
+      const id = createVectorFromNetwork(
+        ctx,
+        createShape,
+        data.network,
+        {
+          name: nextNumberedName(ctx.graph, parentId ?? ctx.state.currentPageId, 'Brush'),
+          strokes: [],
+          fills: [{ type: 'SOLID', visible: true, opacity: ink?.opacity ?? 1, color }],
+          pluginData: data.pluginData
+        },
+        parentId
+      )
+      lastNodeId = null
+      ctx.setSelectedIds(new Set())
+      ctx.requestRender()
+      return id
+    }
     const zoom = ctx.state.zoom
     const first = points.at(0)
     const last = points.at(-1)
@@ -133,5 +171,5 @@ export function createPencilActions(ctx: EditorContext, createShape: CreateShape
     return nodeId
   }
 
-  return { pencilBegin, pencilAddPoint, pencilCommit, pencilCancel }
+  return { setPencilNib, readPencilNib, pencilBegin, pencilAddPoint, pencilCommit, pencilCancel }
 }

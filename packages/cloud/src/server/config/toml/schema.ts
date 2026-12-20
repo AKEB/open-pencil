@@ -1,5 +1,5 @@
 import { cloudEditorVersionSchema } from '#cloud/contract'
-import { deletedPrefixSchema } from '#cloud/server/config/schema'
+import { deletedPrefixSchema, publishersSchema } from '#cloud/server/config/schema'
 import { staticEntitlementsTOMLSchema } from '#cloud/server/policy/schema'
 import * as v from 'valibot'
 
@@ -100,11 +100,16 @@ const emailSchema = v.optional(
 export const cloudDeploymentConfigSchema = v.strictObject({
   schema_version: v.literal(2),
   deployment: v.strictObject({
+    audit_access: v.optional(v.boolean()),
     mode: v.picklist(['official', 'self-hosted']),
     public_url: urlSchema,
     indexing: v.optional(v.picklist(['allow', 'deny']), 'deny'),
     trusted_origins: v.optional(v.array(urlSchema), []),
     // The server's editor works with files on this device without signing in to the server.
+    workspace_creation: v.optional(v.picklist(['everyone', 'admins'])),
+    share_lifetime_days: v.optional(
+      v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(3650))
+    ),
     local_editor: v.optional(v.boolean(), true),
     // Other sites may show documents shared by link and community documents in a frame. Only the
     // listed origins may, or any site when none are listed.
@@ -316,6 +321,7 @@ export const cloudDeploymentConfigSchema = v.strictObject({
   community: v.optional(
     v.strictObject({
       workspace: v.pipe(v.string(), v.uuid()),
+      publishers: v.optional(publishersSchema),
       tour: v.optional(v.pipe(v.string(), v.uuid()))
     })
   ),

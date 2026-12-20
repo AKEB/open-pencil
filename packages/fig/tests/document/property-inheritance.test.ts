@@ -56,3 +56,31 @@ test('inherits parent definition semantics without replacing local property iden
   expect(reader.readPage('1:6').children[0].children[0].mainComponentId).toBe('1:5')
   expect(changes).toEqual(before)
 })
+
+test('a restored variant keeps its local caption when the library defining the original property is missing', () => {
+  const caption = {
+    id: guid(20),
+    parentPropDefId: guid(10),
+    name: 'Caption',
+    type: 'TEXT',
+    initialValue: { textValue: { characters: 'Buy' } }
+  }
+  const changes = [
+    { guid: guid(1), type: 'CANVAS' },
+    {
+      guid: guid(2),
+      type: 'SYMBOL',
+      parentIndex: { guid: guid(1), position: '!' },
+      componentPropDefs: [caption]
+    },
+    {
+      guid: guid(3),
+      type: 'SYMBOL',
+      componentPropDefs: [{ id: guid(10), name: 'Wrong library', type: 'BOOLEAN' }]
+    }
+  ] as NodeChange[]
+  const original = structuredClone(changes)
+  const reader = createDocumentReader(changes)
+  expect(reader.readComponent('1:2').properties.componentPropDefs).toEqual([caption])
+  expect(changes).toEqual(original)
+})

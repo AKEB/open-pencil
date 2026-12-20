@@ -283,6 +283,10 @@ export const cloudMessageDefaults = {
   leaveWorkspaceHeading: params('Leave {workspace}?'),
   leaveWorkspaceDescription:
     'You lose access to its documents unless someone shared them with you directly. An admin can invite you back.',
+  transferWorkspace: 'Transfer ownership',
+  transferHeading: params('Transfer {workspace} to {name}?'),
+  transferDescription:
+    'The new owner’s plan and storage limits will apply to all files. You will remain an administrator. Only the new owner can transfer ownership again.',
   removeMemberHeading: params('Remove {name} from {workspace}?'),
   removeMemberDescription:
     'They lose access to its documents unless someone shared them directly. You can invite them again.',

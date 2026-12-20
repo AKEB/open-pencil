@@ -119,6 +119,7 @@
   "importReasonUnsupportedType": "其类型没有对应的变量或样式",
   "importReasonInvalidValue": "无法读取其值",
   "importReasonTypeMismatch": "同名变量的类型不同",
+  "importReasonAliasCycle": "存在循环引用，已取消导入。",
   "importReasonMissingAlias": "引用的令牌不存在",
   "importReasonNotAdded": "没有同名变量",
   "importReasonMixedTypes": "各模式的类型不一致",

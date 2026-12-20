@@ -13,6 +13,7 @@ import {
   StorageLibraryCatalog,
   type LibraryService
 } from '@/app/libraries'
+import { starterKit, kitId, type Kit } from '@/app/libraries/kits'
 import type { LibraryAssetUpdateGroup } from '@/app/libraries/updates/groups'
 import { scopeLibraryUpdateGroups } from '@/app/libraries/updates/groups'
 import { toast } from '@/app/shell/ui'
@@ -92,12 +93,30 @@ export function useLibraryManager(
     })
   }
 
+  const kits: Kit[] = ['checkout', 'inbox']
+  const offers = computed(() =>
+    kits.filter((kit) => !service.summaries.value.some((item) => item.libraryId === kitId(kit)))
+  )
+  async function addKit(kit: Kit) {
+    if (loading.value || service.catalogSource !== 'local' || !offers.value.includes(kit)) return
+    loading.value = true
+    try {
+      await runOperation(async () => {
+        const kitData = starterKit(kit)
+        const created = await service.publish(kitData)
+        if (!open.value || service.catalogSource !== 'local') return
+        await service.enable(editor, kitData.libraryId, created.manifest.revisionId)
+        await refresh()
+      })
+    } finally {
+      loading.value = false
+    }
+  }
   async function toggleLibrary(libraryId: string) {
     loading.value = true
     try {
       await runOperation(async () => {
-        if (editor.graph.enabledLibraries.get(libraryId)?.enabled)
-          await service.disable(editor, libraryId)
+        if (service.binding(editor, libraryId)?.enabled) await service.disable(editor, libraryId)
         else await service.enable(editor, libraryId)
         await refresh()
       })
@@ -169,6 +188,8 @@ export function useLibraryManager(
     visibleUpdateGroups,
     refresh,
     setSource,
+    addKit,
+    offers,
     toggleLibrary,
     preferLibrary,
     updateAsset,

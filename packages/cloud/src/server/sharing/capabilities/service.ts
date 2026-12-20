@@ -6,13 +6,12 @@ import type {
   UpdateDocumentShareInput
 } from '#cloud/contract'
 import type { CloudActor } from '#cloud/server/auth'
-import { isBannedNow, type CloudDatabase } from '#cloud/server/db'
-import { DocumentNotFoundError } from '#cloud/server/documents/errors'
+import type { CloudDatabase } from '#cloud/server/db'
+import { DocumentForbiddenError, DocumentNotFoundError } from '#cloud/server/documents/errors'
 import { CLOUD_FEATURE_KEYS } from '#cloud/server/policy/keys'
 import type { CloudPolicy } from '#cloud/server/policy/policy'
 import { workspacePolicyContext } from '#cloud/server/policy/workspace'
 import type { Kysely, UpdateObject } from 'kysely'
-import * as v from 'valibot'
 
 import { randomHex } from '@open-pencil/std/random'
 
@@ -20,29 +19,18 @@ import { advanceCollaborationEpoch, requireSharingAccess } from '../access'
 import { shareContract } from '../contracts'
 import { capabilityHashMatches, hashCapability } from '../crypto'
 import { DocumentShareInvalidError, DocumentShareSignInRequiredError } from '../errors'
+import {
+  protectedLink,
+  requiresPassword,
+  hasPass,
+  replaceLock,
+  passwordVerifier,
+  unlock
+} from '../password'
 import { createSharingPolicy } from '../policy'
+import { anyBanned } from '../suspended'
 
 const SHARE_SECRET_BYTES = 24
-
-/** An account ID as the user table keys it; other IDs in `createdBy` name no account. */
-const accountIdSchema = v.pipe(v.string(), v.uuid())
-
-/**
- * Whether any of these people is banned, for a ban that has not run out. A link stops working
- * while whoever made it, or made its document, is banned, so what a banned person put up is no
- * longer public. The IDs are matched as the user table keys them, so the lookup uses its index.
- */
-async function anyBanned(database: Kysely<CloudDatabase>, userIds: string[]): Promise<boolean> {
-  const accounts = userIds.filter((id) => v.is(accountIdSchema, id))
-  if (accounts.length === 0) return false
-  const banned = await database
-    .selectFrom('user')
-    .select('id')
-    .where('id', 'in', accounts)
-    .where(isBannedNow)
-    .executeTakeFirst()
-  return banned !== undefined
-}
 
 export type DocumentShareCapability = {
   share: DocumentShare
@@ -55,6 +43,7 @@ export type ResolvedSharePrincipal =
   | { kind: 'guest'; guestId: string; name: string }
 
 export type ResolvedDocumentShare = {
+  accessSecret?: string
   documentId: string
   /** What this person may do: the link's permission, or view for a guest who may not edit. */
   permission: DocumentPermission
@@ -65,6 +54,7 @@ export type ResolvedDocumentShare = {
 }
 
 export type CapabilityServiceOptions = {
+  shareLifetimeDays?: number
   policy?: CloudPolicy
   deploymentMode?: 'official' | 'self-hosted'
 }
@@ -73,6 +63,29 @@ export function createCapabilityService(
   database: Kysely<CloudDatabase>,
   options: CapabilityServiceOptions
 ) {
+  function expiry(createdAt: Date | string, requested?: Date | string | null) {
+    const limit = options.shareLifetimeDays
+      ? new Date(createdAt).getTime() + options.shareLifetimeDays * 86400000
+      : Infinity
+    const time = Math.min(limit, requested ? new Date(requested).getTime() : Infinity)
+    return time === Infinity ? null : new Date(time)
+  }
+  function effectiveShare(row: Parameters<typeof shareContract>[0]) {
+    return shareContract({ ...row, expiresAt: expiry(row.createdAt, row.expiresAt) })
+  }
+  const mandatory = (documentId: string) =>
+    requiresPassword(database, options.policy, documentId, options.deploymentMode)
+  async function requireProtection(documentId: string, shareId?: string, password?: string) {
+    if (password !== undefined) return passwordVerifier(password)
+    if ((await mandatory(documentId)) && (!shareId || !(await protectedLink(database, shareId))))
+      throw new DocumentForbiddenError()
+    return undefined
+  }
+  async function describe(row: Parameters<typeof shareContract>[0]) {
+    return (await protectedLink(database, row.id))
+      ? { ...effectiveShare(row), protected: true }
+      : effectiveShare(row)
+  }
   const sharingPolicy = createSharingPolicy(database, options)
 
   /**
@@ -102,6 +115,21 @@ export function createCapabilityService(
     return (await policy.boolean(CLOUD_FEATURE_KEYS.guestView, false, context)) ? 'view' : null
   }
 
+  async function authorize(
+    shareId: string,
+    input: ResolveDocumentShareInput,
+    documentId: string,
+    secretHash: string
+  ) {
+    const protectedShare = await protectedLink(database, shareId)
+    if (!protectedShare && (await mandatory(documentId))) throw new DocumentShareInvalidError()
+    let accessSecret: string | undefined
+    if (protectedShare && capabilityHashMatches(secretHash, input.secret)) {
+      if (!input.password) throw new DocumentForbiddenError()
+      accessSecret = await unlock(database, shareId, input.password)
+    }
+    return accessSecret
+  }
   async function updateActiveShare(
     userId: string,
     documentId: string,
@@ -131,7 +159,19 @@ export function createCapabilityService(
         .where('revokedAt', 'is', null)
         .orderBy('createdAt', 'desc')
         .execute()
-      return rows.map(shareContract)
+      if (!rows.length) return []
+      const locked = new Set(
+        (
+          await database
+            .selectFrom('linkLock')
+            .select('id')
+            .where('documentId', '=', documentId)
+            .execute()
+        ).map((r) => r.id)
+      )
+      return rows.map((r) =>
+        locked.has(r.id) ? { ...effectiveShare(r), protected: true } : effectiveShare(r)
+      )
     },
 
     async createShare(
@@ -141,7 +181,9 @@ export function createCapabilityService(
     ): Promise<DocumentShareCapability> {
       await requireSharingAccess(database, userId, documentId)
       await sharingPolicy.requireCapabilityLink({ actorId: userId, documentId })
+      const verifier = await requireProtection(documentId, undefined, input.password)
       const id = crypto.randomUUID()
+      const createdAt = new Date()
       const secret = randomHex(SHARE_SECRET_BYTES)
       const row = await database.transaction().execute(async (transaction) => {
         const document = await transaction
@@ -150,6 +192,7 @@ export function createCapabilityService(
           .where('id', '=', documentId)
           .forUpdate()
           .executeTakeFirstOrThrow()
+        if (verifier) await replaceLock(transaction, id, documentId, verifier)
         return transaction
           .insertInto('documentShare')
           .values({
@@ -159,14 +202,15 @@ export function createCapabilityService(
             secretHash: hashCapability(secret),
             roomEpoch: document.collaborationEpoch,
             createdBy: userId,
-            expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+            createdAt,
+            expiresAt: expiry(createdAt, input.expiresAt),
             revokedAt: null,
             lastUsedAt: null
           })
           .returningAll()
           .executeTakeFirstOrThrow()
       })
-      return { share: shareContract(row), secret, path: `/share/${id}#${secret}` }
+      return { share: await describe(row), secret, path: `/share/${id}#${secret}` }
     },
 
     async updateShare(
@@ -180,7 +224,7 @@ export function createCapabilityService(
       await requireSharingAccess(database, userId, documentId)
       const current = await database
         .selectFrom('documentShare')
-        .select('id')
+        .select(['id', 'createdAt'])
         .where('id', '=', shareId)
         .where('documentId', '=', documentId)
         .where('revokedAt', 'is', null)
@@ -190,10 +234,32 @@ export function createCapabilityService(
       const changes: UpdateObject<CloudDatabase, 'documentShare'> = { updatedAt: new Date() }
       if (input.permission) changes.permission = input.permission
       if (input.expiresAt !== undefined) {
-        changes.expiresAt = input.expiresAt ? new Date(input.expiresAt) : null
+        changes.expiresAt = expiry(current.createdAt, input.expiresAt)
       }
-      const row = await updateActiveShare(userId, documentId, shareId, changes)
-      return shareContract(row)
+      const verifier = await requireProtection(documentId, shareId, input.password)
+      if (!verifier) return describe(await updateActiveShare(userId, documentId, shareId, changes))
+      const updated = await database.transaction().execute(async (tx) => {
+        await requireSharingAccess(tx, userId, documentId)
+        await advanceCollaborationEpoch(tx, documentId)
+        const { collaborationEpoch } = await tx
+          .selectFrom('document')
+          .select('collaborationEpoch')
+          .where('id', '=', documentId)
+          .executeTakeFirstOrThrow()
+        const result = await tx
+          .updateTable('documentShare')
+          .set(changes)
+          .set({ roomEpoch: collaborationEpoch })
+          .where('id', '=', shareId)
+          .where('documentId', '=', documentId)
+          .where('revokedAt', 'is', null)
+          .returningAll()
+          .executeTakeFirst()
+        if (!result) throw new DocumentNotFoundError()
+        await replaceLock(tx, shareId, documentId, verifier)
+        return result
+      })
+      return describe(updated)
     },
 
     async rotateShare(
@@ -201,6 +267,9 @@ export function createCapabilityService(
       documentId: string,
       shareId: string
     ): Promise<DocumentShareCapability> {
+      await requireSharingAccess(database, userId, documentId)
+      await sharingPolicy.requireCapabilityLink({ actorId: userId, documentId })
+      await requireProtection(documentId, shareId)
       const secret = randomHex(SHARE_SECRET_BYTES)
       const row = await database.transaction().execute(async (transaction) => {
         await requireSharingAccess(transaction, userId, documentId)
@@ -210,11 +279,13 @@ export function createCapabilityService(
           .where('id', '=', documentId)
           .forUpdate()
           .executeTakeFirstOrThrow()
+        const secured = await protectedLink(transaction, shareId)
+        if (secured) await advanceCollaborationEpoch(transaction, documentId)
         const updated = await transaction
           .updateTable('documentShare')
           .set({
             secretHash: hashCapability(secret),
-            roomEpoch: document.collaborationEpoch,
+            roomEpoch: document.collaborationEpoch + (secured ? 1 : 0),
             updatedAt: new Date()
           })
           .where('id', '=', shareId)
@@ -223,9 +294,18 @@ export function createCapabilityService(
           .returningAll()
           .executeTakeFirst()
         if (!updated) throw new DocumentNotFoundError()
+        if (secured) {
+          await transaction
+            .selectFrom('linkLock')
+            .select('id')
+            .where('id', '=', shareId)
+            .forUpdate()
+            .execute()
+          await transaction.deleteFrom('linkPass').where('lockId', '=', shareId).execute()
+        }
         return updated
       })
-      return { share: shareContract(row), secret, path: `/share/${shareId}#${secret}` }
+      return { share: await describe(row), secret, path: `/share/${shareId}#${secret}` }
     },
 
     async revokeShare(userId: string, documentId: string, shareId: string): Promise<void> {
@@ -239,6 +319,7 @@ export function createCapabilityService(
           .where('revokedAt', 'is', null)
           .executeTakeFirst()
         if (Number(result.numUpdatedRows) === 0) throw new DocumentNotFoundError()
+        await transaction.deleteFrom('linkLock').where('id', '=', shareId).execute()
         await advanceCollaborationEpoch(transaction, documentId)
       })
     },
@@ -257,6 +338,7 @@ export function createCapabilityService(
           'documentShare.permission',
           'documentShare.secretHash',
           'documentShare.roomEpoch',
+          'documentShare.createdAt',
           'documentShare.expiresAt',
           'documentShare.createdBy as linkMaker',
           'document.createdBy as documentMaker'
@@ -269,11 +351,21 @@ export function createCapabilityService(
         .executeTakeFirst()
       if (
         !row ||
-        !capabilityHashMatches(row.secretHash, input.secret) ||
-        (row.expiresAt && new Date(row.expiresAt).getTime() <= Date.now()) ||
+        (!capabilityHashMatches(row.secretHash, input.secret) &&
+          !(await hasPass(database, shareId, input.secret))) ||
+        (expiry(row.createdAt, row.expiresAt)?.getTime() ?? Infinity) <= Date.now() ||
         (await anyBanned(database, [row.linkMaker, row.documentMaker]))
       ) {
         throw new DocumentShareInvalidError()
+      }
+      if (options.policy) {
+        const context = await workspacePolicyContext(
+          database,
+          { documentId: row.documentId },
+          { actorId: actor?.userId, deploymentMode: options.deploymentMode ?? 'self-hosted' }
+        )
+        if (!context || !(await options.policy.boolean(CLOUD_FEATURE_KEYS.links, false, context)))
+          throw new DocumentShareInvalidError()
       }
       const permission = actor
         ? row.permission
@@ -282,12 +374,18 @@ export function createCapabilityService(
         // Guests are not let in here; people signed in to the server are.
         throw new DocumentShareSignInRequiredError()
       }
-      await database
+      const accessSecret = await authorize(shareId, input, row.documentId, row.secretHash)
+      const refreshed = await database
         .updateTable('documentShare')
         .set({ lastUsedAt: new Date() })
         .where('id', '=', shareId)
-        .execute()
+        .where('revokedAt', 'is', null)
+        .where('roomEpoch', '=', row.roomEpoch)
+        .where('secretHash', '=', row.secretHash)
+        .executeTakeFirst()
+      if (!Number(refreshed.numUpdatedRows)) throw new DocumentShareInvalidError()
       return {
+        ...(accessSecret ? { accessSecret } : {}),
         documentId: row.documentId,
         permission,
         linkPermission: row.permission,

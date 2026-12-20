@@ -111,6 +111,7 @@ const RAW_FIELD_COVERAGE = {
     'overlayBackgroundInteraction',
     'overlayBackgroundAppearance',
     'scrollBehavior',
+    'scrollDirection',
     'prototypeInteractions',
     'prototypeStartNodeID',
     'prototypeStartingPoint',

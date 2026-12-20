@@ -93,3 +93,18 @@ test('resolves exact resource versions and refuses ambiguous unversioned referen
   expect(resolve({ assetRef: { key: 'collection' } })).toBeUndefined()
   expect(resolve({ guid: { sessionID: 2, localID: 3 } })).toBe('2:3')
 })
+
+test('a repeated library key leaves just the disputed link unresolved when reopening a project', () => {
+  const entries: NodeChange[] = [
+    { guid: guid(10), key: 'brand', version: 'v1' },
+    { guid: guid(11), key: 'brand', version: 'v1' },
+    { guid: guid(10), key: 'brand', version: 'v1' },
+    { guid: guid(12), key: 'brand', version: 'v2' }
+  ]
+  for (const records of [entries, entries.toReversed()]) {
+    const resolve = createResourceResolver(records)
+    expect(resolve({ assetRef: { key: 'brand', version: 'v1' } })).toBeUndefined()
+    expect(resolve({ assetRef: { key: 'brand', version: 'v2' } })).toBe('1:12')
+    expect(resolve({ guid: guid(10) })).toBe('1:10')
+  }
+})

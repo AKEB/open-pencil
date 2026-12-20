@@ -961,9 +961,15 @@ export interface SceneNode {
     slot?: number
     actions: PrototypeAction[]
   }[]
-  prototypeMotion: { motion: string; duration: number; easing: string } | null
+  prototypeMotion: {
+    motion: string
+    duration: number
+    easing: string
+    easingFunction?: number[]
+  } | null
   prototypeOverlay: { anchor: string; outside: boolean; dim: number } | null
   prototypeFixed: boolean
+  prototypeScroll: 'NONE' | 'HORIZONTAL' | 'VERTICAL' | 'BOTH' | null
   prototypePosition: string | null
   /** The height a shape with text was given; it grows past it to fit its label. 0 is unset. */
   shapeUserHeight: number
@@ -1141,6 +1147,7 @@ export interface PrototypeAction {
   motion?: string
   duration?: number
   easing?: string
+  easingFunction?: number[]
 
   variableId?: string
   value?: VariableFormulaNode

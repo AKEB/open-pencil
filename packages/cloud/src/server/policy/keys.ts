@@ -1,5 +1,6 @@
 export const CLOUD_FEATURE_KEYS = {
   links: 'cloud.sharing.links',
+  linkPassword: 'cloud.sharing.require-password',
   guestView: 'cloud.sharing.guest-view',
   guestEdit: 'cloud.sharing.guest-edit',
   guestPresence: 'cloud.sharing.guest-presence',
@@ -20,6 +21,7 @@ export type CloudPolicyContext = {
   subjectType: 'workspace' | 'user' | 'organization' | 'deployment'
   actorId?: string
   workspaceId?: string
+  linkRestriction?: 'password' | 'disabled'
   organizationId?: string
   documentId?: string
   deploymentMode: 'official' | 'self-hosted'

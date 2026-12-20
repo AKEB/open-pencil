@@ -102,3 +102,57 @@ describe('text edit undo on a path', () => {
     expect(getNodeOrThrow(graph, textNode.id).textPathData).toBeNull()
   })
 })
+
+test('a Cyrillic product label survives path editing, undo, redo and a fresh FIG open', async () => {
+  const setup = expectDefined(await setupPathText())
+  const { graph, undo, textEditor, textNode, actions } = setup
+  actions.startTextEditing(textNode.id)
+  textEditor.insert('Купить', getNodeOrThrow(graph, textNode.id))
+  const expected = expectDefined(textEditor.state).text
+  expect(expected).toContain('Купить')
+  actions.updateTextEditNode(textNode.id, { text: expected })
+  actions.commitTextEdit()
+  undo.undo()
+  expect(textNode.text).toBe('AB')
+  undo.redo()
+  expect(textNode.text).toBe(expected)
+  const { initCodec } = await import('@open-pencil/kiwi/fig/codec')
+  const { exportFigFile, parseFigFile } = await import('@open-pencil/core/io/formats/fig')
+  await initCodec()
+  const copy = await parseFigFile((await exportFigFile(graph)).slice().buffer)
+  const label = getNodeOrThrow(copy, textNode.id)
+  expect(label.text).toBe(expected)
+  expect(label.textPathData).toBeTruthy()
+  expect(label.derivedTextGlyphs?.length).toBeGreaterThanOrEqual(6)
+})
+
+test('a packaging designer bends a Cyrillic label, places the caret, and sends outlines to a printer without that font', async () => {
+  const { initCodec } = await import('@open-pencil/kiwi/fig/codec')
+  const { exportFigFile, parseFigFile } = await import('@open-pencil/core/io/formats/fig')
+  const { renderNodesToSVG } = await import('#core/io/formats/svg/export')
+  const { graph, textNode, actions, textEditor } = expectDefined(await setupPathText())
+  const path = structuredClone(expectDefined(textNode.textPathData))
+  path.network.segments[0].tangentStart = { x: 55, y: -18 }
+  path.network.segments[0].tangentEnd = { x: -55, y: -18 }
+  graph.updateNode(textNode.id, { textPathData: path })
+  actions.startTextEditing(textNode.id)
+  textEditor.insert('Цена', textNode)
+  const label = expectDefined(textEditor.state).text
+  actions.updateTextEditNode(textNode.id, { text: label })
+  const glyphs = expectDefined(textNode.derivedTextGlyphs)
+  expect(glyphs.some((g) => Math.abs(g.rotation ?? 0) > 0.03)).toBe(true)
+  const glyph = glyphs[2]
+  textEditor.setCursorAt(glyph.x, glyph.y)
+  const caret = expectDefined(textEditor.getPathCaret())
+  expect(expectDefined(textEditor.state).cursor).toBe(2)
+  expect(Math.abs(caret.from.x - caret.to.x)).toBeGreaterThan(0.2)
+  actions.commitTextEdit()
+  await initCodec()
+  const fresh = await parseFigFile((await exportFigFile(graph)).slice().buffer)
+  const svg = expectDefined(renderNodesToSVG(fresh, fresh.getPages()[0].id, [textNode.id]))
+  expect(svg).toContain('aria-label="' + label + '"')
+  expect(svg).not.toContain('<text')
+  expect(svg.match(/<path /g)?.length).toBe(glyphs.length)
+  expect(svg).toContain('rotate(')
+  expect(svg).not.toMatch(/NaN|Infinity/)
+})

@@ -34,3 +34,7 @@ export function downloadBlob(data: Uint8Array | Blob, filename: string, mime: st
     URL.revokeObjectURL(url)
   }, DOWNLOAD_LINK_LIFETIME_MS)
 }
+
+export function canPlayVideo(type: string) {
+  return Boolean(document.createElement('video').canPlayType(type))
+}

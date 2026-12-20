@@ -5,6 +5,8 @@ import type { DecidedMove, MovePolicyActions } from '#core/editor/move-policy'
 import type { EditorContext, Tool } from '#core/editor/types'
 import {
   EDIT_VIEW,
+  handoffProfile,
+  createCanvasViewActions,
   offeredTool,
   resolveEditorProfile,
   type EditorProfile,
@@ -201,7 +203,9 @@ export function createReadOnlyActions(
    * replaces the one before; one left out stays. A tool no longer on offer gives way to Move.
    */
   function setHostRestrictions(
-    restrictions: Partial<Pick<EditorRestrictions, 'tools' | 'pathEdits' | 'layerEdits'>>
+    restrictions: Partial<
+      Pick<EditorRestrictions, 'tools' | 'pathEdits' | 'layerEdits' | 'inspectDisabled'>
+    >
   ): void {
     const fixing =
       restrictions.layerEdits !== undefined &&
@@ -209,6 +213,8 @@ export function createReadOnlyActions(
       ctx.state.hostRestrictions.layerEdits === 'all'
     if (restrictions.layerEdits !== undefined && restrictions.layerEdits !== 'all') endLayerEdits()
     ctx.state.hostRestrictions = { ...ctx.state.hostRestrictions, ...restrictions }
+    if (restrictions.inspectDisabled && handoffProfile(ctx.state).inspecting)
+      createCanvasViewActions(ctx).leaveCanvasView()
     if (fixing) fixedAt = { undo: ctx.undo.peekUndo(), redo: ctx.undo.peekRedo() }
     if (restrictions.layerEdits === 'all') fixedAt = null
     if (restrictions.pathEdits === 'handles') {
@@ -265,7 +271,7 @@ export function createReadOnlyActions(
   /** Why an editor action is refused, if it is (`refusalFor`), undo and redo by their history. */
   function refusal(action: string, args: readonly unknown[] = []): RefusedEditError | null {
     // Inspect freezes design tools, but an author may still annotate the handoff.
-    if (action === 'writeHandoff' && ctx.state.canvasView.id === 'inspect') {
+    if (action === 'writeHandoff' && handoffProfile(ctx.state).inspecting) {
       return layerEditRefusal(resolveEditorProfile({ ...ctx.state, canvasView: EDIT_VIEW }))
     }
     if (action === 'undoAction') return historyRefusal('undo')

@@ -183,9 +183,11 @@ export class TextEditor {
   rebuildParagraph(node: SceneNode): void {
     const s = this._state
     this.staleNode = null
-    if (!s || !this.renderer) return
-    s.paragraph?.delete()
+    if (!s) return
+    // Path hit testing uses saved outlines even before the paragraph renderer attaches.
     this.paragraphNode = node
+    if (!this.renderer) return
+    s.paragraph?.delete()
     s.textDirection = resolveNodeTextDirection(node)
     s.paragraph = this.renderer.buildParagraph({ ...node, text: s.text })
     s.paragraphFontGeneration = this.renderer.fontGeneration

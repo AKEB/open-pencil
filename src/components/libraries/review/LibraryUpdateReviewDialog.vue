@@ -223,6 +223,7 @@ watch([request, currentInstanceId], () => void loadPreview(), { immediate: true 
           <LibraryComparisonPreview
             :graph="preview.graph"
             :node-id="preview.currentNodeId"
+            :other-id="preview.updatedNodeId"
             :alt="libraryMessages.currentVersion"
           />
         </div>
@@ -237,6 +238,7 @@ watch([request, currentInstanceId], () => void loadPreview(), { immediate: true 
           <LibraryComparisonPreview
             :graph="preview.graph"
             :node-id="preview.updatedNodeId"
+            :other-id="preview.currentNodeId"
             :alt="libraryMessages.updatedVersion"
           />
         </div>

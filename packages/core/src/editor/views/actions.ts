@@ -44,6 +44,7 @@ export function createCanvasViewActions(ctx: EditorContext) {
   ctx.onEditorEvent('graph:replaced', resetPlay)
 
   function startInspect(): void {
+    if (ctx.state.hostRestrictions.inspectDisabled) return
     setCanvasView({ id: 'inspect' })
   }
 

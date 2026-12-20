@@ -22,6 +22,7 @@ import {
   createTauriDownloadedFontCache,
   downloadedFontCacheSummary as tauriDownloadedFontCacheSummary
 } from '@/app/editor/fonts/cache'
+import { teamFonts } from '@/app/editor/fonts/team'
 import { isTauri } from '@/app/tauri/env'
 import { tauriFetch } from '@/app/tauri/http'
 import { IS_BROWSER, IS_TAURI } from '@/constants'
@@ -91,8 +92,11 @@ async function getTauriFonts(): Promise<HostFontFamily[]> {
   return tauriFontsPromise
 }
 
+const teamEnabled = IS_BROWSER && !isTauri() && import.meta.env.VITE_MGLABS_TEAM_FONTS === 'on'
+
 export function preloadFonts(): void {
   configureTauriFontCache()
+  if (teamEnabled) void teamFonts().then(installedFontsChanged)
   watchInstalledFonts()
   // The installed families are listed ahead for the font picker. The page draws them by name
   // already; a face registered under a family's name would stand in for all of its faces.
@@ -179,6 +183,7 @@ export async function listFonts(): Promise<HostFontFamily[]> {
   if (isTauri()) {
     return getTauriFonts()
   }
+  if (teamEnabled) return teamFonts()
   return []
 }
 
@@ -230,5 +235,9 @@ export async function loadFont(
   signal?: AbortSignal
 ): Promise<ArrayBuffer | null> {
   configureTauriFontCache()
+  if (teamEnabled && family.startsWith('Team · ')) {
+    await teamFonts()
+    return fontManager.loadLocalFont(family, style)
+  }
   return fontManager.loadFont(family, style, characters, signal)
 }

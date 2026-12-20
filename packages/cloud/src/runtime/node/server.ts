@@ -21,6 +21,7 @@ import {
   type CloudErrorReporter,
   type CloudServerConfig
 } from '#cloud/server'
+import { validateTeams, defaultTeams, assignDefaultTeam } from '#cloud/server/auth/directory'
 
 import { migratedNodeCloudDatabase } from './bootstrap'
 import { loadNodeCloudServerConfig } from './config'
@@ -29,6 +30,7 @@ import { listen } from './listen'
 import { withProxySSO } from './proxy-sso'
 import { attachCollaborationRelay } from './relay'
 import { proxyRequestId } from './request-id'
+import { applySessionPolicy, sessionPolicy } from './session-policy'
 import { developmentSiteFiles, nodeSiteFiles } from './site'
 
 export type NodeCloudServerOptions = {
@@ -76,7 +78,16 @@ async function startConfiguredServer(
   options: NodeCloudServerOptions,
   reportError: CloudErrorReporter | undefined
 ) {
+  const sessions = sessionPolicy(environment)
+  const teams = defaultTeams(environment.OPENPENCIL_PROXY_SSO_DEFAULT_TEAMS, sessions.domains)
   const { database } = await migratedNodeCloudDatabase(config)
+  try {
+    await validateTeams(database, teams)
+    await applySessionPolicy(database, sessions)
+  } catch (error) {
+    await database.destroy()
+    throw error
+  }
   // Before any worker starts, so a key that cannot sign leaves nothing running.
   const servicesSigningKey = await loadServicesSigningKey(config).catch(async (error: unknown) => {
     await database.destroy()
@@ -95,6 +106,8 @@ async function startConfiguredServer(
   // The adapter that serves for as long as the server runs checks the schema once it starts.
   const { auth, enrollment } = createCloudAuthenticationRuntime(config, database, email, {
     validateSchema: true,
+    idleSeconds: sessions.idleSeconds,
+    onProxyCreated: assignDefaultTeam(database, teams),
     proxySSO: environment.OPENPENCIL_PROXY_SSO === 'on'
   })
   const policy = createConfiguredCloudPolicy(config, database)
@@ -137,7 +150,7 @@ async function startConfiguredServer(
         resources,
         ...(userId && { userId })
       }),
-    ...relayDocumentLookups(database, policy, config.deployment)
+    ...relayDocumentLookups(database, policy, config.deployment, config.shareLifetimeDays)
   })
   const app = createCloudApp({
     config,
@@ -177,7 +190,9 @@ async function startConfiguredServer(
   })
   const fetchSite = async (request: Request) => cloudServer.fetch(request)
   const server = await listen(
-    auth.signInFromProxy ? withProxySSO(fetchSite, auth.signInFromProxy) : fetchSite,
+    auth.signInFromProxy
+      ? withProxySSO(fetchSite, auth.signInFromProxy, environment.OPENPENCIL_PROXY_SSO_DOMAINS)
+      : fetchSite,
     options.port ?? Number(environment.PORT ?? 8787),
     environment.HOST ?? '0.0.0.0'
   )

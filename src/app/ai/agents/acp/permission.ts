@@ -17,9 +17,12 @@ export interface PendingPermission {
 export const permissionQueue = shallowRef<PendingPermission[]>([])
 export const currentPermission = computed(() => permissionQueue.value[0] ?? null)
 
-function findRejectOption(request: RequestPermissionRequest): string {
-  const reject = request.options.find((o) => o.kind.startsWith('reject'))
-  return reject?.optionId ?? request.options.at(0)?.optionId ?? ''
+// Dismissal must never select an allow option or create a persistent rule.
+function decline(request: RequestPermissionRequest): RequestPermissionResponse {
+  const reject = request.options.find((o) => o.kind === 'reject_once')
+  return reject
+    ? { outcome: { outcome: 'selected', optionId: reject.optionId } }
+    : { outcome: { outcome: 'cancelled' } }
 }
 
 function removeEntry(entry: PendingPermission) {
@@ -39,11 +42,17 @@ export function requestPermissionFromUser(
   onUnanswered?: () => void,
   signal?: AbortSignal
 ): Promise<RequestPermissionResponse> {
-  if (signal?.aborted) return Promise.resolve({ outcome: { outcome: 'cancelled' } })
+  if (
+    signal?.aborted ||
+    !params.options.length ||
+    params.options.some((o) => !o.optionId.trim()) ||
+    new Set(params.options.map((o) => o.optionId)).size !== params.options.length
+  )
+    return Promise.resolve({ outcome: { outcome: 'cancelled' } })
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       removeEntry(entry)
-      resolve({ outcome: { outcome: 'selected', optionId: findRejectOption(params) } })
+      resolve(decline(params))
     }, ACP_PERMISSION_TIMEOUT_MS)
     const notice = onUnanswered
       ? setTimeout(() => {
@@ -66,18 +75,20 @@ export function requestPermissionFromUser(
   })
 }
 
-export function respondToPermission(optionId: string) {
+export function respondToPermission(
+  optionId: string,
+  shown: PendingPermission | null = currentPermission.value
+) {
   const entry = permissionQueue.value.at(0)
-  if (!entry) return
+  if (!entry || entry !== shown || !entry.request.options.some((o) => o.optionId === optionId))
+    return
   removeEntry(entry)
   entry.resolve({ outcome: { outcome: 'selected', optionId } })
 }
 
-export function rejectCurrentPermission() {
+export function rejectCurrentPermission(shown: PendingPermission | null = currentPermission.value) {
   const entry = permissionQueue.value.at(0)
-  if (!entry) return
+  if (!entry || entry !== shown) return
   removeEntry(entry)
-  entry.resolve({
-    outcome: { outcome: 'selected', optionId: findRejectOption(entry.request) }
-  })
+  entry.resolve(decline(entry.request))
 }

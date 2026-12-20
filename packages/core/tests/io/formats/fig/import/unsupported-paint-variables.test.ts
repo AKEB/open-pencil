@@ -138,3 +138,21 @@ test('opening a file with a PAINT variable skips the variable and reports it', (
     variableResolvedType: 'PAINT'
   })
 })
+
+test('opening a restored file with an unavailable library reports the unresolved color and keeps the local palette', () => {
+  const resources = paintVariableResources().slice(0, 2)
+  const detached: NodeChange = {
+    ...resources[1],
+    guid: guid(91),
+    variableSetID: { guid: guid(90) },
+    name: 'External accent',
+    type: 'VARIABLE'
+  }
+  resources.push(detached)
+  expect(() => materializeDocument(resources)).toThrow('unresolved collection')
+  const diagnostics: FigReaderDiagnostic[] = []
+  const { graph } = materializeDocument(resources, [], readerSessionOptions(diagnostics))
+  expect(graph.variables.has('1:4')).toBe(true)
+  expect(graph.variables.has('1:91')).toBe(false)
+  expect(diagnostics).toContainEqual({ kind: 'resource', diagnostic: detached })
+})

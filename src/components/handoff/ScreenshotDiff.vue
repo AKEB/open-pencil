@@ -7,7 +7,7 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { pixelDiff, layerDifferences } from '@/app/editor/handoff/pixels'
 import { descendants } from '@/app/editor/handoff/playback'
 
-const props = defineProps<{ id: string; ru: boolean }>()
+const { id: inputId, ru: inputRu } = defineProps<{ id: string; ru: boolean }>()
 const store = useEditorStore()
 const preview = useTemplateRef('preview')
 const tolerance = ref(20),
@@ -21,7 +21,7 @@ onBeforeUnmount(() => {
 })
 async function run() {
   const current = ++job
-  const n = store.graph.getNode(props.id)
+  const n = store.graph.getNode(inputId)
   const canvas = preview.value
   const context = canvas?.getContext('2d', { willReadFrequently: true })
   if (!n || !canvas || !context || !file) return
@@ -33,7 +33,7 @@ async function run() {
   canvas.width = 1
   try {
     if (file.size > 16000000 || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type))
-      throw Error()
+      throw new Error('Unable to complete Screenshot Diff operation')
     const bytes = await store.renderExportImage(
       [n.id],
       Math.min(1, 1440 / Math.max(n.width, n.height)),
@@ -41,7 +41,7 @@ async function run() {
       store.state.currentPageId,
       { useAbsoluteBounds: true }
     )
-    if (!bytes) throw Error()
+    if (!bytes) throw new Error('Unable to complete Screenshot Diff operation')
     const design = await createImageBitmap(new Blob([bytes.slice()], { type: 'image/png' }))
     bitmaps.push(design)
     const shot = await createImageBitmap(file)
@@ -51,7 +51,7 @@ async function run() {
       store.state.sceneVersion !== revision ||
       Math.abs((shot.width * design.height) / (shot.height * design.width) - 1) > 0.01
     )
-      throw Error()
+      throw new Error('Unable to complete Screenshot Diff operation')
     const w = (canvas.width = design.width),
       h = (canvas.height = design.height)
     const pixels = (bitmap: ImageBitmap) => {
@@ -81,14 +81,16 @@ async function run() {
     context.putImageData(base, 0, 0)
     const pct = (count: number) => ((count * 100) / (w * h)).toFixed(2) + '%'
     message.value =
-      (props.ru ? 'Розовый · цвет или форма ' : 'Pink · color or shape ') +
+      (inputRu ? 'Розовый · цвет или форма ' : 'Pink · color or shape ') +
       pct(diff.changed) +
-      (props.ru
-        ? ' · Жёлтый · возможный сдвиг до 2 px или сглаживание '
-        : ' · Amber · possible shift up to 2 px or antialiasing ') +
-      pct(diff.shifted)
+      (inputRu ? ' · Жёлтый · возможный сдвиг до 2 px ' : ' · Amber · possible shift up to 2 px ') +
+      pct(diff.shifted) +
+      (inputRu
+        ? ' · Синий · прозрачность или сглаживание '
+        : ' · Blue · opacity or antialiasing ') +
+      pct(diff.uncertain)
   } catch {
-    message.value = props.ru
+    message.value = inputRu
       ? 'Проверьте пропорции, формат и размер файла (до 16 МБ).'
       : 'Check proportions, format and size (up to 16 MB).'
   } finally {

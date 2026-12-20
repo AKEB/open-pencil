@@ -10,6 +10,7 @@ import { CLOUD_DOCUMENT_NAME_MAX_LENGTH } from '@open-pencil/cloud/contract'
 import { extractFigThumbnailFromReader, figArchiveKind } from '@open-pencil/fig'
 import { errorMessage } from '@open-pencil/std/errors'
 
+import { prepareReceipt } from '@/app/cloud/documents/receipts'
 import { cloudServerHost } from '@/app/cloud/servers/address'
 import { findCloudServer } from '@/app/cloud/servers/store'
 import { cloudAPIClient, recheckedCloudConnection } from '@/app/cloud/sessions/connection'
@@ -109,12 +110,15 @@ export function createCloudStorageAdapter(
     },
 
     async getDocument(id, onProgress, signal) {
-      const download = await (await client()).getDocument(id)
+      const cloud = await client()
+      const received = prepareReceipt(serverId, id, 'received')
+      const download = await cloud.getDocument(id)
       const bytes = await downloadCloudDocument(
         download,
         (input, init) => dependencies.objectFetch(input, init),
-        { signal, onProgress }
+        { signal, onProgress, refresh: () => cloud.getDocument(id) }
       )
+      if (!signal?.aborted) received?.()
       return { bytes, revision: download.revisionId }
     },
 

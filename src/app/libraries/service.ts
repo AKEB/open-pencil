@@ -32,6 +32,7 @@ import type {
 } from '@open-pencil/core/tools'
 import { appendAll } from '@open-pencil/std/arrays'
 
+import { isCloudBinding } from '@/app/cloud/integration'
 import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
 import type { EditorStore } from '@/app/editor/session'
 import { LocalLibraryCatalog } from '@/app/libraries/catalog/local'
@@ -75,6 +76,7 @@ export class LibraryService implements ComponentCatalog {
   #reads = 0
   readonly #updateImpacts = shallowRef(new Map<string, LibraryUpdateImpact>())
   readonly #revisionCache = new Map<string, ComponentLibraryRevision>()
+  #loadedWorkspace?: string
   #activeEditor: EditorStore | null = null
 
   constructor(catalog?: LibraryCatalog) {
@@ -93,13 +95,33 @@ export class LibraryService implements ComponentCatalog {
   }
 
   useLocalCatalog(): void {
+    this.#resetCatalog()
     this.#routedCatalog?.useLocal()
     writeLibraryCatalogSource('local')
   }
 
   useStorageCatalog(catalog: LibraryCatalog): void {
-    this.#routedCatalog?.useStorage(catalog)
+    this.#resetCatalog()
+    // Managed storage rechecks its own credentials, including after an account switch.
+    this.#routedCatalog?.useStorage(catalog, true)
     writeLibraryCatalogSource('storage')
+  }
+
+  #resetCatalog() {
+    this.#reads++
+    this.#revisionCache.clear()
+    this.#summaries.value = []
+    this.#enabledAssets.value = []
+    this.#updates.value = []
+    this.#updateImpacts.value = new Map()
+  }
+
+  /** A shared default is a suggestion. Only a deliberate edit writes a binding to the file. */
+  binding(editor: EditorStore, libraryId: string, summaries = this.#summaries.value) {
+    const explicit = editor.graph.enabledLibraries.get(libraryId)
+    if (explicit) return explicit
+    const revisionId = summaries.find((s) => s.libraryId === libraryId)?.defaultRevisionId
+    return revisionId ? { libraryId, revisionId, enabled: true } : undefined
   }
 
   get summaries() {
@@ -118,8 +140,13 @@ export class LibraryService implements ComponentCatalog {
     return this.#updateImpacts
   }
 
+  #workspace() {
+    const binding = this.#activeEditor?.getStorageBinding()
+    return binding && isCloudBinding(binding) ? binding.containerId : undefined
+  }
+
   async listLibraries(): Promise<LibrarySummary[]> {
-    this.#summaries.value = await this.#catalog.listLibraries()
+    this.#summaries.value = await this.#catalog.listLibraries(this.#workspace())
     return this.#summaries.value
   }
 
@@ -129,13 +156,18 @@ export class LibraryService implements ComponentCatalog {
     enabledOnly?: boolean
   }): Promise<EnabledLibraryAsset[]> {
     const normalizedName = input.name?.trim().toLowerCase()
-    const libraries = await this.#catalog.listLibraries()
+    const libraries = await this.#catalog.listLibraries(this.#workspace())
     const assets: EnabledLibraryAsset[] = []
     for (const summary of libraries) {
       if (input.libraryId && input.libraryId !== summary.libraryId) continue
-      const revision = await this.#getRevision(summary.libraryId, summary.latestRevisionId)
-      const binding = this.#activeEditor?.graph.enabledLibraries.get(summary.libraryId)
+      const binding = this.#activeEditor
+        ? this.binding(this.#activeEditor, summary.libraryId, libraries)
+        : undefined
       if (input.enabledOnly && !binding?.enabled) continue
+      const revision = await this.#getRevision(
+        summary.libraryId,
+        input.enabledOnly && binding ? binding.revisionId : summary.latestRevisionId
+      )
       appendAll(
         assets,
         revision.manifest.assets
@@ -167,8 +199,7 @@ export class LibraryService implements ComponentCatalog {
   ): Promise<{ id: string; componentId: string }> {
     const editor = this.#activeEditor
     if (!editor) throw new Error('No active editor is bound to the library catalog')
-    const revisionId =
-      input.revisionId ?? editor.graph.enabledLibraries.get(input.libraryId)?.revisionId
+    const revisionId = input.revisionId ?? this.binding(editor, input.libraryId)?.revisionId
     if (!revisionId) throw new Error(`Library is not enabled: ${input.libraryId}`)
     const materialized = await this.materialize(editor, input.libraryId, revisionId, input.assetKey)
     let componentId = materialized.componentId
@@ -184,15 +215,29 @@ export class LibraryService implements ComponentCatalog {
   }
 
   async refresh(editor: EditorStore): Promise<void> {
+    const previous = this.#activeEditor
     this.#activeEditor = editor
+    const workspace = this.#workspace()
+    if (previous !== editor || this.#loadedWorkspace !== workspace) {
+      this.#summaries.value = []
+      this.#enabledAssets.value = []
+      this.#updates.value = []
+      this.#updateImpacts.value = new Map()
+    }
+    this.#loadedWorkspace = workspace
     this.#watch(editor)
     const read = ++this.#reads
-    const summaries = await this.#catalog.listLibraries()
+    const summaries = await this.#catalog.listLibraries(this.#workspace())
     if (read !== this.#reads) return
     this.#summaries.value = summaries
     const assets: EnabledLibraryAsset[] = []
-    for (const binding of editor.graph.enabledLibraries.values()) {
-      if (!binding.enabled) continue
+    const ids = new Set([
+      ...editor.graph.enabledLibraries.keys(),
+      ...summaries.filter((item) => item.defaultRevisionId).map((item) => item.libraryId)
+    ])
+    for (const id of ids) {
+      const binding = this.binding(editor, id, summaries)
+      if (!binding?.enabled) continue
       const revision = await this.#getRevision(binding.libraryId, binding.revisionId)
       appendAll(
         assets,
@@ -384,6 +429,12 @@ export class LibraryService implements ComponentCatalog {
       selectedAssetKeys: ReadonlySet<string>
     }
   ): Promise<ComponentLibraryRevision> {
+    function requireAuthor() {
+      const rights = editor.state.hostRestrictions
+      if (rights.readOnly || rights.layerEdits !== 'all')
+        throw new Error('Library publication requires edit access')
+    }
+    requireAuthor()
     const publication = readSourceLibraryPublication(editor.graph)
     let revision: ComponentLibraryRevision
     if (publication) {
@@ -395,6 +446,7 @@ export class LibraryService implements ComponentCatalog {
         name: input.name,
         description: input.description
       })
+      requireAuthor()
       revision = await this.#catalog.publishRevision({
         libraryId: revision.manifest.libraryId,
         name: revision.manifest.name,
@@ -425,7 +477,7 @@ export class LibraryService implements ComponentCatalog {
       catalogSource: this.catalogSource
     })
     this.#cacheRevision(revision)
-    this.#summaries.value = await this.#catalog.listLibraries()
+    this.#summaries.value = await this.#catalog.listLibraries(this.#workspace())
     return revision
   }
 
@@ -433,12 +485,15 @@ export class LibraryService implements ComponentCatalog {
     ensureLibraryAssetKeys(input.graph, input.assetIds)
     const revision = await this.#catalog.publishRevision(input)
     this.#cacheRevision(revision)
-    this.#summaries.value = await this.#catalog.listLibraries()
+    this.#summaries.value = await this.#catalog.listLibraries(this.#workspace())
     return revision
   }
 
   async enable(editor: EditorStore, libraryId: string, revisionId?: string): Promise<void> {
-    const revision = await this.#getRevision(libraryId, revisionId)
+    const approved = this.#summaries.value.find(
+      (item) => item.libraryId === libraryId
+    )?.defaultRevisionId
+    const revision = await this.#getRevision(libraryId, revisionId ?? approved)
     editor.updateEnabledLibraries((bindings) =>
       bindings.set(libraryId, {
         libraryId,
@@ -451,14 +506,24 @@ export class LibraryService implements ComponentCatalog {
 
   async disable(editor: EditorStore, libraryId: string): Promise<void> {
     editor.updateEnabledLibraries((bindings) => {
-      const binding = bindings.get(libraryId)
+      const binding = this.binding(editor, libraryId)
       if (binding) bindings.set(libraryId, { ...binding, enabled: false })
     })
     await this.refresh(editor)
   }
 
   async materialize(editor: EditorStore, libraryId: string, revisionId: string, assetKey: string) {
-    const revision = await this.#getRevision(libraryId, revisionId)
+    const listed = (await this.#catalog.listLibraries(this.#workspace())).find(
+      (l) => l.libraryId === libraryId
+    )
+    if (!listed) throw new Error('Library no longer available')
+    const latest = await this.#getRevision(libraryId, listed.latestRevisionId)
+    if (!latest.manifest.assets.some((a) => a.key === assetKey))
+      throw new Error('Asset no longer published')
+    const revision =
+      revisionId === listed.latestRevisionId
+        ? latest
+        : await this.#getRevision(libraryId, revisionId)
     const result = this.#materializeAsset(editor, revision, assetKey)
     editor.requestRender()
     return result
@@ -480,7 +545,7 @@ export class LibraryService implements ComponentCatalog {
   }
 
   async #getRevision(libraryId: string, revisionId?: string): Promise<ComponentLibraryRevision> {
-    if (revisionId) {
+    if (revisionId && this.catalogSource !== 'storage') {
       const cached = this.#revisionCache.get(this.#revisionCacheKey(libraryId, revisionId))
       if (cached) return cached
     }
@@ -490,6 +555,7 @@ export class LibraryService implements ComponentCatalog {
   }
 
   #cacheRevision(revision: ComponentLibraryRevision): void {
+    if (this.catalogSource === 'storage') return
     this.#revisionCache.set(
       this.#revisionCacheKey(revision.manifest.libraryId, revision.manifest.revisionId),
       revision

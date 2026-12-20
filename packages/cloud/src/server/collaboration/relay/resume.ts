@@ -6,6 +6,9 @@ const peerStateSchema = v.object({
   peerId: v.pipe(v.string(), v.uuid()),
   authorization: v.object({
     roomId: v.string(),
+    sessionId: v.optional(v.pipe(v.string(), v.uuid())),
+    shareId: v.optional(v.string()),
+    passDigest: v.optional(v.string()),
     documentId: v.pipe(v.string(), v.uuid()),
     roomEpoch: v.pipe(v.number(), v.integer(), v.minValue(0)),
     permission: v.picklist(['view', 'edit']),

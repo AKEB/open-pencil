@@ -7,6 +7,83 @@ import type { CloudObjectFetch as ObjectFetch, CloudTransferProgress } from './o
 
 const IMAGE_DOWNLOAD_CONCURRENCY = 6
 
+class LinkRefusedError extends Error {
+  override name = 'LinkRefusedError'
+}
+
+function sameRevision(a: DocumentDownload, b: DocumentDownload) {
+  return (
+    a.document.id === b.document.id &&
+    a.revisionId === b.revisionId &&
+    a.byteSize === b.byteSize &&
+    a.checksum === b.checksum &&
+    a.images.length === b.images.length &&
+    a.images.every((item, index) => {
+      const next = b.images.at(index)
+      return (
+        next?.name === item.name &&
+        next.byteSize === item.byteSize &&
+        next.checksum === item.checksum
+      )
+    })
+  )
+}
+
+// All six workers share the same authorization request, including a refusal.
+function revisionReader(
+  original: DocumentDownload,
+  fetch: ObjectFetch,
+  signal?: AbortSignal,
+  refresh?: () => Promise<DocumentDownload>
+) {
+  let current = original
+  let pending: Promise<DocumentDownload> | undefined
+  let failed = false
+  async function renew() {
+    if (!refresh) throw new LinkRefusedError('Expired download')
+    const next = await refresh()
+    signal?.throwIfAborted()
+    if (!sameRevision(original, next))
+      throw new Error('The requested Cloud revision changed during download')
+    current = next
+    pending = undefined
+    return next
+  }
+  const stopped = () => failed
+  function partAt(snapshot: DocumentDownload, index: number) {
+    const part = index < 0 ? snapshot : snapshot.images[index]
+    if (!part) throw new Error('Missing Cloud image')
+    return part
+  }
+  async function read(index: number) {
+    signal?.throwIfAborted()
+    if (failed) throw new Error('Transfer stopped')
+    const snapshot = current
+    const part = partAt(snapshot, index)
+    try {
+      if (refresh && Date.parse(part.download.expiresAt) <= Date.now())
+        throw new LinkRefusedError('Expired download')
+      return await fetchVerified(part.download, part, fetch, signal)
+    } catch (error) {
+      if (!refresh || !(error instanceof LinkRefusedError) || stopped()) throw error
+      signal?.throwIfAborted()
+      if (current === snapshot) await (pending ??= renew())
+      signal?.throwIfAborted()
+      if (stopped()) throw error
+      const fresh = partAt(current, index)
+      return fetchVerified(fresh.download, part, fetch, signal)
+    }
+  }
+  return async (index: number) => {
+    try {
+      return await read(index)
+    } catch (error) {
+      failed = true
+      throw error
+    }
+  }
+}
+
 /** An object's bytes from the store, checked against the size and checksum the server recorded. */
 async function fetchVerified(
   target: DocumentDownload['download'],
@@ -19,6 +96,10 @@ async function fetchVerified(
     headers: target.headers,
     signal
   })
+  if (response.status === 403 || response.status === 401) {
+    await response.body?.cancel()
+    throw new LinkRefusedError(`Cloud document download failed with HTTP ${response.status}`)
+  }
   if (!response.ok) throw new Error(`Cloud document download failed with HTTP ${response.status}`)
   const bytes = new Uint8Array(await response.arrayBuffer())
   if (
@@ -43,8 +124,13 @@ export function downloadCloudImage(
 export async function downloadCloudDocument(
   download: DocumentDownload,
   objectFetch: ObjectFetch,
-  options: { signal?: AbortSignal; onProgress?: (progress: CloudTransferProgress) => void } = {}
+  options: {
+    refresh?: () => Promise<DocumentDownload>
+    signal?: AbortSignal
+    onProgress?: (progress: CloudTransferProgress) => void
+  } = {}
 ): Promise<Uint8Array> {
+  const read = revisionReader(download, objectFetch, options.signal, options.refresh)
   const totalBytes = download.byteSize + sumBy(download.images, (image) => image.byteSize)
   let transferredBytes = 0
   options.onProgress?.({ transferredBytes, totalBytes })
@@ -54,14 +140,14 @@ export async function downloadCloudDocument(
     return bytes
   }
   const fetchImage = limitAsync(
-    async (image: DocumentDownload['images'][number]) => ({
+    async (image: DocumentDownload['images'][number], index: number) => ({
       name: image.name,
-      bytes: received(await fetchVerified(image.download, image, objectFetch, options.signal))
+      bytes: received(await read(index))
     }),
     IMAGE_DOWNLOAD_CONCURRENCY
   )
   const [lean, ...images] = await Promise.all([
-    fetchVerified(download.download, download, objectFetch, options.signal).then(received),
+    read(-1).then(received),
     ...download.images.map(fetchImage)
   ])
   return assembleCloudDocument(lean, images)

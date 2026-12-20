@@ -71,3 +71,17 @@ describe('parsePeer', () => {
     ).toMatchObject({ name: 'Fern', outline: undefined })
   })
 })
+
+test('malformed cursor messages do not hide the participant or their pointer', () => {
+  for (const text of [null, 42, '   ', 'a'.repeat(101)]) {
+    const cursor = agent.cursor
+    const peer = parsePeer(8, {
+      user,
+      cursor,
+      cursorNote: { text, pageId: cursor.pageId, expires: Date.now() + 1000 }
+    })
+    expect(peer?.name).toBe('Ana')
+    expect(peer?.cursor).toMatchObject(cursor)
+    expect(peer?.cursorNote).toBeUndefined()
+  }
+})

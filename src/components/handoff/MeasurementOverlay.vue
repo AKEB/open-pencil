@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 
+import { handoffProfile } from '@open-pencil/core'
 import { worldToScreen, type ViewportTransform } from '@open-pencil/core/geometry'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
 import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
@@ -8,7 +9,10 @@ import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 import { useEditorStore } from '@/app/editor/active-store'
 import { notes, categories } from '@/app/editor/handoff/annotations'
 import { anchors, dimension, measures, field } from '@/app/editor/handoff/measure'
-const props = defineProps<{ view: ViewportTransform }>()
+import Tip from '@/components/ui/overlay/Tip.vue'
+
+import CanvasOverlay from './CanvasOverlay'
+const { view: inputView } = defineProps<{ view: ViewportTransform }>()
 const store = useEditorStore()
 const dimensions = computed(() => {
   const g = store.graph,
@@ -26,8 +30,8 @@ const dimensions = computed(() => {
 })
 const lines = computed(() =>
   dimensions.value.map((d) => {
-    const a = worldToScreen(props.view, d.from),
-      b = worldToScreen(props.view, d.to)
+    const a = worldToScreen(inputView, d.from),
+      b = worldToScreen(inputView, d.to)
     const dx = !d.horizontal && !d.gap ? -16 : 0,
       dy = d.horizontal && !d.gap ? -16 : 0
     return { x: a.x + dx, y: a.y + dy, u: b.x + dx, v: b.y + dy, h: d.horizontal, value: d.value }
@@ -46,9 +50,7 @@ const drag = ref<{
   maxY: number
   pointer: number
 }>()
-const writable = computed(
-  () => !store.state.hostRestrictions.readOnly && store.state.hostRestrictions.layerEdits === 'all'
-)
+const writable = computed(() => handoffProfile(store.state).annotate)
 const callouts = useSceneComputed(() => {
   const g = store.graph
   const list = []
@@ -57,7 +59,7 @@ const callouts = useSceneComputed(() => {
     const n = g.getNode(id)
     if (!n || !n.visible || g.pageOf(id) !== store.state.currentPageId) continue
     const b = getAxisAlignedWorldBounds(n, g)
-    const p = worldToScreen(props.view, { x: b.x + b.width, y: b.y })
+    const p = worldToScreen(inputView, { x: b.x + b.width, y: b.y })
     let index = 0
     for (const [key, note] of notes(n)) {
       const offset = note.offset ?? { x: 12, y: index * 64 }
@@ -70,8 +72,8 @@ const callouts = useSceneComputed(() => {
         offset,
         text: note.text || note.pins.join(', '),
         color: palette.get(note.category)?.color ?? '#7254d5',
-        left: p.x + offset.x * props.view.zoom + (move?.dx ?? 0),
-        top: p.y + offset.y * props.view.zoom + (move?.dy ?? 0)
+        left: p.x + offset.x * inputView.zoom + (move?.dx ?? 0),
+        top: p.y + offset.y * inputView.zoom + (move?.dy ?? 0)
       })
     }
   }
@@ -115,8 +117,8 @@ function finish(e: PointerEvent) {
   const note = node && notes(node).get(d.key)
   if (!note || !item) return
   const offset = {
-    x: item.offset.x + d.dx / props.view.zoom,
-    y: item.offset.y + d.dy / props.view.zoom
+    x: item.offset.x + d.dx / inputView.zoom,
+    y: item.offset.y + d.dy / inputView.zoom
   }
   store.writeHandoff([
     { id: d.id, key: `note:${d.key.slice(5)}`, value: JSON.stringify({ ...note, offset }) }
@@ -124,7 +126,7 @@ function finish(e: PointerEvent) {
 }
 </script>
 <template>
-  <svg
+  <CanvasOverlay
     v-if="lines.length"
     data-test-id="dev-dimensions"
     class="pointer-events-none absolute inset-0 size-full"
@@ -146,10 +148,10 @@ function finish(e: PointerEvent) {
         </text>
       </g>
     </g>
-  </svg>
+  </CanvasOverlay>
   <div v-if="callouts.length" class="pointer-events-none absolute inset-0 overflow-hidden">
     <template v-for="c in callouts" :key="c.id + c.key">
-      <svg class="absolute inset-0 size-full">
+      <CanvasOverlay class="absolute inset-0 size-full">
         <line
           :x1="c.p.x"
           :y1="c.p.y"
@@ -158,29 +160,30 @@ function finish(e: PointerEvent) {
           :stroke="c.color"
           stroke-width="2"
         />
-      </svg>
-      <div
-        data-test-id="note-callout"
-        :title="c.text"
-        class="absolute line-clamp-3 w-44 rounded border-l-4 bg-panel p-1 text-xs text-surface shadow-md"
-        :class="
-          writable && c.key.startsWith('note:')
-            ? 'pointer-events-auto cursor-grab touch-none select-none'
-            : ''
-        "
-        :style="{
-          left: c.left + 'px',
-          top: c.top + 'px',
-          borderColor: c.color,
-          overflowWrap: 'anywhere'
-        }"
-        @pointerdown.stop="start($event, c.id, c.key)"
-        @pointermove.stop="move"
-        @pointerup.stop="finish"
-        @pointercancel="drag = undefined"
+      </CanvasOverlay>
+      <Tip as-child :label="c.text"
+        ><div
+          data-test-id="note-callout"
+          class="absolute line-clamp-3 w-44 rounded border-s-4 bg-panel p-1 text-xs text-surface shadow-md"
+          :class="
+            writable && c.key.startsWith('note:')
+              ? 'pointer-events-auto cursor-grab touch-none select-none'
+              : ''
+          "
+          :style="{
+            left: c.left + 'px',
+            top: c.top + 'px',
+            borderColor: c.color,
+            overflowWrap: 'anywhere'
+          }"
+          @pointerdown.stop="start($event, c.id, c.key)"
+          @pointermove.stop="move"
+          @pointerup.stop="finish"
+          @pointercancel="drag = undefined"
+        >
+          {{ c.text }}
+        </div></Tip
       >
-        {{ c.text }}
-      </div>
     </template>
   </div>
 </template>

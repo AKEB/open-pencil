@@ -87,6 +87,9 @@ export default defineConfig({
         '**/*.webkit.spec.ts',
         '**/editor/handoff.spec.ts',
         '**/editor/pilot.spec.ts',
+        '**/editor/delivery.spec.ts',
+        '**/editor/input.spec.ts',
+        '**/editor/controller.spec.ts',
         '**/design/panel.spec.ts',
         '**/design/retained-panel.spec.ts',
         '**/export/basic.spec.ts',
@@ -124,6 +127,7 @@ export default defineConfig({
             cwd: import.meta.dirname,
             url: origin,
             env: {
+              VITE_MGLABS_TEAM_FONTS: 'on',
               OPENPENCIL_DEV_ORIGIN: origin,
               OPENPENCIL_DEV_MCP_PORT: mcpPort,
               PORTLESS_URL: ''

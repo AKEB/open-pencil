@@ -12,6 +12,8 @@ import {
 } from '#cloud/server'
 import { testClient } from 'hono/testing'
 
+import { expectDefined } from '@open-pencil/test-support/assert'
+
 const config = parseCloudServerConfig({
   deployment: 'self-hosted',
   publicURL: 'http://localhost:8787',
@@ -249,4 +251,91 @@ describe('Cloud workspace routes', () => {
       await runtime.close()
     }
   })
+})
+
+test('a deployment can reserve new teams for administrators without granting the same power to team owners', async () => {
+  const runtime = await createCloudTestDatabase()
+  try {
+    let actor: CloudActor = alice
+    const app = createCloudApp({
+      config: { ...config, workspaceCreation: 'admins' },
+      database: runtime.database,
+      objects: createMemoryObjectStore().store,
+      auth: createBetterAuthAdapter(config, runtime.database),
+      resolveSession: async () => actor,
+      resolveIdentity: async () => actor
+    })
+    const api = contractClient(app)
+    const client = testClient(app)
+    await client.api.account.status.$get()
+    expect((await api.workspaces.list()).workspaces).toHaveLength(0)
+    const create = () => outcome(api.workspaces.create({ body: { name: 'Design' } }))
+    expect(await create()).toMatchObject({ status: 403 })
+    actor = { ...alice, deploymentRole: 'admin' }
+    expect(await create()).toBe('ok')
+    actor = alice
+    expect((await api.workspaces.list()).workspaces[0]?.owner).toBe(true)
+    expect(await create()).toMatchObject({ status: 403 })
+    actor = bob
+    expect((await api.workspaces.list()).workspaces).toEqual([])
+  } finally {
+    await runtime.close()
+  }
+})
+
+test('a self-hosted team can isolate two projects, delegate administration, and keep 250 invitation-only viewers read-only', async () => {
+  const runtime = await createCloudTestDatabase()
+  const { database } = runtime
+  try {
+    let actor = alice
+    const app = createCloudApp({
+      config,
+      database,
+      auth: createBetterAuthAdapter(config, database),
+      objects: createMemoryObjectStore().store,
+      resolveSession: async () => actor
+    })
+    const api = contractClient(app)
+    const create = async (name: string) =>
+      (await api.workspaces.create({ body: { name } })).workspace.id
+    const studio = await create('Studio')
+    const finance = await create('Finance')
+    const details = async (workspaceId: string) =>
+      outcome(api.workspaces.get({ params: { workspaceId } }))
+    const people = Array.from({ length: 250 }, (_, index) => ({
+      userId: 'visitor-' + index,
+      workspaceId: studio,
+      role: 'viewer' as const
+    }))
+    await database
+      .insertInto('workspaceMember')
+      .values([...people, { workspaceId: studio, userId: bob.userId, role: 'admin' }])
+      .execute()
+    actor = bob
+    const renamed = await api.workspaces.rename({
+      params: { workspaceId: studio },
+      body: { name: 'Product' }
+    })
+    expect(renamed.workspace.name).toBe('Product')
+    expect(await details(finance)).toMatchObject({ status: 404 })
+    for (const { userId } of [0, 125, 249].map((i) => expectDefined(people[i]))) {
+      actor = { userId, name: 'Guest', email: userId + '@example.com' }
+      expect((await api.workspaces.list()).workspaces).toMatchObject([
+        { id: studio, role: 'viewer', name: 'Product' }
+      ])
+      expect(await details(finance)).toMatchObject({ status: 404 })
+      expect(
+        await outcome(
+          api.workspaces.rename({ params: { workspaceId: studio }, body: { name: 'Public' } })
+        )
+      ).toMatchObject({ status: 403 })
+      expect(
+        await outcome(
+          api.documents.create({ params: { workspaceId: studio }, body: { name: 'Copy' } })
+        )
+      ).toMatchObject({ status: 403 })
+    }
+  } finally {
+    await runtime.close()
+  }
 })

@@ -4,6 +4,9 @@ schema_version = 2
 mode = "self-hosted"
 public_url = "http://localhost:8787"
 indexing = "deny"
+# Log proxy session issuance and signed-in document access/download grants by ID.
+# Review employee privacy, event volume and retention before enabling.
+# audit_access = true
 # The server serves the editor itself, and its links point there. Trust any other editor origin
 # that connects to it, such as a development build.
 # trusted_origins = ["https://editor.example.com"]
@@ -162,6 +165,8 @@ transport = "none"
 # Set [authentication.trusted_proxies] headers first and let only the proxy reach the server: the
 # gallery is rate-limited by client IP, and a request without the header has none.
 # [community]
+# Public names for trusted publishers, keyed by their private Cloud user ID.
+# publishers = { "efdd942a-84a6-49bc-ad95-61526941568c" = "Studio Alba" }
 # workspace = "0f6b1c1e-6a8e-4b8e-9a4f-3c2d1e0f9a8b"
 # The gallery document this server names as its tour, for clients that ask it. The OpenPencil app
 # and openpencil.dev take theirs from the official server, whatever this one names.
@@ -208,6 +213,8 @@ maximum_bytes = 1_099_511_627_776
 
 # Links work for people signed in to the server; guests are people who follow them without.
 [entitlements.sharing]
+# Require passwords for share links and invitations to guest presentations.
+require_password = false
 links = true
 guest_view = true
 guest_edit = false

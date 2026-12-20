@@ -23,6 +23,9 @@ export type PPTXRasterize = (
 ) => Promise<Uint8Array | null>
 
 export interface PPTXExportOptions {
+  /** Presenter copies only. Audience exports omit notes and skipped slides. */
+  includeSpeakerNotes?: boolean
+  includeSkippedSlides?: boolean
   /** Raster scale for fallback images. Defaults to 2. */
   fallbackScale?: number
   /**

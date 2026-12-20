@@ -6,6 +6,7 @@ import { materializeLibraryAsset, MemoryLibraryCatalog } from '@open-pencil/core
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
 import { recordInstanceOverride } from '@open-pencil/scene-graph/instances'
 import { createDeferred } from '@open-pencil/std/async'
+import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { setActiveEditorStore } from '@/app/editor/active-store'
 import { createEditorStore, type EditorStore } from '@/app/editor/session'
@@ -333,4 +334,137 @@ test('a read of the libraries that finishes after a newer one leaves the newer o
 
   expect(service.enabledAssets.value).toEqual([])
   expect(service.updates.value).toEqual([])
+})
+
+test('retiring a button blocks new placement from stale search results and keeps existing checkout copy', async () => {
+  const { graph, instance, editor, service, catalog, latest } = await updatable()
+  const replacement = source(100, 'Replacement')
+  const button = expectDefined(
+    Array.from(replacement.getAllNodes()).find((n) => n.componentKey === 'button')
+  )
+  replacement.updateNode(button.id, { componentKey: 'next', name: 'New button' })
+  await catalog.publishRevision({
+    libraryId: 'library',
+    name: 'Library',
+    graph: replacement,
+    previousRevisionId: latest,
+    publishedAt: '2027-01-01T00:00:00Z'
+  })
+  await expect(service.materialize(editor, 'library', latest, 'button')).rejects.toThrow(
+    'no longer published'
+  )
+  expect(graph.getChildren(instance.id)[0]?.text).toBe('Hello')
+})
+
+test('the checkout team adopts a wider button, the other team stays on the old one, both keep their labels and hidden icons after reopening', async () => {
+  const { initCodec } = await import('@open-pencil/kiwi/fig/codec')
+  const { parseFigFile, exportFigFile } = await import('@open-pencil/core/io/formats/fig')
+  await initCodec()
+  const design = source(80, 'Order')
+  const button = expectDefined([...design.getAllNodes()].find((n) => n.componentKey === 'button'))
+  design.createNode('RECTANGLE', button.id, { name: 'Icon', width: 12, height: 12 })
+  const catalog = new MemoryLibraryCatalog()
+  const first = await catalog.publishRevision({
+    libraryId: 'buttons',
+    name: 'Checkout',
+    graph: design
+  })
+  const a = new SceneGraph(),
+    b = new SceneGraph()
+  function place(g: SceneGraph, caption: string) {
+    const { componentId } = materializeLibraryAsset(g, first, 'button')
+    const node = expectDefined(g.createInstance(componentId, g.getPages()[0].id))
+    const [label, icon] = g.getChildren(node.id)
+    g.updateNode(label.id, { text: caption })
+    recordInstanceOverride(g, label.id, ['text'])
+    g.updateNode(icon.id, { visible: false })
+    recordInstanceOverride(g, icon.id, ['visible'])
+    return node.id
+  }
+  const placed = place(a, 'Pay')
+  place(b, 'Reserve')
+  widen(design, button)
+  await catalog.publishRevision({
+    libraryId: 'buttons',
+    name: 'Checkout',
+    graph: design,
+    previousRevisionId: first.manifest.revisionId
+  })
+  const service = new LibraryService(catalog)
+  const editor = createEditorStore(a)
+  await service.listLibraries()
+  await service.refresh(editor)
+  await service.applyUpdate(editor, 'buttons')
+  expect(a.getNode(placed)?.width).toBe(120)
+  editor.undo.undo()
+  expect(a.getNode(placed)?.width).toBe(80)
+  editor.undo.redo()
+  for (const [g, width, caption] of [
+    [a, 120, 'Pay'],
+    [b, 80, 'Reserve']
+  ] as const) {
+    const copy = await parseFigFile((await exportFigFile(g)).slice().buffer)
+    const node = expectDefined([...copy.getAllNodes()].find((n) => n.type === 'INSTANCE'))
+    expect(node.width).toBe(width)
+    const kids = copy.getChildren(node.id)
+    expect(kids.find((n) => n.name === 'Label')?.text).toBe(caption)
+    expect(kids.find((n) => n.name === 'Icon')?.visible).toBe(false)
+  }
+})
+
+test('a speaker uses the same library on two slides and retains two local titles after an update, undo and reopening', async () => {
+  const { createDocumentGraph } = await import('@open-pencil/core')
+  const { initCodec } = await import('@open-pencil/kiwi/fig/codec')
+  const { parseFigFile, exportFigFile } = await import('@open-pencil/core/io/formats/fig')
+  const { createSlide, slideRows } = await import('@open-pencil/scene-graph/slides')
+  await initCodec()
+  const graph = createDocumentGraph('slides', 'light')
+  const page = graph.getPages()[0].id
+  const cover = slideRows(graph, page)[0][0]
+  const contents = createSlide(graph, expectDefined(cover.parentId))
+  const library = source(80, 'Old')
+  const catalog = new MemoryLibraryCatalog()
+  const first = await catalog.publishRevision({
+    libraryId: 'titles',
+    name: 'Titles',
+    graph: library,
+    publishedAt: '2026-01-01T00:00:00Z'
+  })
+  const { componentId } = materializeLibraryAsset(graph, first, 'button')
+  const labels = ['Revenue', 'Expenses']
+  const instances = [cover, contents].map((slide, i) => {
+    const instance = expectDefined(graph.createInstance(componentId, slide.id))
+    const heading = graph.getChildren(instance.id)[0]
+    graph.updateNode(heading.id, { text: labels[i] })
+    recordInstanceOverride(graph, heading.id, ['text'])
+    return instance.id
+  })
+  widen(library, expectDefined([...library.getAllNodes()].find((n) => n.componentKey === 'button')))
+  await catalog.publishRevision({
+    libraryId: 'titles',
+    name: 'Titles',
+    graph: library,
+    previousRevisionId: first.manifest.revisionId,
+    publishedAt: '2026-01-02T00:00:00Z'
+  })
+  const service = new LibraryService(catalog)
+  const editor = createEditorStore(graph)
+  await service.listLibraries()
+  await service.refresh(editor)
+  await service.applyUpdate(editor, 'titles')
+  const widths = () => instances.map((id) => graph.getNode(id)?.width)
+  expect(widths()).toEqual([120, 120])
+  editor.undo.undo()
+  expect(widths()).toEqual([80, 80])
+  editor.undo.redo()
+  const saved = await parseFigFile((await exportFigFile(graph)).slice().buffer)
+  const slides = slideRows(saved, saved.getPages()[0].id).flat()
+  expect(slides).toHaveLength(2)
+  expect(
+    slides.map((slide) => {
+      const instance = expectDefined(saved.getChildren(slide.id).find((n) => n.type === 'INSTANCE'))
+      expect(instance.width).toBe(120)
+      return saved.getChildren(instance.id).find((n) => n.name === 'Label')?.text
+    })
+  ).toEqual(labels)
 })

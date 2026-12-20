@@ -97,7 +97,8 @@ function configuredRelay(
     ...relayDocumentLookups(
       database,
       createConfiguredCloudPolicy(config, database),
-      config.deployment
+      config.deployment,
+      config.shareLifetimeDays
     )
   })
 }

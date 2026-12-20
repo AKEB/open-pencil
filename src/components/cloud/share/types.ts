@@ -11,5 +11,14 @@ export type ShareMember = {
 }
 
 export type ShareLinkState =
-  | { access: 'restricted' }
-  | { access: 'link'; permission: SharePermission; copyable: boolean }
+  | { access: 'restricted'; revokeId?: string }
+  | {
+      access: 'link'
+      permission: SharePermission
+      copyable: boolean
+      shareId?: string
+      expiresAt?: string | null
+      durationMinutes?: number
+      password?: string
+      protected?: boolean
+    }

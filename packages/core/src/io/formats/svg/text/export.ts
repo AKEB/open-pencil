@@ -7,8 +7,8 @@ import {
   type SVGColorProfiles,
   type SVGExportContext
 } from '#core/io/formats/svg/defs'
-import { svg, type SVGNode } from '#core/io/formats/svg/node'
-import { round } from '#core/io/formats/svg/paths'
+import { svgElement, svg, type SVGNode } from '#core/io/formats/svg/node'
+import { geometryBlobToSVGPath, round } from '#core/io/formats/svg/paths'
 import {
   explicitNewlineLines,
   laidOutTextSpans,
@@ -118,12 +118,39 @@ function renderUnmeasuredText(
   return svg('text', { x, y, ...attrs }, shownText(node))
 }
 
+// Preserve the baseline, resize and em transforms used by the canvas. Normal
+// SVG text layout would flatten a curved label on machines without its font.
+function pathLabel(node: SceneNode, fill: string | null, opacity?: number) {
+  if (!node.textPathData || !node.derivedTextGlyphs?.length || node.styleRuns.length) return null
+  const outlines: SVGNode[] = []
+  for (const glyph of node.derivedTextGlyphs) {
+    const d = geometryBlobToSVGPath(glyph.commandsBlob, 6)
+    if (!d) continue
+    const angle = (-(glyph.rotation ?? 0) * 180) / Math.PI
+    const transform = [
+      'translate(' + glyph.x + ' ' + glyph.y + ')',
+      'scale(' + (glyph.scaleX ?? 1) + ' ' + (glyph.scaleY ?? 1) + ')',
+      'rotate(' + angle + ')',
+      'scale(' + glyph.fontSize + ' ' + -glyph.fontSize + ')'
+    ].join(' ')
+    outlines.push(svg('path', { d, transform }))
+  }
+  if (!outlines.length) return null
+  return svgElement(
+    'g',
+    { 'aria-label': shownText(node), fill: fill ?? undefined, 'fill-opacity': opacity },
+    outlines
+  )
+}
+
 export function renderTextNode(
   node: SceneNode,
   fillAttr: string | null,
   ctx: SVGExportContext,
   fillOpacity?: number
 ): SVGNode {
+  const label = pathLabel(node, fillAttr, fillOpacity)
+  if (label) return label
   const { colors, textLayout } = ctx
   const direction = resolveNodeTextDirection(node)
   const lines = textLayout ? textLayout(node) : null

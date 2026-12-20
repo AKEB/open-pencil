@@ -17,7 +17,6 @@ import {
   INVITATION_SECRET_BYTES,
   spendInvitationBudget
 } from '#cloud/server/invitations'
-import { lockStorageAllowance } from '#cloud/server/quota/storage'
 import {
   invitationMatchesActor,
   invitationTokenIsActive,
@@ -31,55 +30,22 @@ import type { Kysely, Transaction } from 'kysely'
 
 import { randomHex } from '@open-pencil/std/random'
 
-/** The workspace does not exist, or the person is not a member of it. */
-export class WorkspaceNotFoundError extends Error {
-  constructor() {
-    super('Workspace not found')
-    this.name = 'WorkspaceNotFoundError'
-  }
-}
-
-/** Only a workspace's administrators may do this. */
-export class WorkspaceForbiddenError extends Error {
-  constructor() {
-    super('Workspace administrators only')
-    this.name = 'WorkspaceForbiddenError'
-  }
-}
-
-/** The change would leave a workspace with members but no administrator. */
-export class WorkspaceLastAdminError extends Error {
-  constructor() {
-    super('A workspace needs an administrator')
-    this.name = 'WorkspaceLastAdminError'
-  }
-}
-
-/**
- * A workspace still holds documents: live ones, or deleted ones kept until cleanup removes their
- * files, which deleting the workspace now would leave behind in object storage.
- */
-export class WorkspaceNotEmptyError extends Error {
-  constructor(readonly reason: 'documents' | 'pending-cleanup') {
-    super('Workspace still holds documents')
-    this.name = 'WorkspaceNotEmptyError'
-  }
-}
-
-/** The person invited already belongs to the workspace. */
-export class WorkspaceAlreadyMemberError extends Error {
-  constructor() {
-    super('Already a member of this workspace')
-    this.name = 'WorkspaceAlreadyMemberError'
-  }
-}
-
-/** The invitation is unknown, used, withdrawn, expired, or meant for someone else. */
-export class WorkspaceInvitationInvalidError extends Error {
-  constructor() {
-    super('Workspace invitation is not valid')
-    this.name = 'WorkspaceInvitationInvalidError'
-  }
+import {
+  WorkspaceNotFoundError,
+  WorkspaceForbiddenError,
+  WorkspaceLastAdminError,
+  WorkspaceNotEmptyError,
+  WorkspaceAlreadyMemberError,
+  WorkspaceInvitationInvalidError
+} from './errors'
+import { handOverOwnership } from './ownership'
+export {
+  WorkspaceNotFoundError,
+  WorkspaceForbiddenError,
+  WorkspaceLastAdminError,
+  WorkspaceNotEmptyError,
+  WorkspaceAlreadyMemberError,
+  WorkspaceInvitationInvalidError
 }
 
 export type WorkspaceMemberServiceOptions = {
@@ -110,45 +76,6 @@ function invitationContract(row: {
     invitedAt: dateString(row.invitedAt) ?? '',
     expiresAt: dateString(row.expiresAt) ?? ''
   }
-}
-
-/**
- * Passes the workspace to its longest-standing other admin when its owner leaves or stops being
- * an admin, so its limits come from someone still running it. The last-admin guard keeps one.
- */
-export async function handOverOwnership(
-  database: Transaction<CloudDatabase>,
-  workspaceId: string,
-  leavingUserId: string
-): Promise<void> {
-  const workspace = await database
-    .selectFrom('workspace')
-    .select('ownerId')
-    .where('id', '=', workspaceId)
-    // Changing the owner changes no key, so a reservation's foreign-key check on this row is
-    // never kept waiting behind it while the transfer waits for that reservation's lock.
-    .forNoKeyUpdate()
-    .executeTakeFirstOrThrow()
-  if (workspace.ownerId !== leavingUserId) return
-  const successor = await database
-    .selectFrom('workspaceMember')
-    .select('userId')
-    .where('workspaceId', '=', workspaceId)
-    .where('role', '=', 'admin')
-    .where('userId', '!=', leavingUserId)
-    .orderBy('createdAt')
-    .orderBy('userId')
-    .executeTakeFirst()
-  if (!successor) return
-  // Reservations count this workspace under its owner's lock: hold both owners', in one order.
-  for (const owner of [leavingUserId, successor.userId].toSorted()) {
-    await lockStorageAllowance(database, owner)
-  }
-  await database
-    .updateTable('workspace')
-    .set({ ownerId: successor.userId, updatedAt: new Date() })
-    .where('id', '=', workspaceId)
-    .execute()
 }
 
 async function adminCount(database: WorkspaceDatabase, workspaceId: string): Promise<number> {
@@ -187,6 +114,25 @@ export function createWorkspaceMemberService(
   database: Kysely<CloudDatabase>,
   options: WorkspaceMemberServiceOptions
 ) {
+  async function audit(
+    tx: Transaction<CloudDatabase>,
+    actorUserId: string,
+    subjectId: string,
+    action: string,
+    metadata: Record<string, unknown>
+  ) {
+    await tx
+      .insertInto('adminAuditEvent')
+      .values({
+        id: crypto.randomUUID(),
+        actorUserId,
+        subjectId,
+        action,
+        subjectType: 'user',
+        metadata
+      })
+      .execute()
+  }
   /** The workspace's owner as `database` sees it, inside the change's transaction. */
   async function ownerIn(database: WorkspaceDatabase, workspaceId: string): Promise<string | null> {
     const workspace = await database
@@ -407,6 +353,42 @@ export function createWorkspaceMemberService(
       if (Number(result.numUpdatedRows) === 0) throw new WorkspaceNotFoundError()
     },
 
+    async transfer(
+      userId: string,
+      primary: string,
+      memberId: string,
+      additional: string[] = []
+    ): Promise<void> {
+      const scopes = [primary, ...additional].sort()
+      if (new Set(scopes).size !== scopes.length) throw new WorkspaceForbiddenError()
+      for (const workspaceId of scopes)
+        await requireAccess(userId, workspaceId, { workspace: ['manage-members'] })
+      if (!memberId || userId === memberId) throw new WorkspaceForbiddenError()
+      await database.transaction().execute(async (transaction) => {
+        const recipient = await transaction
+          .selectFrom('user')
+          .select(['id', 'banned', 'banExpires'])
+          .where('id', '=', memberId)
+          .executeTakeFirst()
+        if (
+          !recipient ||
+          (recipient.banned &&
+            (!recipient.banExpires || new Date(recipient.banExpires).getTime() > Date.now()))
+        )
+          throw new WorkspaceForbiddenError()
+        for (const workspaceId of scopes) {
+          const successor = await lockedMember(transaction, workspaceId, memberId)
+          if (successor.role !== 'admin') throw new WorkspaceForbiddenError()
+          await handOverOwnership(transaction, workspaceId, userId, memberId)
+          await audit(transaction, userId, memberId, 'workspace.owner-transferred', {
+            workspaceId,
+            from: userId,
+            to: memberId
+          })
+        }
+      })
+      seatsChanged([userId, memberId])
+    },
     async updateRole(
       userId: string,
       workspaceId: string,
@@ -427,6 +409,12 @@ export function createWorkspaceMemberService(
           .where('userId', '=', memberId)
           .execute()
         if (role !== 'admin') await handOverOwnership(transaction, workspaceId, memberId)
+        if (member.role !== role)
+          await audit(transaction, userId, memberId, 'workspace.role-changed', {
+            workspaceId,
+            from: member.role,
+            to: role
+          })
         return [before, await ownerIn(transaction, workspaceId)]
       })
       seatsChanged(owners)
@@ -451,6 +439,12 @@ export function createWorkspaceMemberService(
         if (documents.some((document) => document.deletedAt === null)) {
           throw new WorkspaceNotEmptyError('documents')
         }
+        const child = await transaction
+          .selectFrom('studioTeam')
+          .where('parentId', '=', workspaceId)
+          .select('workspaceId')
+          .executeTakeFirst()
+        if (child) throw new WorkspaceNotEmptyError('documents')
         if (documents.length > 0) throw new WorkspaceNotEmptyError('pending-cleanup')
         await transaction.deleteFrom('workspace').where('id', '=', workspaceId).execute()
         return workspace.ownerId
@@ -476,7 +470,24 @@ export function createWorkspaceMemberService(
           .where('workspaceId', '=', workspaceId)
           .where('userId', '=', memberId)
           .execute()
+        // Membership must not silently fall back to a direct invitation accepted before joining.
+        const now = new Date()
+        await transaction
+          .updateTable('documentGrant')
+          .set({ revokedAt: now, updatedAt: now })
+          .where('userId', '=', memberId)
+          .where('revokedAt', 'is', null)
+          .where(
+            'documentId',
+            'in',
+            transaction.selectFrom('document').select('id').where('workspaceId', '=', workspaceId)
+          )
+          .execute()
         await handOverOwnership(transaction, workspaceId, memberId)
+        await audit(transaction, userId, memberId, 'workspace.member-removed', {
+          workspaceId,
+          role: member.role
+        })
         return [before, await ownerIn(transaction, workspaceId)]
       })
       seatsChanged(owners)

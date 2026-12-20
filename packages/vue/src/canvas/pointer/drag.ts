@@ -139,7 +139,7 @@ export function moveCanvasDrag(
   }
 
   if (d.type === 'pencil-drag') {
-    handlePencilDragMove(cx, cy, e.shiftKey, editor)
+    handlePencilDragMove(cx, cy, e.shiftKey, editor, e)
     return
   }
 

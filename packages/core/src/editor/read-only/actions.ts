@@ -155,6 +155,7 @@ export const READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'flushNudge',
   'penCancel',
   'pencilCancel',
+  'readPencilNib',
 
   // Canvas, layout, and document lifecycle
   'beginInteractiveEdit',

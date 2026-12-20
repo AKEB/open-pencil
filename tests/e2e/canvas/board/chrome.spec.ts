@@ -9,6 +9,9 @@ const sticky = stickyDriver(() => editor.page)
 test.beforeEach(async () => {
   await editor.page.keyboard.press('Escape')
   await board.open()
+  // Hiding the layers panel recentres the canvas by its width. Set the test origin after that resize.
+  await expect(editor.page.getByTestId('editor-show-ui')).toBeVisible()
+  await editor.canvas.waitForRender()
   await sticky.showOrigin()
 })
 
@@ -24,8 +27,19 @@ async function lastNote() {
   return note
 }
 
+async function boardPoint(x: number, y: number) {
+  await editor.canvas.waitForRender()
+  return editor.page.evaluate(
+    ({ x, y }) => {
+      const state = window.openPencil?.getStore?.()?.state
+      if (!state) throw new Error('Board was closed')
+      return { x: x * state.zoom + state.panX, y: y * state.zoom + state.panY }
+    },
+    { x, y }
+  )
+}
 async function selectNoteAt(x: number, y: number) {
-  const point = sticky.point(x, y)
+  const point = await boardPoint(x, y)
   await editor.canvas.click(point.x, point.y)
   await editor.canvas.waitForRender()
 }
@@ -96,13 +110,20 @@ test('the controls step aside while a note is dragged', async () => {
 
   const box = await editor.canvas.canvas.boundingBox()
   if (!box) throw new Error('Missing canvas')
-  const start = sticky.point(320, 220)
+  const note = await lastNote()
+  const start = await boardPoint(320, 220)
+  const end = await boardPoint(400, 260)
   await editor.page.mouse.move(box.x + start.x, box.y + start.y)
   await editor.page.mouse.down()
-  await editor.page.mouse.move(box.x + start.x + 80, box.y + start.y + 40, { steps: 4 })
+  await editor.page.mouse.move(box.x + end.x, box.y + end.y, { steps: 4 })
   await expect(toolbar()).toHaveCount(0)
   await editor.page.mouse.up()
   await expect(toolbar()).toBeVisible()
+  const moved = await lastNote()
+  expect(moved.id).toBe(note.id)
+  // A board snaps the resulting top-left corner to its 16-unit grid.
+  expect(moved.x).toBe(Math.round((note.x + 80) / 16) * 16)
+  expect(moved.y).toBe(Math.round((note.y + 40) / 16) * 16)
 })
 
 test('with the panels open, the note is edited from them instead', async () => {
@@ -119,4 +140,83 @@ test('the AI chat floats over the canvas alone', async () => {
   await expect(editor.page.getByTestId('floating-chat')).toBeVisible()
   await editor.page.getByTestId('floating-chat-close').click()
   await expect(editor.page.getByTestId('floating-chat')).toHaveCount(0)
+})
+
+test('a team saves a custom colour, applies it to a different sticky and adds a code sample', async () => {
+  const { page } = editor
+  await sticky.add([
+    { x: 300, y: 200, text: 'Owner' },
+    { x: 650, y: 200, text: 'Reviewer' }
+  ])
+  await selectNoteAt(320, 220)
+  const tools = toolbar().getByRole('button', { name: 'Board tools' })
+  await expect(toolbar()).toHaveAttribute('data-kind', 'sticky')
+  await expect(tools).toBeVisible()
+  await tools.click()
+  await openMenu().getByLabel('New colour').fill('#aabbee')
+  await openMenu().getByRole('button', { name: 'Save colour' }).click()
+  await page.keyboard.press('Escape')
+  await selectNoteAt(680, 220)
+  await tools.click()
+  await openMenu().getByRole('button', { name: 'Apply #aabbee' }).click()
+  await expect.poll(async () => (await lastNote()).fill).toBe('#aabbee')
+  await tools.click()
+  const sample = 'def price():\n\treturn "</script>"  '
+  await openMenu().getByLabel('Source code').fill(sample)
+  await openMenu().getByRole('button', { name: 'Insert code' }).click()
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const s = window.openPencil?.getStore?.()
+        return s?.graph.getChildren(s.state.currentPageId).find((n) => n.type === 'TEXT')?.text
+      })
+    )
+    .toBe(sample)
+  await tools.click()
+  await expect(openMenu().getByLabel('Source code')).toHaveValue(sample)
+  await openMenu().getByLabel('Language').selectOption('Python')
+  await openMenu().getByRole('button', { name: 'Update code' }).click()
+  await tools.click()
+  await expect(openMenu().getByLabel('Language')).toHaveValue('Python')
+  await openMenu().getByRole('button', { name: 'Copy code' }).click()
+  await expect(openMenu().getByRole('button', { name: 'Copied' })).toBeVisible()
+  await openMenu().getByLabel('Source code').fill('')
+  await openMenu().getByLabel('Source code').press('ControlOrMeta+v')
+  await expect(openMenu().getByLabel('Source code')).toHaveValue(sample)
+})
+
+test('the workshop owner previews quoted orders, corrects a malformed import and sorts whole rows before placing', async () => {
+  const page = editor.page
+  await sticky.add([{ x: 300, y: 200, text: 'Order', author: 'Owner' }])
+  await selectNoteAt(320, 220)
+  await toolbar().getByRole('button', { name: 'Board tools' }).click()
+  await openMenu().getByText('Import table', { exact: true }).click()
+  const input = openMenu().getByLabel('CSV or TSV')
+  const place = openMenu().getByRole('button', { name: 'Insert table' })
+  await input.fill('Name,Units\n"unclosed,3')
+  await expect(place).toBeDisabled()
+  await input.fill('Name,Units\n"Tea, cold",10\nCoffee,2')
+  await openMenu().getByRole('button', { name: 'Units' }).click()
+  const rows = openMenu().getByRole('row')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(1)).toContainText('Coffee')
+  await expect(rows.nth(2)).toContainText('Tea, cold')
+  await place.click()
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const store = window.openPencil?.getStore?.()
+        if (!store) return []
+        const graph = store.graph
+        const table = Array.from(graph.getAllNodes()).find((n) => n.name === 'Table')
+        return table
+          ? graph.getChildren(table.id).map((row) => graph.getChildren(row.id).map((n) => n.text))
+          : []
+      })
+    )
+    .toEqual([
+      ['Name', 'Units'],
+      ['Coffee', '2'],
+      ['Tea, cold', '10']
+    ])
 })

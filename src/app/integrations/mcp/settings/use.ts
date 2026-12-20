@@ -94,14 +94,15 @@ export function useMCPConnectionSettings(
     }
   }
 
-  async function save(): Promise<SettingsSaveResult> {
+  async function save(approval?: string): Promise<SettingsSaveResult> {
     const progress = { persisted: false }
     saveResult.value = null
     const request = ++version
     pending.value++
     const id: MCPConnectionID = draft.value.id ?? `mcp-${crypto.randomUUID()}`
     draft.value.id = id
-    const target = { ...draft.value, id }
+    const target: MCPConnectionDraft = { ...draft.value, id }
+    if (approval) target.approval = approval
     const token = tokenDraft.value
     const clearToken = credentialCleared.value
     error.value = ''

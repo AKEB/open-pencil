@@ -113,6 +113,19 @@ describe('tauriFetch', () => {
     expect(received).toEqual(urls)
   })
 
+  test('F188 · imports mark design resources while account API traffic stays separate and IPC is never a picture', async () => {
+    const sent: Array<boolean | undefined> = []
+    await mockTauriIPC((command, args) => {
+      expect(command).toBe('proxy_http_request')
+      sent.push((args as InvokeArgs).request.design_resource)
+      return respond(args, { status: 204 })
+    })
+    const load = createTauriFetch({ designResource: true })
+    await load('https://cdn.example.test/cover.png')
+    await tauriFetch('https://api.example.test/account')
+    await expect(load('http://ipc.localhost/icon')).rejects.toThrow('Internal request refused')
+    expect(sent).toEqual([true, undefined])
+  })
   test('names the page a requested file belongs to, and none for other requests', async () => {
     const sent: Array<ProxyHttpRequest['page_resource']> = []
     await mockTauriIPC((command, args) => {

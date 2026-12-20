@@ -3,6 +3,8 @@ import { ref, shallowRef, watch } from 'vue'
 
 import {
   CloudAPIError,
+  openProtected,
+  requestPassword,
   cloudTicketRelayJoin,
   createCloudAPIClient,
   downloadCloudDocument,
@@ -109,13 +111,19 @@ export async function openCloudShareLink(link: CloudShareLink): Promise<'opened'
   }
   let shared: Awaited<ReturnType<typeof client.getSharedDocument>>
   try {
-    shared = await client.getSharedDocument(link.shareId, input)
+    shared = await openProtected(
+      input,
+      (attempt) => client.getSharedDocument(link.shareId, attempt),
+      (retry) => requestPassword(link.server, retry)
+    )
   } catch (error) {
     if (error instanceof CloudAPIError && error.status === 401) return 'sign-in'
     throw error
   }
   const { document, resolution } = shared
-  const bytes = await downloadCloudDocument(document, (input, init) => storageFetch(input, init))
+  const bytes = await downloadCloudDocument(document, (url, init) => storageFetch(url, init), {
+    refresh: async () => (await client.getSharedDocument(link.shareId, input)).document
+  })
   const name = document.document.name
   const store = await openFileInNewTab(
     new File([Uint8Array.from(bytes)], `${name}.fig`, { type: 'application/octet-stream' })

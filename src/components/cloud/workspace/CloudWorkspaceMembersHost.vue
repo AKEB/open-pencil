@@ -10,16 +10,20 @@ import {
   lastInvitation,
   lastResent,
   leaveWorkspace,
+  managedWorkspaces,
+  switchManagedWorkspace,
   membersBusy,
   membersFailure,
   membersLoading,
   membersOpen,
   membersSelf,
   membersWorkspace,
+  otherOwnedWorkspaces,
   removeWorkspaceMember,
   renameWorkspace,
   resendWorkspaceInvitation,
   revokeWorkspaceInvitation,
+  transferWorkspace,
   workspaceMembers,
   type WorkspaceFailure
 } from '@/app/cloud/workspaces/manage'
@@ -53,9 +57,16 @@ const failure = computed(() => {
 <template>
   <CloudWorkspaceMembersDialog
     v-if="workspace"
+    :key="workspace.id"
     v-model:open="membersOpen"
     :workspace-name="workspace.name"
+    :workspace-id="workspace.id"
+    :managed="managedWorkspaces"
+    @switch-team="switchManagedWorkspace"
     :can-manage="workspace.role === 'admin'"
+    :owner="workspace.owner"
+    :other-owned="otherOwnedWorkspaces"
+    @transfer="transferWorkspace"
     :self="membersSelf"
     :members="workspaceMembers"
     :loading="membersLoading"

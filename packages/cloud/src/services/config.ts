@@ -14,6 +14,10 @@ export type ServicesConfig = {
   maximumConcurrentRequests: number
   /** The largest model request body accepted, in bytes. */
   maximumRequestBytes: number
+  monthlyCreditCap?: number
+  maximumRequestCredits?: number
+  maxInlineAttachmentBytes?: number
+  blockAttachments?: boolean
   databaseURL: string
   /** An OpenAI-compatible API base URL, such as `https://openrouter.ai/api/v1`. */
   upstreamURL: string
@@ -55,6 +59,12 @@ const servicesConfigSchema = v.object({
     cloud_url: httpURLSchema,
     allowed_origins: v.optional(v.array(httpURLSchema), []),
     max_concurrent_requests: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1)), 4),
+    maximum_request_credits: v.optional(v.pipe(creditsSchema, v.maxValue(2147483647))),
+    monthly_credit_cap: v.optional(v.pipe(creditsSchema, v.safeInteger())),
+    max_inline_attachment_bytes: v.optional(
+      v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(16777216))
+    ),
+    block_attachments: v.optional(v.boolean()),
     // Room for the images a vision request carries inline.
     max_request_bytes: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1)), 16 * 1024 * 1024)
   }),
@@ -150,11 +160,23 @@ export function parseServicesConfig(
     allowedOrigins: config.relay.allowed_origins.map((origin) => new URL(origin).origin),
     maximumConcurrentRequests: config.relay.max_concurrent_requests,
     maximumRequestBytes: config.relay.max_request_bytes,
+    monthlyCreditCap: config.relay.monthly_credit_cap,
+    maximumRequestCredits: config.relay.maximum_request_credits,
+    maxInlineAttachmentBytes: config.relay.max_inline_attachment_bytes,
+    blockAttachments: config.relay.block_attachments,
     databaseURL: requiredSecret(environment, config.database.url.from_env),
     // Every trailing slash: ufo's withoutTrailingSlash removes only one.
     upstreamURL: config.upstream.base_url.replace(/\/+$/, ''),
     upstreamKey: requiredSecret(environment, config.upstream.api_key.from_env),
-    catalog: catalogFrom(config.catalog)
+    catalog: catalogFrom(
+      config.relay.block_attachments
+        ? {
+            ...config.catalog,
+            roles: { ...config.catalog.roles, vision: undefined },
+            models: config.catalog.models.map((model) => ({ ...model, vision: false }))
+          }
+        : config.catalog
+    )
   }
 }
 

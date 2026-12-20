@@ -216,6 +216,7 @@ export function createDefaultNode(
     prototypeMotion: null,
     prototypeOverlay: null,
     prototypeFixed: false,
+    prototypeScroll: null,
     prototypePosition: null,
     shapeUserHeight: 0,
     shapeTruncates: false,

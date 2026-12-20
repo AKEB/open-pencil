@@ -47,12 +47,13 @@ export type { RecordEditOptions } from './history/edit'
 export type { PageSnapshot } from './history/snapshot/page'
 export { graphFromDocumentChange, graphFromPageSnapshot } from './history/snapshot/graph'
 export type { ClipboardPayload, ClipboardSnapshot, CopyOptions } from './clipboard/copy'
+export { clipboardTable } from './clipboard/table'
 export type { PastedTextLink } from './clipboard/web'
 export { pastedPropertyChanges } from './clipboard/paste/properties'
 export { resolvePasteTarget } from './clipboard/paste/target'
 export { playIslandRoots } from './play/islands'
 export { resolvePlayState, type InstanceState } from './play/states'
-export { EDIT_VIEW, NO_HOST_RESTRICTIONS, resolveEditorProfile } from './views'
+export { EDIT_VIEW, NO_HOST_RESTRICTIONS, handoffProfile, resolveEditorProfile } from './views'
 export type {
   CanvasView,
   EditorProfile,

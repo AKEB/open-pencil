@@ -1,3 +1,4 @@
+import { bytesToHex } from '@noble/hashes/utils.js'
 /** Mark nearby matches as possible shifts, never as confirmed layout changes. */
 export function pixelDiff(
   design: Uint8ClampedArray,
@@ -7,6 +8,7 @@ export function pixelDiff(
 ) {
   const result = design.slice()
   let shifted = 0,
+    uncertain = 0,
     changed = 0
   const same = (i: number, j: number) => {
     for (let k = 0; k < 4; k++) if (Math.abs(design[i + k] - shot[j + k]) > tolerance) return false
@@ -18,21 +20,40 @@ export function pixelDiff(
       continue
     }
     const x = (i / 4) % width
-    let near = false
+    // A partially covered edge can differ without a displaced shape.
+    if (
+      design[i + 3] !== shot[i + 3] &&
+      [design[i + 3], shot[i + 3]].some((alpha) => alpha > 0 && alpha < 255) &&
+      [0, 1, 2].every((k) => Math.abs(design[i + k] - shot[i + k]) <= tolerance)
+    ) {
+      uncertain++
+      result.set([75, 150, 240, 255], i)
+      continue
+    }
+    const near = matchesNearby(i, x)
+    if (near) shifted++
+    else changed++
+    result.set(near ? [251, 165, 25, 255] : [239, 44, 114, 255], i)
+  }
+  function matchesNearby(i: number, x: number) {
+    let near = false,
+      reverse = false
     for (const d of [-1, 1, -2, 2]) {
+      if (
+        (x + d >= 0 && x + d < width && same(i + d * 4, i)) ||
+        (i + d * width * 4 >= 0 && i + d * width * 4 < design.length && same(i + d * width * 4, i))
+      )
+        reverse = true
       if (
         (x + d >= 0 && x + d < width && same(i, i + d * 4)) ||
         (i + d * width * 4 >= 0 && i + d * width * 4 < design.length && same(i, i + d * width * 4))
       ) {
         near = true
-        break
       }
     }
-    if (near) shifted++
-    else changed++
-    result.set(near ? [251, 165, 25, 255] : [239, 44, 114, 255], i)
+    return near && reverse
   }
-  return { result, shifted, changed }
+  return { result, shifted, changed, uncertain }
 }
 
 type Region = { name: string; x: number; y: number; width: number; height: number }
@@ -73,13 +94,7 @@ export function layerDifferences(
       changes.push({
         name: region.name,
         sample: [design, shot]
-          .map(
-            (data) =>
-              '#' +
-              Array.from(data.subarray(sample, sample + 4), (v) =>
-                v.toString(16).padStart(2, '0')
-              ).join('')
-          )
+          .map((data) => '#' + bytesToHex(new Uint8Array(data.subarray(sample, sample + 4))))
           .join(' → '),
         count,
         x0,

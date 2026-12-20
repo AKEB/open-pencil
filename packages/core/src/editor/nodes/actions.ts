@@ -179,10 +179,13 @@ export function createNodeActions(ctx: EditorContext) {
         id: string
         key:
           | 'mapping'
+          | 'devicePreviews'
+          | 'projection'
           | 'anchor'
           | 'measures'
           | 'links'
           | 'baseline'
+          | `specification:${string}`
           | `note:${string}`
           | `category:${string}`
         value: string | null
@@ -192,7 +195,7 @@ export function createNodeActions(ctx: EditorContext) {
       recordEdit(ctx, { label: 'Update handoff', ownStep: true }, () => {
         for (const { id, key, value } of changes) {
           const node = ctx.graph.getNode(id)
-          if (!node) throw Error('Missing handoff layer')
+          if (!node) throw new Error('Missing handoff layer')
           const pluginData = node.pluginData.filter((p) => p.pluginId !== pluginId || p.key !== key)
           if (value !== null) pluginData.push({ pluginId, key, value })
           ctx.graph.updateNode(id, { pluginData })

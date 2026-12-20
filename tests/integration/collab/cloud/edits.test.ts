@@ -194,3 +194,26 @@ describe('Cloud document rooms, unsaved edits', () => {
     await until(() => !session.saves.unsaved())
   })
 })
+
+test('T172 · the second editor changes a nested price. Receiving the update does not turn the first editor into its author', async () => {
+  const relay = await startRelay()
+  const documentId = crypto.randomUUID()
+  const [grace, ada] = await openedTwice()
+  const first = openRoom(relay, grace, { documentId, name: 'Grace' })
+  await until(() => first.session.roomHasDocument())
+  const parent = grace.graph.createNode('FRAME', grace.graph.getPages()[0].id, { name: 'Cart' })
+  const price = grace.graph.createNode('TEXT', parent.id, { name: 'Price', text: '10' })
+  const second = openRoom(relay, ada, { documentId, name: 'Ada' })
+  await until(() => ada.graph.getNode(price.id)?.text === '10')
+  const owner: string[] = [],
+    author: string[] = []
+  const watchOwner = first.session.onLocalLayer?.((id) => owner.push(id))
+  const watchAuthor = second.session.onLocalLayer?.((id) => author.push(id))
+  if (!watchAuthor || !watchOwner) throw new Error('Missing edit subscription')
+  cleanups.push(watchAuthor, watchOwner)
+  ada.graph.updateNode(price.id, { text: '11' })
+  await until(() => grace.graph.getNode(price.id)?.text === '11')
+  expect(author).toContain(price.id)
+  expect(owner).not.toContain(price.id)
+  expect(author).not.toContain(parent.id)
+})

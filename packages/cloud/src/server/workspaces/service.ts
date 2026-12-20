@@ -8,6 +8,8 @@ import {
 } from '#cloud/server/workspaces/repository'
 import type { Kysely } from 'kysely'
 
+import { WorkspaceForbiddenError } from './errors'
+
 export class WorkspaceSlugConflictError extends Error {
   constructor(readonly slug: string) {
     super(`Workspace slug is already in use: ${slug}`)
@@ -35,7 +37,10 @@ function personalWorkspaceName(name: string): string {
   return first ? `${first}’s workspace` : 'Personal workspace'
 }
 
-export function createWorkspaceService(database: Kysely<CloudDatabase>) {
+export function createWorkspaceService(
+  database: Kysely<CloudDatabase>,
+  creation: 'everyone' | 'admins' = 'everyone'
+) {
   return {
     list(userId: string): Promise<WorkspaceSummary[]> {
       return listWorkspaces(database, userId)
@@ -45,7 +50,12 @@ export function createWorkspaceService(database: Kysely<CloudDatabase>) {
       return findWorkspace(database, userId, workspaceId)
     },
 
-    async create(userId: string, input: CreateWorkspaceInput): Promise<WorkspaceSummary> {
+    async create(
+      userId: string,
+      input: CreateWorkspaceInput,
+      deploymentRole?: 'admin' | 'user'
+    ): Promise<WorkspaceSummary> {
+      if (creation === 'admins' && deploymentRole !== 'admin') throw new WorkspaceForbiddenError()
       const workspaceId = crypto.randomUUID()
       const slug = input.slug ?? generatedSlug(input.name)
       await database.transaction().execute(async (transaction) => {
@@ -66,7 +76,12 @@ export function createWorkspaceService(database: Kysely<CloudDatabase>) {
      * Gives an active account with no workspace one of its own, so it has somewhere to save. The
      * slug is fixed per person, so concurrent calls make one workspace and later calls none.
      */
-    async ensurePersonal(user: { userId: string; name: string }): Promise<void> {
+    async ensurePersonal(user: {
+      userId: string
+      name: string
+      deploymentRole?: 'admin' | 'user'
+    }): Promise<void> {
+      if (creation === 'admins' && user.deploymentRole !== 'admin') return
       if ((await listWorkspaces(database, user.userId)).length > 0) return
       const workspaceId = crypto.randomUUID()
       await database.transaction().execute(async (transaction) => {

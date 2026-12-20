@@ -213,7 +213,14 @@ pub fn run() {
                 &NativeMenuInputs::default(),
             )?)
         })
-        .build(tauri::generate_context!())
+        .build({
+            let mut context = tauri::generate_context!();
+            network::media::configure(
+                &mut context.config_mut().app.security.csp,
+                network::media::ORIGINS,
+            );
+            context
+        })
         .expect("error while building tauri application")
         .run(|_app, event| match event {
             tauri::RunEvent::ExitRequested {

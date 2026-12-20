@@ -24,8 +24,17 @@ export type CloudShareMember = {
 }
 
 export type CloudShareLink =
-  | { access: 'restricted' }
-  | { access: 'link'; permission: DocumentPermission; copyable: boolean }
+  | { access: 'restricted'; revokeId?: string }
+  | {
+      access: 'link'
+      permission: DocumentPermission
+      copyable: boolean
+      shareId?: string
+      expiresAt?: string | null
+      durationMinutes?: number
+      password?: string
+      protected?: boolean
+    }
 
 export type CloudSharing = {
   canManage: boolean
@@ -39,7 +48,12 @@ export type CloudSharing = {
  * Whether the workspace allows links at all, and whether people who are not signed in to the
  * server may follow view and edit links; people signed in may follow any link.
  */
-export type CloudLinkPolicy = { allowed: boolean; guestView: boolean; guestEdit: boolean }
+export type CloudLinkPolicy = {
+  linkPassword?: boolean
+  allowed: boolean
+  guestView: boolean
+  guestEdit: boolean
+}
 
 type Target = {
   server: CloudServer
@@ -69,7 +83,10 @@ export function cloudShareTarget(binding: StorageDocumentBinding): Target | null
   }
 }
 
-const activeShare = (shares: DocumentShare[]) => shares.find((share) => !share.revokedAt) ?? null
+const activeShare = (shares: DocumentShare[]) =>
+  shares.find(
+    (share) => !share.revokedAt && (!share.expiresAt || Date.parse(share.expiresAt) > Date.now())
+  ) ?? null
 
 /** Who can open the document and whether its link is on, as this account may see it. */
 export async function readCloudSharing(target: Target): Promise<CloudSharing> {
@@ -89,7 +106,12 @@ export async function readCloudSharing(target: Target): Promise<CloudSharing> {
   ])
   const features = entitlements?.features
   const links: CloudLinkPolicy = features
-    ? { allowed: features.links, guestView: features.guestView, guestEdit: features.guestEdit }
+    ? {
+        linkPassword: features.linkPassword,
+        allowed: features.links,
+        guestView: features.guestView,
+        guestEdit: features.guestEdit
+      }
     : closed
   const people = await Promise.all(
     grants.map(async (grant) => {
@@ -117,6 +139,9 @@ export async function readCloudSharing(target: Target): Promise<CloudSharing> {
     ? {
         access: 'link',
         permission: share.permission,
+        shareId: share.id,
+        ...(share.protected ? { protected: true } : {}),
+        expiresAt: share.expiresAt,
         copyable: Boolean(await readShareSecret(target.server.id, share.id))
       }
     : { access: 'restricted' }
@@ -157,15 +182,49 @@ export async function changeCloudLink(target: Target, link: CloudShareLink): Pro
   const share = activeShare(await client.listDocumentShares(documentId))
   if (link.access === 'restricted') {
     if (!share) return
+    if (link.revokeId && share.id !== link.revokeId) throw new Error('The active link changed')
     await client.revokeDocumentShare(documentId, share.id)
     await clearShareSecret(server.id, share.id)
     return
   }
+  if (link.shareId && link.shareId !== share?.id) throw new Error('The active link changed')
+  return enableLink(target, link, share)
+}
+async function enableLink(
+  target: Target,
+  link: Extract<CloudShareLink, { access: 'link' }>,
+  share: DocumentShare | null
+) {
+  const { client, server, documentId } = target
+  const duration = link.durationMinutes
+  if (duration !== undefined && (share || ![15, 30, 60, 120].includes(duration)))
+    throw new Error('Check active links and duration')
+  const password = link.password
+  if (password !== undefined && (password.trim().length < 12 || password.length > 128))
+    throw new Error('Check link password')
+  const protection = password ? { password } : {}
   if (share) {
-    await client.updateDocumentShare(documentId, share.id, { permission: link.permission })
+    const updated = await client.updateDocumentShare(documentId, share.id, {
+      permission: link.permission,
+      ...protection
+    })
+    if (password && !updated.protected) throw new Error('Password protection unavailable')
     return
   }
-  const created = await client.createDocumentShare(documentId, { permission: link.permission })
+  const expiresAt = duration ? new Date(Date.now() + duration * 60000).toISOString() : undefined
+  const created = await client.createDocumentShare(documentId, {
+    permission: link.permission,
+    ...protection,
+    ...(expiresAt ? { expiresAt } : {})
+  })
+  if (
+    (password && !created.share.protected) ||
+    (expiresAt &&
+      (!created.share.expiresAt || Date.parse(created.share.expiresAt) > Date.parse(expiresAt)))
+  ) {
+    await client.revokeDocumentShare(documentId, created.share.id)
+    throw new Error('Server did not enforce expiry')
+  }
   await saveShareSecret(server.id, created.share.id, created.secret)
 }
 

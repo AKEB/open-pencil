@@ -139,3 +139,13 @@ export async function readCacheJSON<TSchema extends v.GenericSchema>(
 export async function writeCacheJSON(key: string, value: unknown): Promise<void> {
   await writeCacheText(key, JSON.stringify({ updatedAt: Date.now(), value }))
 }
+
+/** Persistent counters use the same browser storage and lock domain in every window. */
+export const usageStorage = {
+  getItem(key: string) {
+    return window.localStorage.getItem(key)
+  },
+  setItem(key: string, value: string) {
+    window.localStorage.setItem(key, value)
+  }
+}

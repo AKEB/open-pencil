@@ -61,6 +61,19 @@ export const workspacesContract = {
       at('DELETE', '/workspaces/{workspaceId}/invitations/{invitationId}', { successStatus: 204 })
     )
     .input(v.object({ params: workspaceInvitationParamsSchema })),
+  transferMany: route
+    .meta(at('POST', '/workspaces/{workspaceId}/owner/{userId}/batch', { successStatus: 204 }))
+    .input(
+      v.object({
+        params: workspaceMemberParamsSchema,
+        body: v.object({
+          additional: v.pipe(v.array(v.pipe(v.string(), v.uuid())), v.minLength(1), v.maxLength(99))
+        })
+      })
+    ),
+  transfer: route
+    .meta(at('POST', '/workspaces/{workspaceId}/owner/{userId}', { successStatus: 204 }))
+    .input(v.object({ params: workspaceMemberParamsSchema })),
   updateMember: route
     .meta(at('PATCH', '/workspaces/{workspaceId}/members/{userId}', { successStatus: 204 }))
     .input(v.object({ params: workspaceMemberParamsSchema, body: updateWorkspaceMemberSchema })),

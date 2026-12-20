@@ -192,7 +192,8 @@ export function buildStyleOverrideTable(
 export function encodeVectorNetworkBlob(
   network: VectorNetwork,
   styleToId?: Map<string, number>,
-  regionStyleIds?: readonly number[]
+  regionStyleIds?: readonly number[],
+  startSegment?: number
 ): Uint8Array {
   let regionBytes = 0
   for (const region of network.regions) {
@@ -221,8 +222,8 @@ export function encodeVectorNetworkBlob(
     offset += 4
   }
 
-  for (const segment of network.segments) {
-    view.setUint32(offset, 0, true)
+  for (const [index, segment] of network.segments.entries()) {
+    view.setUint32(offset, index === startSegment ? TEXT_PATH_START_SEGMENT : 0, true)
     offset += 4
     view.setUint32(offset, segment.start, true)
     offset += 4

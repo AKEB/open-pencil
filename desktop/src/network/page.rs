@@ -175,6 +175,11 @@ pub async fn render_web_page(
     app: AppHandle,
     request: RenderRequest,
 ) -> Result<serde_json::Value, String> {
+    // A remote page can load subresources outside the proxy. The importer
+    // falls back to static parsing, which checks each request separately.
+    if super::media::ORIGINS.is_some() {
+        return Err("Use static page import under media policy".to_owned());
+    }
     let url = Url::parse(&request.url).map_err(|e| format!("Not a web address: {e}"))?;
     if !is_web(&url) {
         return Err("Only web pages can be rendered".to_owned());

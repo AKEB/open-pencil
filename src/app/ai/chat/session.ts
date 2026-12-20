@@ -45,7 +45,12 @@ import {
 } from '@/app/diagnostics/events'
 import type { AIDiagnosticContext } from '@/app/diagnostics/events/ai'
 import type { getActiveEditorStore } from '@/app/editor/active-store'
-import { buildPiMCPServers } from '@/app/integrations/mcp'
+import {
+  buildPiMCPServers,
+  mcpAccessRevision,
+  requireCurrentAccess,
+  onAccessChange
+} from '@/app/integrations/mcp'
 import { trackUsage } from '@/app/telemetry'
 
 import { createTraceStore } from './history/idb'
@@ -160,6 +165,7 @@ export function createChatSessionManager({
   let currentChatStore: EditorStore | null = null
   const currentChatMessages = new WeakMap<EditorStore, UIMessage[]>()
   let chat: Chat<UIMessage> | null = null
+  let stopWatchingAccess: (() => void) | undefined
   let acpTransportInstance: { destroy(): Promise<void> } | null = null
   let harnessTransportInstance: Pick<HarnessChatTransport, 'stop' | 'compact'> | null = null
   let overrideTransport: (() => ChatTransport<UIMessage>) | null = null
@@ -209,6 +215,8 @@ export function createChatSessionManager({
   }
 
   async function destroyAgentTransports(): Promise<void> {
+    stopWatchingAccess?.()
+    stopWatchingAccess = undefined
     const acp = acpTransportInstance
     const harness = harnessTransportInstance
     acpTransportInstance = null
@@ -349,6 +357,7 @@ export function createChatSessionManager({
       const diagnosticContext: AIDiagnosticContext = { sessionId, runId: crypto.randomUUID() }
       // Failures belong to the provider this chat was created for, even if the profile changes.
       const chatProviderID = providerID.value
+      const access = isACPProvider.value || isHarnessProvider.value ? mcpAccessRevision.value : null
       let transport: ChatTransport<UIMessage>
       // An ACP or Pi chat's tool calls show as an agent of that kind (`src/app/automation/agents.ts`);
       // when a reply ends, that chat's agents rest, and an ACP chat's alone.
@@ -371,9 +380,14 @@ export function createChatSessionManager({
       } else {
         transport = await createTransport(store, diagnosticContext)
       }
+      if (access !== null && access !== mcpAccessRevision.value) {
+        await destroyAgentTransports()
+        return null
+      }
       const created: Chat<UIMessage> = new Chat<UIMessage>({
         transport: {
           sendMessages: (options) => {
+            if (access !== null) requireCurrentAccess(access)
             diagnosticContext.runId = crypto.randomUUID()
             return transport.sendMessages(options)
           },
@@ -417,6 +431,14 @@ export function createChatSessionManager({
             )
         }
       })
+      if (access !== null) {
+        stopWatchingAccess = onAccessChange(access, () => {
+          markTransportDirty()
+          // Keep the transcript. Stop both the stream and the external process holding credentials.
+          void created.stop().catch(captureAgentError)
+          void destroyAgentTransports().catch(captureAgentError)
+        })
+      }
       chat = created
       currentChatStore = store
       chatTransportRevision = revision

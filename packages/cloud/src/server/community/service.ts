@@ -33,8 +33,15 @@ export function createCommunityService(
   objects: ObjectStore,
   documents: Pick<DocumentService, 'downloadShared' | 'imageLinksShared'>,
   versions: Pick<DocumentVersionService, 'namedSharedIn' | 'downloadNamedShared'>,
-  workspaceId: string | null
+  workspaceId: string | null,
+  publishers: Record<string, string> = {}
 ) {
+  function publicVersion(version: DocumentVersion, publishedBy: string | null) {
+    const result = communityVersion(version)
+    if (publishedBy && Object.hasOwn(publishers, publishedBy))
+      result.publisher = publishers[publishedBy]
+    return result
+  }
   function published() {
     return database
       .selectFrom('document')
@@ -96,7 +103,7 @@ export function createCommunityService(
         updatedAt: new Date(row.updatedAt).toISOString(),
         revisionId: row.revisionId,
         thumbnailPath: communityThumbnailPath(row.id, row.revisionId),
-        versions: (named.get(row.id) ?? []).map(communityVersion)
+        versions: (named.get(row.id) ?? []).map((v) => publicVersion(v, v.publishedBy))
       }))
     },
 
@@ -105,7 +112,7 @@ export function createCommunityService(
       await find(documentId)
       if (!versionId) return { document: await documents.downloadShared(documentId), version: null }
       const named = await versions.downloadNamedShared(documentId, versionId)
-      return { document: named.document, version: communityVersion(named.version) }
+      return { document: named.document, version: publicVersion(named.version, named.publishedBy) }
     },
 
     /** Links for the images a gallery document's live room names. */

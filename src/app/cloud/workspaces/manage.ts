@@ -99,6 +99,31 @@ export const membersWorkspace = computed(() => {
   return workspace ?? null
 })
 
+export const otherOwnedWorkspaces = computed(() => {
+  const target = membersTarget.value
+  return target
+    ? cloudConnection(target.serverId).workspaces.filter(
+        (w) => w.id !== target.workspaceId && w.owner && w.role === 'admin'
+      )
+    : []
+})
+export const managedWorkspaces = computed(() => {
+  const target = membersTarget.value
+  if (!target || membersWorkspace.value?.role !== 'admin') return []
+  return cloudConnection(target.serverId).workspaces.filter((w) => w.role === 'admin')
+})
+export function switchManagedWorkspace(id: string) {
+  const current = membersTarget.value
+  if (
+    !current ||
+    !membersOpen.value ||
+    membersBusy.value ||
+    current.workspaceId === id ||
+    !managedWorkspaces.value.some((w) => w.id === id)
+  )
+    return
+  void openWorkspaceMembers(current.serverId, id)
+}
 export const membersSelf = computed(() => {
   const target = membersTarget.value
   return target ? (cloudConnection(target.serverId).account?.id ?? null) : null
@@ -109,14 +134,16 @@ async function reload(): Promise<void> {
   const context = target ? serverClient(target.serverId) : null
   if (!target || !context) return
   try {
-    workspaceMembers.value = await context.client.listWorkspaceMembers(target.workspaceId)
+    const response = await context.client.listWorkspaceMembers(target.workspaceId)
+    if (membersTarget.value === target) workspaceMembers.value = response
   } catch (error) {
-    membersFailure.value = failureOf(error)
+    if (membersTarget.value === target) membersFailure.value = failureOf(error)
   }
 }
 
 export async function openWorkspaceMembers(serverId: string, workspaceId: string): Promise<void> {
-  membersTarget.value = { serverId, workspaceId }
+  const target = { serverId, workspaceId }
+  membersTarget.value = target
   workspaceMembers.value = null
   membersFailure.value = null
   lastInvitation.value = null
@@ -124,7 +151,7 @@ export async function openWorkspaceMembers(serverId: string, workspaceId: string
   membersOpen.value = true
   membersLoading.value = true
   await reload()
-  membersLoading.value = false
+  if (membersTarget.value === target) membersLoading.value = false
 }
 
 /** Runs one change to the workspace, then lists it again; false when it was refused. */
@@ -136,15 +163,16 @@ async function change(
 ): Promise<boolean> {
   const target = membersTarget.value
   const context = target ? serverClient(target.serverId) : null
-  if (!target || !context || membersBusy.value) return false
+  if (!target || !context || membersBusy.value || membersLoading.value) return false
   membersBusy.value = true
   membersFailure.value = null
   try {
     await action({ client: context.client, workspaceId: target.workspaceId })
+    if (membersTarget.value !== target) return false
     await reload()
     return true
   } catch (error) {
-    membersFailure.value = failureOf(error)
+    if (membersTarget.value === target) membersFailure.value = failureOf(error)
     return false
   } finally {
     membersBusy.value = false
@@ -152,16 +180,20 @@ async function change(
 }
 
 export function inviteToWorkspace(email: string, role: WorkspaceRole): Promise<boolean> {
+  const target = membersTarget.value
   return change(async ({ client, workspaceId }) => {
     const created = await client.inviteToWorkspace(workspaceId, { email, role })
+    if (membersTarget.value !== target) return
     lastInvitation.value = { invitationId: created.invitation.id, link: created.acceptanceURL }
   })
 }
 
 /** Sends an invitation again under a new link; the one sent before stops working. */
 export function resendWorkspaceInvitation(invitationId: string): Promise<boolean> {
+  const target = membersTarget.value
   return change(async ({ client, workspaceId }) => {
     const resent = await client.resendWorkspaceInvitation(workspaceId, invitationId)
+    if (membersTarget.value !== target) return
     lastResent.value = { invitationId: resent.invitation.id, link: resent.acceptanceURL }
     // Its earlier link no longer works, so the note under the invite form goes with it.
     if (lastInvitation.value?.invitationId === invitationId) lastInvitation.value = null
@@ -184,6 +216,18 @@ export function removeWorkspaceMember(userId: string): Promise<boolean> {
   return change(({ client, workspaceId }) => client.removeWorkspaceMember(workspaceId, userId))
 }
 
+export async function transferWorkspace(
+  userId: string,
+  additional: string[] = []
+): Promise<boolean> {
+  const target = membersTarget.value
+  const transferred = await change(({ client, workspaceId }) =>
+    client.transferWorkspace(workspaceId, userId, additional)
+  )
+  const context = target ? serverClient(target.serverId) : null
+  if (transferred && context) await refreshCloudConnection(context.server)
+  return transferred
+}
 export async function renameWorkspace(name: string): Promise<boolean> {
   const target = membersTarget.value
   const renamed = await change(async ({ client, workspaceId }) => {

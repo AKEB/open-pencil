@@ -119,6 +119,7 @@
   "importReasonUnsupportedType": "für seinen Typ gibt es keine Variable und keinen Stil",
   "importReasonInvalidValue": "sein Wert ist nicht lesbar",
   "importReasonTypeMismatch": "eine Variable eines anderen Typs hat diesen Namen",
+  "importReasonAliasCycle": "Zirkelbezug. Import abgebrochen.",
   "importReasonMissingAlias": "er verweist auf ein Token, das es nicht gibt",
   "importReasonNotAdded": "keine Variable hat diesen Namen",
   "importReasonMixedTypes": "seine Modi haben verschiedene Typen",

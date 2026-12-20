@@ -119,6 +119,7 @@
   "importReasonUnsupportedType": "для его типа нет ни переменной, ни стиля",
   "importReasonInvalidValue": "его значение не читается",
   "importReasonTypeMismatch": "переменная другого типа носит это имя",
+  "importReasonAliasCycle": "Цикл ссылок. Импорт отменён.",
   "importReasonMissingAlias": "он ссылается на несуществующий токен",
   "importReasonNotAdded": "нет переменной с таким именем",
   "importReasonMixedTypes": "у его режимов разные типы",

@@ -21,14 +21,17 @@ import { cloudFetch, discoverCloudServer } from '../sessions/connection'
 export type CloudCommunityLink = CloudDocumentLink
 
 /** Tabs showing a gallery document, by the link they opened, for the banner and the address. */
-export const cloudCommunityTabs = shallowRef<ReadonlyMap<EditorStore, CloudCommunityLink>>(
-  new Map()
-)
+export const cloudCommunityTabs = shallowRef<
+  ReadonlyMap<EditorStore, CloudCommunityLink & { notice?: string | null; publisher?: string }>
+>(new Map())
 
 /** What each gallery tab watches: the tab closing, and Save to moving it to a copy. */
 const tabWatchers = new Map<EditorStore, () => void>()
 
-function setCommunityTab(store: EditorStore, link: CloudCommunityLink | null): void {
+function setCommunityTab(
+  store: EditorStore,
+  link: (CloudCommunityLink & { notice?: string | null; publisher?: string }) | null
+): void {
   const next = new Map(cloudCommunityTabs.value)
   if (link) {
     if (!tabWatchers.has(store)) {
@@ -99,15 +102,20 @@ export async function openCloudCommunityLink(link: CloudCommunityLink): Promise<
     if (!url) throw new TypeError('The link names no server')
     const discovery = await discoverCloudServer(url)
     const client = createCloudAPIClient(discovery.apiURL, { fetch: cloudFetch })
-    const { document } = await client.getCommunityDocument(link.documentId, link.versionId)
-    const bytes = await downloadCloudDocument(document, (input, init) => storageFetch(input, init))
+    const { document, version } = await client.getCommunityDocument(link.documentId, link.versionId)
+    const bytes = await downloadCloudDocument(document, (url, init) => storageFetch(url, init), {
+      refresh: async () =>
+        (await client.getCommunityDocument(link.documentId, link.versionId)).document
+    })
     const store = await openFileInNewTab(
       new File([Uint8Array.from(bytes)], `${document.document.name}.fig`, {
         type: 'application/octet-stream'
       })
     )
     store.setReadOnly(true)
-    setCommunityTab(store, link)
+    // Never show current reuse terms for an older named version.
+    const notice = version ? version.description : document.document.description
+    setCommunityTab(store, { ...link, notice, publisher: version?.publisher })
   } catch (error) {
     console.warn('[Cloud] Opening the community document failed:', error)
     toast.error(messageStores['cloud/editor'].get().communityLinkFailed)

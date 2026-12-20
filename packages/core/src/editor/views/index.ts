@@ -1,5 +1,11 @@
 export { createCanvasViewActions } from './actions'
-export { EDIT_VIEW, NO_HOST_RESTRICTIONS, offeredTool, resolveEditorProfile } from './profile'
+export {
+  EDIT_VIEW,
+  NO_HOST_RESTRICTIONS,
+  handoffProfile,
+  offeredTool,
+  resolveEditorProfile
+} from './profile'
 export type {
   CanvasView,
   EditorProfile,

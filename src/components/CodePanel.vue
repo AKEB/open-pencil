@@ -38,6 +38,7 @@ import {
 import { codeStyling } from '@/app/code/styling'
 import { starterSourceFor, type CodeSource } from '@/app/code/templates'
 import { useEditorStore } from '@/app/editor/active-store'
+import LayerProgram from '@/components/code-editor/LayerProgram.vue'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import AppCopyButton from '@/components/ui/button/AppCopyButton.vue'
 import AppPlaceholder from '@/components/ui/feedback/AppPlaceholder.vue'
@@ -426,6 +427,11 @@ defineExpose({ changeSource })
       </AppCopyButton>
     </header>
 
+    <LayerProgram
+      v-if="editorActive && source === 'design-jsx'"
+      :generated="draft"
+      :busy="status === 'updating' || edited"
+    />
     <AppPlaceholder
       v-if="showEmptyState"
       :label="code.noSelection"

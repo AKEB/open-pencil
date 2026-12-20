@@ -2,7 +2,7 @@
 import { tv } from 'tailwind-variants'
 import { computed, ref } from 'vue'
 
-import { useMessages } from '@open-pencil/vue/i18n'
+import { useMessages, useLocale } from '@open-pencil/vue/i18n'
 
 import type { CloudLinkPolicy } from '@/app/cloud/sharing/document'
 import AccountAvatar from '@/components/presence/AccountAvatar.vue'
@@ -66,6 +66,24 @@ const emit = defineEmits<{
   resetLink: []
 }>()
 
+const { locale } = useLocale()
+const ru = computed(() => locale.value === 'ru')
+const minutes = ref(60)
+const password = ref('')
+const invalidPassword = computed(() =>
+  password.value
+    ? password.value.trim().length < 12
+    : links.linkPassword === true && (link.access === 'restricted' || !link.protected)
+)
+function submitLink(state: ShareLinkState) {
+  if (state.access === 'link' && invalidPassword.value) return
+  const credential = password.value
+  password.value = ''
+  emit(
+    'changeLink',
+    state.access === 'link' && credential ? { ...state, password: credential } : state
+  )
+}
 const ui = cloudShare()
 const t = useMessages('cloud/editor')
 const common = useMessages('common')
@@ -89,6 +107,7 @@ const linkPermission = computed<SharePermission>(() =>
 )
 /** Who a link lets in: guests as far as the server allows, and on an edit link viewers first. */
 const linkDetail = computed(() => {
+  if (!links.allowed) return t.value.shareRestrictedNoLinksDetail
   if (link.access !== 'link') return ''
   if (link.permission === 'edit' ? links.guestEdit : links.guestView) return t.value.shareLinkDetail
   if (link.permission === 'edit' && links.guestView) return t.value.shareLinkGuestViewDetail
@@ -97,6 +116,7 @@ const linkDetail = computed(() => {
 /** An embed opens the link without signing in, so it works only where guests may open it. */
 const guestsOpenLink = computed(
   () =>
+    links.allowed &&
     link.access === 'link' &&
     (link.permission === 'edit' ? links.guestEdit || links.guestView : links.guestView)
 )
@@ -199,10 +219,11 @@ function submitInvite() {
       </section>
 
       <section aria-labelledby="share-link-heading">
+        <slot name="owner-rule" />
         <h3 id="share-link-heading" :class="ui.heading()">{{ t.shareGeneralAccess }}</h3>
         <div :class="ui.access()">
           <span :class="ui.accessIcon()" :data-access="link.access">
-            <icon-lucide-globe v-if="link.access === 'link'" class="size-4" />
+            <icon-lucide-globe v-if="links.allowed && link.access === 'link'" class="size-4" />
             <icon-lucide-lock v-else class="size-4" />
           </span>
           <div :class="ui.accessBody()">
@@ -215,11 +236,13 @@ function submitInvite() {
                 trigger: 'h-6 w-auto border-transparent bg-transparent px-1 -ms-1 font-medium'
               }"
               @update:model-value="
-                emit(
-                  'changeLink',
+                submitLink(
                   $event === 'link'
                     ? { access: 'link', permission: linkPermission, copyable: true }
-                    : { access: 'restricted' }
+                    : {
+                        access: 'restricted',
+                        revokeId: link.access === 'link' ? link.shareId : undefined
+                      }
                 )
               "
             />
@@ -237,13 +260,117 @@ function submitInvite() {
             </p>
           </div>
           <AppSelect
-            v-if="link.access === 'link' && canManage"
+            v-if="links.allowed && link.access === 'link' && canManage"
             :model-value="link.permission"
             :label="t.shareLinkPermission"
             :options="permissionOptions"
             :ui="{ trigger: 'w-28' }"
             @update:model-value="emit('changeLink', { ...link, permission: $event })"
           />
+        </div>
+        <div
+          v-if="canManage && links.allowed && links.linkPassword !== undefined"
+          class="grid gap-1"
+        >
+          <label
+            >{{ ru ? 'Пароль ссылки' : 'Link password' }}
+            <input
+              v-model="password"
+              autocomplete="new-password"
+              type="password"
+              maxlength="128"
+              class="w-full rounded border border-border bg-transparent p-2"
+          /></label>
+          <small
+            >{{
+              ru
+                ? 'От 12 символов. Отправьте отдельно.'
+                : 'At least 12 characters. Send separately.'
+            }}
+            {{
+              links.linkPassword
+                ? ru
+                  ? 'Обязателен.'
+                  : 'Required.'
+                : ru
+                  ? 'По желанию.'
+                  : 'Optional.'
+            }}
+            {{
+              link.access === 'link' && link.protected
+                ? ru
+                  ? 'Установлен.'
+                  : 'Currently protected.'
+                : ''
+            }}</small
+          >
+          <AppButton
+            v-if="link.access === 'link'"
+            variant="outline"
+            :disabled="!password || invalidPassword"
+            @click="submitLink(link)"
+            >{{ ru ? 'Установить пароль' : 'Set password' }}</AppButton
+          >
+        </div>
+        <div
+          v-if="
+            canManage &&
+            links.allowed &&
+            link.access === 'restricted' &&
+            (links.guestView || links.guestEdit)
+          "
+          class="grid gap-1"
+        >
+          <label
+            >{{ ru ? 'Временный доступ, мин' : 'Temporary access, min' }}
+            <select v-model.number="minutes">
+              <option v-for="m in [15, 30, 60, 120]" :key="m" :value="m">{{ m }}</option>
+            </select></label
+          >
+          <small>{{
+            ru
+              ? 'Доступ ко всему файлу по ссылке.'
+              : 'Anyone with the link can access the entire file.'
+          }}</small>
+          <AppButton
+            v-if="links.guestView"
+            :disabled="invalidPassword"
+            variant="outline"
+            @click="
+              submitLink({
+                access: 'link',
+                permission: 'view',
+                copyable: true,
+                durationMinutes: minutes
+              })
+            "
+            >{{ ru ? 'Начать гостевой просмотр' : 'Start guest review' }}</AppButton
+          >
+          <AppButton
+            v-if="links.guestEdit"
+            :disabled="invalidPassword"
+            variant="outline"
+            @click="
+              submitLink({
+                access: 'link',
+                permission: 'edit',
+                copyable: true,
+                durationMinutes: minutes
+              })
+            "
+            >{{ ru ? 'Разрешить гостям редактирование' : 'Start guest editing' }}</AppButton
+          >
+        </div>
+        <div v-if="canManage && link.access === 'link' && link.expiresAt" class="grid gap-1">
+          <small
+            >{{ ru ? 'Доступ до' : 'Access until' }}
+            {{ new Date(link.expiresAt).toLocaleString() }}</small
+          >
+          <AppButton
+            variant="outline"
+            @click="emit('changeLink', { access: 'restricted', revokeId: link.shareId })"
+            >{{ ru ? 'Завершить доступ по ссылке' : 'End link access' }}</AppButton
+          >
         </div>
       </section>
     </AppDialogBody>
@@ -253,7 +380,7 @@ function submitInvite() {
         <p v-if="!canManage" :class="ui.footnote()">
           {{ t.shareCannotManage }}
         </p>
-        <template v-else-if="link.access === 'link' && !link.copyable">
+        <template v-else-if="links.allowed && link.access === 'link' && !link.copyable">
           <Tip :label="t.shareResetLinkTip">
             <AppButton variant="outline" @click="emit('resetLink')">
               <template #leading><icon-lucide-refresh-cw class="size-3.5" /></template>
@@ -261,7 +388,11 @@ function submitInvite() {
             </AppButton>
           </Tip>
         </template>
-        <AppButton v-else-if="link.access === 'link'" variant="outline" @click="emit('copyLink')">
+        <AppButton
+          v-else-if="links.allowed && link.access === 'link'"
+          variant="outline"
+          @click="emit('copyLink')"
+        >
           <template #leading>
             <icon-lucide-share-2 v-if="sendsLink" class="size-3.5" />
             <icon-lucide-check v-else-if="copied" class="size-3.5" />

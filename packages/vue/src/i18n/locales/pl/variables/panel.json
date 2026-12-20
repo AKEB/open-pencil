@@ -119,6 +119,7 @@
   "importReasonUnsupportedType": "jego typ nie ma zmiennej ani stylu",
   "importReasonInvalidValue": "nie da się odczytać jego wartości",
   "importReasonTypeMismatch": "zmienna innego typu ma tę nazwę",
+  "importReasonAliasCycle": "Odwołanie cykliczne. Import anulowano.",
   "importReasonMissingAlias": "wskazuje token, którego nie ma",
   "importReasonNotAdded": "żadna zmienna nie ma tej nazwy",
   "importReasonMixedTypes": "jego tryby mają różne typy",

@@ -19,7 +19,8 @@ beforeAll(async () => {
 })
 
 // The layout from #788: a phone-sized column with a title, a card, and a button.
-const DEMO = `<div style="width:390px;height:844px;background:#0b0f1a;display:flex;flex-direction:column;padding:24px;gap:16px">
+// Use the registered face even when an earlier import has warmed the system font cache.
+const DEMO = `<div style="font-family:'${TEST_FAMILY}';width:390px;height:844px;background:#0b0f1a;display:flex;flex-direction:column;padding:24px;gap:16px">
   <div style="font-size:28px;font-weight:700;color:#fff">D-claro</div>
   <div style="background:#151b2b;border-radius:16px;padding:20px;color:#fff">Saldo disponible</div>
   <button style="background:#2563eb;border-radius:12px;padding:14px;color:#fff">Enviar dinero</button>

@@ -21,6 +21,14 @@ import type {
 import type { LibraryObjectStore } from '@/app/integrations/storage'
 
 const PREFIX = 'open-pencil/libraries'
+const sharedDefaults = PREFIX + '/defaults.json'
+const identifierSchema = v.pipe(v.string(), v.regex(/^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,191}$/))
+const defaultsSchema = v.pipe(
+  v.string(),
+  v.parseJson(),
+  v.array(v.strictObject({ libraryId: identifierSchema, revisionId: identifierSchema })),
+  v.maxLength(32)
+)
 const textDecoder = new TextDecoder()
 const textEncoder = new TextEncoder()
 
@@ -71,7 +79,7 @@ export class StorageLibraryCatalog implements LibraryCatalog {
     this.#objects = objects
   }
 
-  async listLibraries(): Promise<LibrarySummary[]> {
+  async listLibraries(workspaceId?: string): Promise<LibrarySummary[]> {
     const objects = await this.#objects.listObjects(`${PREFIX}/`)
     const keys = objects.map((object) => object.key).filter((key) => key.endsWith('/manifest.json'))
     const summaries: LibrarySummary[] = []
@@ -79,6 +87,22 @@ export class StorageLibraryCatalog implements LibraryCatalog {
       const bytes = await this.#objects.getObject(key)
       const latest = bytes ? decodeLatest(bytes) : null
       if (latest) summaries.push(latest.summary)
+    }
+    const scoped =
+      workspaceId && v.is(identifierSchema, workspaceId)
+        ? PREFIX + '/defaults/' + workspaceId + '.json'
+        : null
+    const defaults = scoped && objects.some((item) => item.key === scoped) ? scoped : sharedDefaults
+    if (objects.some((item) => item.key === defaults)) {
+      const raw = await this.#objects.getObject(defaults)
+      if (!raw || raw.byteLength > 16384) throw new Error('Invalid library defaults')
+      for (const pin of v.parse(defaultsSchema, textDecoder.decode(raw))) {
+        const summary = summaries.find((s) => s.libraryId === pin.libraryId)
+        if (!summary || summary.defaultRevisionId)
+          throw new Error('Unknown or duplicate default library')
+        await this.getRevision(pin.libraryId, pin.revisionId)
+        summary.defaultRevisionId = pin.revisionId
+      }
     }
     return summaries.sort((left, right) => left.name.localeCompare(right.name))
   }

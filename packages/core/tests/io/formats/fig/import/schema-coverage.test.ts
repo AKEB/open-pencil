@@ -384,7 +384,7 @@ describe('Figma Kiwi schema coverage', () => {
     expect(
       Object.fromEntries([...buckets].map(([bucket, items]) => [bucket, items.length]))
     ).toEqual({
-      modeled: 135,
+      modeled: 136,
       schemaTag: 60,
       internalBookkeeping: 16,
       rawPreserved: 47,
@@ -393,7 +393,7 @@ describe('Figma Kiwi schema coverage', () => {
       textMetadata: 20,
       slideFigjamMetadata: 40,
       visualGeometryMetadata: 44,
-      layoutMetadata: 35,
+      layoutMetadata: 34,
       prototypeConnectorMetadata: 31,
       variableDevMetadata: 14,
       widgetMetadata: 11,
@@ -414,6 +414,7 @@ describe('Figma Kiwi schema coverage', () => {
       'overlayBackgroundInteraction',
       'overlayBackgroundAppearance',
       'scrollBehavior',
+      'scrollDirection',
       'annotations',
       'annotationCategories'
     ])

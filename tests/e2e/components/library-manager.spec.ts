@@ -218,6 +218,17 @@ test('library manager scopes populated updates and does not mutate on discovery'
   await expect(reviewDialog.getByRole('img', { name: 'Updated' })).toBeVisible()
   await expect(reviewDialog.getByRole('button', { name: 'Previous instance' })).toBeDisabled()
   await expect(reviewDialog.getByRole('button', { name: 'Next instance' })).toBeDisabled()
+  // The same 80 → 144 resize should be visible in both comparison modes.
+  const images = reviewDialog.locator('section img')
+  await expect(images).toHaveCount(2)
+  await expect
+    .poll(async () => {
+      const [oldWidth, newWidth] = await images.evaluateAll((nodes) =>
+        nodes.map((node) => node.getBoundingClientRect().width)
+      )
+      return Math.abs((newWidth * 80) / 144 - oldWidth)
+    })
+    .toBeLessThan(2)
   await expect(reviewDialog).toHaveScreenshot('library-update-side-by-side.png', {
     animations: 'disabled'
   })

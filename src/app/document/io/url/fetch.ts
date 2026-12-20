@@ -19,7 +19,11 @@ const WEB_USER_AGENT = typeof navigator === 'undefined' ? undefined : navigator.
  * or the browser's, which only reaches sites that let other sites read them.
  */
 export const remoteFetch: typeof fetch = IS_TAURI
-  ? createTauriFetch({ maxResponseBytes: MAX_REMOTE_FILE_BYTES, userAgent: WEB_USER_AGENT })
+  ? createTauriFetch({
+      designResource: true,
+      maxResponseBytes: MAX_REMOTE_FILE_BYTES,
+      userAgent: WEB_USER_AGENT
+    })
   : globalThis.fetch.bind(globalThis)
 
 /**

@@ -20,6 +20,7 @@ import {
   MAX_COLLAB_MESSAGE_BYTES,
   RELAY_SERVER_PEER
 } from '@open-pencil/collab'
+import { expectDefined } from '@open-pencil/test-support/assert'
 
 const cleanups: (() => Promise<void>)[] = []
 
@@ -131,66 +132,98 @@ describe('Node collaboration relay listener', () => {
   })
 })
 
-test('B77 · twenty editors submit independent items over sockets and a late viewer cannot overwrite the order', async () => {
-  const base = await listening(1048576, 24)
-  const documentId = crypto.randomUUID()
-  const join = async (name: string, permission: 'edit' | 'view') => {
-    const c = open(base + RELAY_PATH)
-    cleanups.push(async () => c.socket.close())
-    await c.opened
-    c.socket.send(
-      encodeRelayClientFrame({
-        type: 'auth',
-        token: await relayTicket({ documentId, permission, principal: user(name) })
-      })
-    )
-    await c.welcomed
-    return c
-  }
-  const editors = await Promise.all(
-    Array.from({ length: 20 }, (_, i) => join('author' + i, 'edit'))
+for (const size of [5, 20])
+  test(
+    'B77 · ' +
+      size +
+      ' editors converge after offline conflicts and replay, while a viewer cannot write',
+    async () => {
+      const base = await listening(1048576, 24)
+      const documentId = crypto.randomUUID()
+      const join = async (name: string, permission: 'edit' | 'view') => {
+        const c = open(base + RELAY_PATH)
+        cleanups.push(async () => c.socket.close())
+        await c.opened
+        c.socket.send(
+          encodeRelayClientFrame({
+            type: 'auth',
+            token: await relayTicket({ documentId, permission, principal: user(name) })
+          })
+        )
+        await c.welcomed
+        return c
+      }
+      const editors = await Promise.all(
+        Array.from({ length: size }, (_, i) => join('author' + i, 'edit'))
+      )
+      function update(i: number) {
+        const local = new Y.Doc()
+        local.getMap('layout').set('colour', i)
+        local.getMap('order').set('line' + i, i)
+        const payload = Y.encodeStateAsUpdateV2(local)
+        local.destroy()
+        return encodeRelayClientFrame({
+          type: 'message',
+          namespace: COLLAB_ACTIONS.yjsUpdate,
+          target: null,
+          payload
+        })
+      }
+      const pending = editors.map((_, i) => update(i))
+      for (const [i, editor] of editors.entries()) {
+        if (i % 2) {
+          editor.socket.close()
+          await editor.closed
+        } else editor.socket.send(expectDefined(pending[i]))
+      }
+      for (let i = size - 1; i > 0; i--) {
+        if (i % 2 === 0) continue
+        const back = await join('author' + i, 'edit')
+        editors[i] = back
+        back.socket.send(expectDefined(pending[i]))
+        back.socket.send(expectDefined(pending[i]))
+      }
+      const count = () =>
+        editors[0]?.frames.filter(
+          (f) => f.type === 'message' && f.namespace === COLLAB_ACTIONS.yjsUpdate
+        ).length ?? 0
+      await until(() => count() >= size - 1, 2000)
+      const viewer = await join('reviewer', 'view')
+      viewer.socket.send(update(99))
+      const states = await Promise.all(
+        [...editors, viewer].map(async (client) => {
+          const result = new Y.Doc()
+          client.socket.send(
+            encodeRelayClientFrame({
+              type: 'message',
+              namespace: COLLAB_ACTIONS.syncStep1,
+              target: RELAY_SERVER_PEER,
+              payload: Y.encodeStateVector(result)
+            })
+          )
+          const reply = () =>
+            client.frames.find(
+              (f) => f.type === 'message' && f.namespace === COLLAB_ACTIONS.syncReply
+            )
+          await until(() => !!reply(), 2000)
+          const frame = reply()
+          if (frame?.type !== 'message') throw new Error('Missing order')
+          const data = decodeRoomUpdate(frame.payload, {
+            limit: MAX_COLLAB_MESSAGE_BYTES,
+            compressed: true
+          })
+          if (!data) throw new Error('Unreadable response')
+          Y.applyUpdateV2(result, data)
+          expect(result.getMap('order').size).toBe(size)
+          for (let i = 0; i < size; i++) expect(result.getMap('order').get('line' + i)).toBe(i)
+          const colour = result.getMap('layout').get('colour')
+          expect(colour).toBeLessThan(size)
+          expect(result.getMap('order').has('line99')).toBe(false)
+          result.destroy()
+          return colour
+        })
+      )
+      expect(new Set(states).size).toBe(1)
+    },
+    15000
   )
-  function update(i: number) {
-    const local = new Y.Doc()
-    local.getMap('order').set('line' + i, i)
-    const payload = Y.encodeStateAsUpdateV2(local)
-    local.destroy()
-    return encodeRelayClientFrame({
-      type: 'message',
-      namespace: COLLAB_ACTIONS.yjsUpdate,
-      target: null,
-      payload
-    })
-  }
-  for (const [i, editor] of editors.entries()) editor.socket.send(update(i))
-  const count = () =>
-    editors[0]?.frames.filter(
-      (f) => f.type === 'message' && f.namespace === COLLAB_ACTIONS.yjsUpdate
-    ).length ?? 0
-  await until(() => count() >= 19, 2000)
-  const viewer = await join('reviewer', 'view')
-  viewer.socket.send(update(99))
-  const result = new Y.Doc()
-  viewer.socket.send(
-    encodeRelayClientFrame({
-      type: 'message',
-      namespace: COLLAB_ACTIONS.syncStep1,
-      target: RELAY_SERVER_PEER,
-      payload: Y.encodeStateVector(result)
-    })
-  )
-  const reply = () =>
-    viewer.frames.find((f) => f.type === 'message' && f.namespace === COLLAB_ACTIONS.syncReply)
-  await until(() => !!reply(), 2000)
-  const frame = reply()
-  if (frame?.type !== 'message') throw Error('Missing order')
-  const data = decodeRoomUpdate(frame.payload, {
-    limit: MAX_COLLAB_MESSAGE_BYTES,
-    compressed: true
-  })
-  if (!data) throw Error('Unreadable response')
-  Y.applyUpdateV2(result, data)
-  expect(result.getMap('order').size).toBe(20)
-  expect(result.getMap('order').has('line99')).toBe(false)
-  result.destroy()
-}, 15000)

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { HoverCardContent, HoverCardPortal, HoverCardRoot, HoverCardTrigger } from 'reka-ui'
 import { tv } from 'tailwind-variants'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import { useMessages } from '@open-pencil/vue/i18n'
 
@@ -45,13 +45,15 @@ const following = computed(() =>
   tabStore.value ? presenceOf(tabStore.value).following.value : null
 )
 
+const open = ref(false)
 function followTarget(target: FollowTarget | null) {
+  open.value = false
   if (tabStore.value) follow(tabStore.value, target)
 }
 </script>
 
 <template>
-  <HoverCardRoot v-if="people.length > 0" :open-delay="350" :close-delay="150">
+  <HoverCardRoot v-model:open="open" v-if="people.length > 0" :open-delay="350" :close-delay="150">
     <HoverCardTrigger as-child>
       <slot />
     </HoverCardTrigger>

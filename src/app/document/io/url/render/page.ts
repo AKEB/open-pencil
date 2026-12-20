@@ -37,6 +37,8 @@ export async function renderWebPage(
   signal?: AbortSignal
 ): Promise<RenderedWebPage> {
   signal?.throwIfAborted()
+  if (import.meta.env.VITE_MGLABS_MEDIA_ORIGINS !== undefined)
+    throw new Error('Use static import under media policy')
   const id = randomHex(16)
   const cancel = () => void invoke('cancel_web_page_render', { id }).catch(() => undefined)
   signal?.addEventListener('abort', cancel, { once: true })

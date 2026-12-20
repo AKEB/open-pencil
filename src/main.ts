@@ -12,6 +12,7 @@ async function start(): Promise<void> {
     }
     const { boot } = await import('./boot')
     await boot()
+    if (import.meta.env.MODE === 'native-test') await import('./app/cloud/sessions/native-pilot')
   } catch (error) {
     await reportBootFailure(error)
   }

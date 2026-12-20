@@ -13,7 +13,7 @@ import {
   rejectCurrentPermission
 } from '@/app/ai/agents/acp/permission'
 import { createOwnToolApproval } from '@/app/ai/agents/acp/tools'
-import { AGENT_INPUT_NOTIFY_DELAY_MS } from '@/constants'
+import { AGENT_INPUT_NOTIFY_DELAY_MS, ACP_PERMISSION_TIMEOUT_MS } from '@/constants'
 
 function makeRequest(
   options: { optionId: string; kind: string; name: string }[] = [
@@ -86,12 +86,12 @@ describe('acp-permission', () => {
     expect(selectedOptionId(result)).toBe('reject')
   })
 
-  test('rejectCurrentPermission falls back to first option when no reject kind', async () => {
+  test('closing a tracker write prompt with only an allow button cancels the write', async () => {
     const req = makeRequest([{ optionId: 'only-allow', kind: 'allow_once', name: 'Allow' }])
     const promise = requestPermissionFromUser(req)
     rejectCurrentPermission()
     const result = await promise
-    expect(selectedOptionId(result)).toBe('only-allow')
+    expect(result.outcome).toEqual({ outcome: 'cancelled' })
   })
 
   test('queue handles multiple concurrent requests in order', async () => {
@@ -139,34 +139,42 @@ describe('acp-permission', () => {
     expect(permissionQueue.value).toHaveLength(0)
   })
 
-  test('timeout auto-rejects after delay', async () => {
-    const req = makeRequest()
-    // Override timeout for test speed by creating request and manually triggering the timer
-    const promise = requestPermissionFromUser(req)
-    const entry = permissionQueue.value[0]
-    expect(entry).toBeDefined()
-
-    // Fast-forward: manually fire the timer callback
-    clearTimeout(entry.timer)
-    const timerFn = () => {
-      const idx = permissionQueue.value.indexOf(entry)
-      if (idx === -1) return
-      permissionQueue.value = permissionQueue.value.filter((e) => e !== entry)
-      entry.resolve({
-        outcome: {
-          outcome: 'selected',
-          optionId:
-            req.options.find((o) => o.kind.startsWith('reject'))?.optionId ??
-            req.options[0]?.optionId ??
-            ''
-        }
-      })
+  test('inactivity refuses once or cancels, even if the connector only offers permanent approval', async () => {
+    jest.useFakeTimers()
+    try {
+      const normal = requestPermissionFromUser(makeRequest())
+      const write = requestPermissionFromUser(
+        makeRequest([{ optionId: 'approve', kind: 'allow_always', name: 'Approve changes' }])
+      )
+      jest.advanceTimersByTime(ACP_PERMISSION_TIMEOUT_MS)
+      expect(selectedOptionId(await normal)).toBe('reject')
+      expect((await write).outcome).toEqual({ outcome: 'cancelled' })
+      expect(permissionQueue.value).toHaveLength(0)
+    } finally {
+      jest.useRealTimers()
     }
-    timerFn()
-
-    const result = await promise
-    expect(selectedOptionId(result)).toBe('reject')
-    expect(permissionQueue.value).toHaveLength(0)
+  })
+  test('the button for a dismissed request cannot approve the next task, even with a reused option id', async () => {
+    const read = requestPermissionFromUser(makeRequest())
+    const shown = currentPermission.value
+    const write = requestPermissionFromUser(makeRequest())
+    rejectCurrentPermission()
+    expect(selectedOptionId(await read)).toBe('reject')
+    respondToPermission('allow', shown)
+    respondToPermission('unknown')
+    expect(permissionQueue.value).toHaveLength(1)
+    rejectCurrentPermission()
+    expect(selectedOptionId(await write)).toBe('reject')
+  })
+  test('duplicate option ids fail closed before showing a misleading choice', async () => {
+    const response = await requestPermissionFromUser(
+      makeRequest([
+        { optionId: '1', name: 'Write', kind: 'allow_once' },
+        { optionId: '1', name: 'Dismiss', kind: 'reject_once' }
+      ])
+    )
+    expect(response.outcome).toEqual({ outcome: 'cancelled' })
+    expect(currentPermission.value).toBeNull()
   })
 
   test('a request left unanswered calls onUnanswered once, and an answered one never', () => {

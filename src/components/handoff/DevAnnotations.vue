@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
+import { handoffProfile } from '@open-pencil/core'
 import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 
 import { useComments } from '@/app/comments/use'
@@ -8,13 +9,13 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { categories, liveProperties, notes, type Note } from '@/app/editor/handoff/annotations'
 import { focusNodesOnTheirPage } from '@/app/editor/selection/focus'
 
-const props = defineProps<{ ru: boolean; id?: string }>()
+import DiscussionReview from './DiscussionReview.vue'
+
+const { id, ru } = defineProps<{ ru: boolean; id?: string }>()
 const store = useEditorStore()
 const comments = useComments()
-const threads = computed(() => comments.threads.value.filter((t) => t.nodeId === props.id))
-const canWrite = computed(
-  () => !store.state.hostRestrictions.readOnly && store.state.hostRestrictions.layerEdits === 'all'
-)
+const threads = computed(() => comments.threads.value.filter((t) => t.nodeId === id))
+const canWrite = computed(() => handoffProfile(store.state).annotate)
 const groups = computed(() => {
   void store.state.sceneVersion
   return categories(store.graph)
@@ -28,11 +29,11 @@ const categoryId = ref('')
 const name = ref('')
 const color = ref('#168568')
 const properties = useSceneComputed(() => {
-  const node = props.id && store.graph.getNode(props.id)
+  const node = id && store.graph.getNode(id)
   return node ? liveProperties(store.graph, node) : new Map<string, string>()
 })
 const current = useSceneComputed(() => {
-  const node = props.id && store.graph.getNode(props.id)
+  const node = id && store.graph.getNode(id)
   return node ? notes(node) : new Map<string, Note>()
 })
 const effective = (id: string) => (groups.value.has(id) ? id : '')
@@ -41,7 +42,7 @@ const rows = computed(() => {
   const items = []
   for (const node of page.value
     ? store.graph.getAllNodes()
-    : [props.id ? store.graph.getNode(props.id) : null]) {
+    : [id ? store.graph.getNode(id) : null]) {
     if (!node) continue
     for (const [key, note] of notes(node)) {
       if (page.value && store.graph.pageOf(node.id) !== store.state.currentPageId) continue
@@ -58,19 +59,19 @@ function edit(key = '', note: Note = { text: '', category: '', pins: [] }) {
 }
 function save() {
   if (
-    !props.id ||
+    !id ||
     !canWrite.value ||
     !editing.value ||
     (!draft.value.text.trim() && !draft.value.pins.length)
   )
     return
   if (editing.value !== 'new' && !current.value.has(editing.value)) return
-  const id = editing.value === 'new' ? crypto.randomUUID() : editing.value.slice(5)
+  const noteId = editing.value === 'new' ? crypto.randomUUID() : editing.value.slice(5)
   const category = effective(draft.value.category)
   store.writeHandoff([
     {
-      id: props.id,
-      key: `note:${id}`,
+      id,
+      key: `note:${noteId}`,
       value: JSON.stringify({
         ...draft.value,
         offset: current.value.get(editing.value)?.offset,
@@ -83,8 +84,8 @@ function save() {
   edit()
 }
 function remove(key: string) {
-  if (!props.id || !canWrite.value || !key.startsWith('note:')) return
-  store.writeHandoff([{ id: props.id, key: `note:${key.slice(5)}`, value: null }])
+  if (!id || !canWrite.value || !key.startsWith('note:')) return
+  store.writeHandoff([{ id, key: `note:${key.slice(5)}`, value: null }])
   if (editing.value === key) edit()
 }
 function setCategory(remove = false) {
@@ -112,19 +113,19 @@ watch(groups, (list) => {
   if (!list.has(draft.value.category)) draft.value.category = ''
 })
 watch(
-  () => props.id,
+  () => id,
   () => {
     edit()
     discussion.value = ''
   }
 )
 function post() {
-  if (props.id && comments.addLayerThread(props.id, discussion.value)) discussion.value = ''
+  if (id && comments.addLayerThread(id, discussion.value)) discussion.value = ''
 }
 </script>
 <template>
   <section
-    class="notes grid shrink-0 grid-cols-1 gap-2 border-b border-border p-3"
+    class="wrap-anywhere [&_:is(button,select,textarea,input:not([type]))]:min-w-0 [&_:is(button,select,textarea,input:not([type]))]:rounded-md [&_:is(button,select,textarea,input:not([type]))]:border [&_:is(button,select,textarea,input:not([type]))]:border-border [&_:is(button,select,textarea,input:not([type]))]:bg-panel [&_:is(button,select,textarea,input:not([type]))]:px-1.5 [&_:is(button,select,textarea,input:not([type]))]:py-1 [&_:is(select,textarea,input:not([type]))]:w-full [&_button:hover]:bg-current/10 [&_button:disabled]:opacity-50 grid shrink-0 grid-cols-1 gap-2 border-b border-border p-3"
     data-test-id="dev-notes"
   >
     <div class="flex items-center justify-between">
@@ -244,12 +245,12 @@ function post() {
         v-for="row in rows"
         :key="row.id + '-' + row.key"
         data-test-id="note-card"
-        class="grid grid-cols-1 gap-1 border-l-2 pl-2"
+        class="grid grid-cols-1 gap-1 border-s-2 ps-2"
         :style="{ borderColor: row.group?.color }"
       >
         <button
           v-if="row.id !== id"
-          class="truncate text-left"
+          class="truncate text-start"
           @click="focusNodesOnTheirPage(store, [row.id])"
         >
           {{ row.name }} ↗
@@ -285,7 +286,7 @@ function post() {
         <button
           v-for="thread in threads"
           :key="thread.id"
-          class="text-left"
+          class="text-start"
           data-test-id="note-thread"
           @click="comments.focusThread(thread.id)"
         >
@@ -293,6 +294,13 @@ function post() {
             thread.replies.length
           }})
         </button>
+        <DiscussionReview
+          v-if="id"
+          :ru="ru"
+          :layer="id"
+          :threads="threads"
+          @focus="comments.focusThread"
+        />
         <template v-if="comments.canComment.value">
           <textarea
             v-model="discussion"
@@ -308,29 +316,3 @@ function post() {
     </details>
   </section>
 </template>
-<style scoped>
-.notes {
-  overflow-wrap: anywhere;
-}
-button,
-select,
-textarea,
-input:not([type]) {
-  min-width: 0;
-  border-radius: 5px;
-  background: var(--color-panel);
-  padding: 4px 6px;
-  border: 1px solid var(--color-border);
-}
-select,
-textarea,
-input:not([type]) {
-  width: 100%;
-}
-button:hover {
-  background: color-mix(in srgb, currentColor 10%, transparent);
-}
-button:disabled {
-  opacity: 0.5;
-}
-</style>

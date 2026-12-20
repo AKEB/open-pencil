@@ -9,6 +9,7 @@ import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
 import { useLocale } from '@open-pencil/vue/i18n'
 import { useOverlayOpen } from '@open-pencil/vue/lifecycle/overlays'
 
+import { isCloudBinding } from '@/app/cloud/integration'
 import { useEditorStore } from '@/app/editor/active-store'
 import { executeLogic } from '@/app/editor/handoff/logic'
 import {
@@ -22,19 +23,27 @@ import {
   type Step
 } from '@/app/editor/handoff/playback'
 import { screens, flowsFor } from '@/app/editor/handoff/prototype'
+import { requireNode } from '@/app/editor/handoff/require-node'
+import SessionPoll from '@/components/collab-panel/SessionPoll.vue'
 
+import PlaybackMedia from './PlaybackMedia.vue'
 import PrototypeScreen from './PrototypeScreen.vue'
-const props = defineProps<{ start: string }>()
+const { start: inputStart } = defineProps<{ start: string }>()
 const emit = defineEmits<{ close: [] }>()
 const store = useEditorStore()
 const { locale } = useLocale()
 const ru = computed(() => locale.value === 'ru')
 useOverlayOpen(true)
 const dialog = useTemplateRef('dialog')
-const start = ref(props.start)
-const current = ref(props.start)
+const start = ref(inputStart)
+const current = ref(inputStart)
 const retry = ref(0)
 const history = ref<string[]>([])
+const answers = ref<Record<number, string>>({})
+function answer(slot: number, value: string) {
+  answers.value[slot] = value.slice(0, 128)
+}
+const runId = ref(0)
 const actual = ref(false)
 const page = store.state.currentPageId
 const graphRef = shallowRef(sceneFor(store.graph, page))
@@ -74,10 +83,10 @@ const error = ref(false)
 const origins = { x: new Map<string, number>(), y: new Map<string, number>() }
 const offsets = new Map<string, number>()
 const top = computed(() => stack.value.at(-1) ?? current.value)
-const frame = computed(() => graphRef.value.getNode(current.value)!)
+const frame = computed(() => requireNode(graphRef.value, current.value))
 const visible = computed(() => [
   frame.value,
-  ...stack.value.map((id) => graphRef.value.getNode(id)!)
+  ...stack.value.map((id) => requireNode(graphRef.value, id))
 ])
 const dimensions = computed(() => {
   const b = getAxisAlignedWorldBounds(frame.value, graphRef.value)
@@ -93,25 +102,29 @@ const scale = computed(() =>
         size.height.value / dimensions.value.height
       ) || 1
 )
+function align(first: boolean, last: boolean) {
+  if (first) return 'flex-start'
+  return last ? 'flex-end' : 'center'
+}
 function overlayStyle(n: SceneNode) {
   const anchor = n.prototypeOverlay?.anchor ?? 'CENTER'
   return {
     backgroundColor: 'rgba(0,0,0,' + (n.prototypeOverlay?.dim ?? 0.4) + ')',
-    alignItems: anchor.startsWith('TOP')
-      ? 'flex-start'
-      : anchor.startsWith('BOTTOM')
-        ? 'flex-end'
-        : 'center',
-    justifyContent: anchor.endsWith('LEFT')
-      ? 'flex-start'
-      : anchor.endsWith('RIGHT')
-        ? 'flex-end'
-        : 'center'
+    alignItems: align(anchor.startsWith('TOP'), anchor.startsWith('BOTTOM')),
+    justifyContent: align(anchor.endsWith('LEFT'), anchor.endsWith('RIGHT'))
   }
 }
-watch(
-  () => [store.state.currentPageId, store.state.sceneVersion, store.graph],
-  () => emit('close')
+// sceneVersion also changes on a canvas resize. Invalidate the snapshot on document edits.
+const invalidate = () => emit('close')
+watch([() => store.state.currentPageId, () => store.graph], invalidate)
+onBeforeUnmount(
+  store.graph.onNodeEvents({
+    created: invalidate,
+    updated: invalidate,
+    deleted: invalidate,
+    reordered: invalidate,
+    reparented: invalidate
+  })
 )
 const paused = ref(false)
 const automatic = { remaining: 100 }
@@ -137,7 +150,7 @@ function ready(id: string) {
   if (top.value !== id || readyFor === id) return
   readyFor = id
   const g = graphRef.value
-  for (const n of descendants(g, g.getNode(id)!))
+  for (const n of descendants(g, requireNode(g, id)))
     for (const rule of rulesFor(g, n)) {
       if (paused.value || rule.trigger !== 'AFTER_TIMEOUT') continue
       const timer = window.setTimeout(
@@ -151,6 +164,8 @@ function ready(id: string) {
     }
 }
 function restart() {
+  answers.value = {}
+  runId.value++
   resetLimit()
   cancel()
   readyFor = ''
@@ -199,6 +214,51 @@ function scroll(amount: number, dx = 0, source?: SceneNode) {
     }
   }
 }
+function scrollToLayer(g: SceneGraph, dest: SceneNode) {
+  const root = requireNode(g, top.value)
+  if (!descendants(g, root).includes(dest)) error.value = true
+  else {
+    let child = dest
+    let parent = g.getNode(dest.parentId ?? '')
+    while (parent) {
+      if (parent === root || (parent.type === 'FRAME' && parent.clipsContent)) {
+        for (const axis of ['x', 'y'] as const) {
+          const key = axis + parent.id
+          const offset = offsets.get(key) ?? 0
+          const next = scrollScene(
+            g,
+            parent,
+            scrollDistance(g, parent, child, axis),
+            offset,
+            axis,
+            origins[axis]
+          )
+          if (next !== offset) {
+            offsets.set(key, next)
+            revision.value++
+          }
+        }
+        child = parent
+      }
+      if (parent === root) break
+      parent = g.getNode(parent.parentId ?? '')
+    }
+  }
+}
+function openFrame(a: Step, dest: SceneNode) {
+  if (a.kind === 'OVERLAY' || a.kind === 'SWAP') {
+    if (visible.value.some((f) => f.id === dest.id) || stack.value.length >= 12) return
+    if (a.kind === 'SWAP' && stack.value.length) stack.value.splice(-1, 1, dest.id)
+    else stack.value.push(dest.id)
+  } else if (a.kind === 'NAVIGATE') {
+    stack.value = []
+    if (current.value !== dest.id) {
+      history.value.push(current.value)
+      if (history.value.length > 200) history.value.shift()
+      current.value = dest.id
+    }
+  }
+}
 function run(source: SceneNode, actions: Step[], explicit: boolean, timed = false) {
   if (!timed) resetLimit()
   const g = graphRef.value
@@ -228,35 +288,7 @@ function run(source: SceneNode, actions: Step[], explicit: boolean, timed = fals
         break
       }
       if (a.kind === 'SCROLL_TO') {
-        const root = g.getNode(top.value)!
-        if (!descendants(g, root).includes(dest)) error.value = true
-        else {
-          let child = dest
-          let parent = g.getNode(dest.parentId ?? '')
-          while (parent) {
-            if (parent === root || (parent.type === 'FRAME' && parent.clipsContent)) {
-              for (const axis of ['x', 'y'] as const) {
-                const key = axis + parent.id
-                const offset = offsets.get(key) ?? 0
-                const next = scrollScene(
-                  g,
-                  parent,
-                  scrollDistance(g, parent, child, axis),
-                  offset,
-                  axis,
-                  origins[axis]
-                )
-                if (next !== offset) {
-                  offsets.set(key, next)
-                  revision.value++
-                }
-              }
-              child = parent
-            }
-            if (parent === root) break
-            parent = g.getNode(parent.parentId ?? '')
-          }
-        }
+        scrollToLayer(g, dest)
         continue
       }
       if (a.kind === 'SWAP_STATE') {
@@ -276,18 +308,7 @@ function run(source: SceneNode, actions: Step[], explicit: boolean, timed = fals
         error.value = true
         break
       }
-      if (a.kind === 'OVERLAY' || a.kind === 'SWAP') {
-        if (visible.value.some((f) => f.id === dest.id) || stack.value.length >= 12) continue
-        if (a.kind === 'SWAP' && stack.value.length) stack.value.splice(-1, 1, dest.id)
-        else stack.value.push(dest.id)
-      } else if (a.kind === 'NAVIGATE') {
-        stack.value = []
-        if (current.value !== dest.id) {
-          history.value.push(current.value)
-          if (history.value.length > 200) history.value.shift()
-          current.value = dest.id
-        }
-      }
+      openFrame(a, dest)
     }
   } catch {
     if (automatic.remaining < 0) {
@@ -301,12 +322,10 @@ function run(source: SceneNode, actions: Step[], explicit: boolean, timed = fals
 function trigger(n: SceneNode, event: string, explicit: boolean) {
   const g = graphRef.value
   let node: SceneNode | undefined = n
-  const events =
-    event === 'MOUSE_ENTER'
-      ? ['MOUSE_ENTER', 'MOUSE_IN', 'ON_HOVER']
-      : event === 'MOUSE_LEAVE'
-        ? ['MOUSE_LEAVE', 'MOUSE_OUT']
-        : [event]
+  const events: string[] = [event]
+  if (event === 'ON_PRESS') events.push('MOUSE_DOWN')
+  if (event === 'MOUSE_ENTER') events.push('MOUSE_IN', 'ON_HOVER')
+  if (event === 'MOUSE_LEAVE') events.push('MOUSE_OUT')
   while (node) {
     const matches = rulesFor(g, node).filter((r) => events.includes(r.trigger))
     if (matches.length) {
@@ -321,9 +340,22 @@ function trigger(n: SceneNode, event: string, explicit: boolean) {
     node = g.getNode(node.parentId ?? '')
   }
 }
+function usesFieldKeyboard(e: KeyboardEvent) {
+  if (e.target instanceof HTMLInputElement) {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      dialog.value?.focus()
+    }
+    return true
+  }
+  return e.target instanceof HTMLTableRowElement && e.key !== 'Escape'
+}
 function keydown(e: KeyboardEvent) {
-  if (!dialog.value?.open) return
+  if (!dialog.value?.open || (e.target instanceof Element && !dialog.value.contains(e.target)))
+    return
+  if (usesFieldKeyboard(e)) return
   e.stopImmediatePropagation()
+  if (e.target instanceof HTMLMediaElement && e.key !== 'Escape') return
   if (e.key === 'Escape') {
     e.preventDefault()
     if (stack.value.length) back()
@@ -333,7 +365,7 @@ function keydown(e: KeyboardEvent) {
   if (e.target instanceof HTMLSelectElement || e.ctrlKey || e.metaKey || e.altKey || e.repeat)
     return
   const g = graphRef.value
-  for (const n of descendants(g, g.getNode(top.value)!)) {
+  for (const n of descendants(g, requireNode(g, top.value))) {
     const rule = rulesFor(g, n).find(
       (r) => r.trigger === 'ON_KEY_DOWN' && (r.key ?? 13) === e.keyCode
     )
@@ -349,12 +381,106 @@ function keydown(e: KeyboardEvent) {
   }
 }
 useEventListener(window, 'keydown', keydown, { capture: true })
+let poll = 0
+let focused = true
+useEventListener(window, 'pointerdown', () => {
+  focused = true
+})
+const calibrating = ref(false)
+const padCount = ref(0)
+const activeButtons = ref('')
+let pads = new Map<number, { id: string; keys: Set<number> }>()
+function resetControllers() {
+  pads.clear()
+  padCount.value = 0
+  activeButtons.value = ''
+}
+useEventListener(window, 'blur', () => {
+  focused = false
+  resetControllers()
+})
+useEventListener(window, 'focus', () => {
+  focused = true
+  resetControllers()
+})
+useEventListener(document, 'visibilitychange', resetControllers)
+useEventListener(window, 'gamepaddisconnected', (e: GamepadEvent) => pads.delete(e.gamepad.index))
+function controllerKeys(pad: Gamepad, previous?: { keys: Set<number> }) {
+  const keys = new Set<number>()
+  for (const [i, b] of pad.buttons.entries()) {
+    // Standard analog triggers can keep reporting "pressed" near rest.
+    const trigger = (i === 6 || i === 7) && Number.isFinite(b.value)
+    if (trigger ? b.value >= (previous?.keys.has(i) ? 0.35 : 0.65) : b.pressed) keys.add(i)
+  }
+  const [x = 0, y = 0] = pad.axes ?? []
+  for (const [i, value] of [-y, y, -x, x].entries()) {
+    if (value >= (previous?.keys.has(i + 12) ? 0.35 : 0.65)) keys.add(i + 12)
+  }
+  return keys
+}
+function readControllers() {
+  const next = new Map<number, { id: string; keys: Set<number> }>()
+  const pressed = new Set<number>()
+  for (const pad of navigator.getGamepads()) {
+    if (!pad?.connected || pad.mapping !== 'standard') continue
+    const previous = pads.get(pad.index)
+    const keys = controllerKeys(pad, previous?.id === pad.id ? previous : undefined)
+    if (previous && previous.id === pad.id) {
+      for (const key of keys) if (!previous.keys.has(key)) pressed.add(key)
+    }
+    next.set(pad.index, { id: pad.id, keys })
+  }
+  pads = next
+  padCount.value = next.size
+  if (calibrating.value) {
+    activeButtons.value = Array.from(
+      next,
+      ([index, pad]) => 'P' + (index + 1) + ' · ' + ([...pad.keys].join(' + ') || '—')
+    ).join(' / ')
+    return undefined
+  }
+  return pressed
+}
+function controllerFrame() {
+  try {
+    const pressed = readControllers()
+    if (
+      pressed?.size &&
+      focused &&
+      !document.hidden &&
+      dialog.value?.open &&
+      !document.activeElement?.closest('input,textarea,select,[contenteditable]')
+    ) {
+      const graph = graphRef.value
+      for (const node of descendants(graph, requireNode(graph, top.value))) {
+        const rule = rulesFor(graph, node).find(
+          (r) => r.trigger === 'GAMEPAD_BUTTON' && pressed.has(r.key ?? 0)
+        )
+        if (rule) {
+          run(node, rule.actions, false)
+          break
+        }
+      }
+    }
+  } catch {
+    resetControllers()
+  }
+  poll = requestAnimationFrame(controllerFrame)
+}
 onMounted(() => {
+  if (typeof navigator.getGamepads === 'function') {
+    try {
+      controllerFrame()
+    } catch {
+      console.warn('Gamepad input unavailable in this browser context')
+    }
+  }
   dialog.value?.showModal()
   dialog.value?.focus()
 })
 onBeforeUnmount(() => {
   cancel()
+  cancelAnimationFrame(poll)
   dialog.value?.close()
 })
 function chooseFlow(id: string) {
@@ -367,12 +493,12 @@ function chooseFlow(id: string) {
     <dialog
       ref="dialog"
       data-test-id="prototype-player"
-      class="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none bg-neutral-950 p-0 text-white open:flex open:flex-col"
+      class="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none bg-canvas p-0 text-white open:flex open:flex-col"
       @cancel.prevent="emit('close')"
       @keydown.stop
       @keyup.stop
     >
-      <header class="flex flex-wrap items-center gap-3 bg-neutral-900 px-5 py-3 text-xs">
+      <header class="flex flex-wrap items-center gap-3 bg-panel px-5 py-3 text-xs">
         <button
           :disabled="!history.length && !stack.length"
           class="disabled:opacity-40"
@@ -380,11 +506,32 @@ function chooseFlow(id: string) {
         >
           ← {{ ru ? 'Назад' : 'Back' }}
         </button>
+        <button
+          v-if="padCount || calibrating"
+          data-test-id="controller-check"
+          :aria-pressed="calibrating"
+          @click="calibrating = !calibrating"
+        >
+          {{
+            calibrating
+              ? ru
+                ? 'Завершить проверку'
+                : 'End controller test'
+              : ru
+                ? 'Проверить геймпад'
+                : 'Test controller'
+          }}
+        </button>
+        <span v-if="calibrating" data-test-id="controller-sample"
+          >{{ ru ? 'Переходы с геймпада отключены' : 'Controller actions paused' }} ·
+          {{ activeButtons || (ru ? 'Нет связи' : 'Disconnected') }}</span
+        >
+        <SessionPoll v-if="isCloudBinding(store.getStorageBinding())" />
         <button @click="restart">↻ {{ ru ? 'Сначала' : 'Restart' }}</button>
         <select
           v-if="flows.length > 1 || (flows.length && !flows.some((f) => f.id === start))"
           data-test-id="player-flow"
-          class="max-w-[30%] rounded bg-neutral-800 p-1"
+          class="max-w-[30%] rounded bg-hover p-1"
           :aria-label="ru ? 'Сценарий' : 'Flow'"
           :value="start"
           @change="chooseFlow(($event.target as HTMLSelectElement).value)"
@@ -397,7 +544,7 @@ function chooseFlow(id: string) {
         <strong class="flex-1 truncate text-center">{{ frame?.name }}</strong>
         <select
           data-test-id="player-device"
-          class="rounded bg-neutral-800 p-1"
+          class="rounded bg-hover p-1"
           v-model="device"
           :aria-label="ru ? 'Устройство' : 'Device'"
         >
@@ -409,14 +556,14 @@ function chooseFlow(id: string) {
         <button v-if="device !== 'auto'" @click="landscape = !landscape">
           ⟳ {{ ru ? 'Повернуть' : 'Rotate' }}
         </button>
-        <button :aria-pressed="hints" :class="{ 'text-blue-400': hints }" @click="hints = !hints">
+        <button :aria-pressed="hints" :class="{ 'text-accent': hints }" @click="hints = !hints">
           {{ ru ? 'Активные зоны' : 'Hotspots' }}
         </button>
         <button
           v-if="graphRef.variables.size"
           data-test-id="player-variables"
           :aria-pressed="inspect"
-          :class="{ 'text-blue-400': inspect }"
+          :class="{ 'text-accent': inspect }"
           @click="inspect = !inspect"
         >
           {{ ru ? 'Переменные' : 'Variables' }}
@@ -427,17 +574,17 @@ function chooseFlow(id: string) {
       <aside
         v-if="inspect"
         data-test-id="player-values"
-        class="absolute right-4 top-16 z-10 grid max-h-[65vh] w-60 gap-3 overflow-auto rounded-lg border border-neutral-700 bg-neutral-900 p-4 text-xs shadow-lg"
+        class="absolute inset-e-4 top-16 z-10 grid max-h-[65vh] w-60 gap-3 overflow-auto rounded-lg border border-border bg-panel p-4 text-xs shadow-lg"
       >
         <strong>{{ ru ? 'Значения на экране' : 'Screen values' }}</strong>
         <div v-for="v in sessionValues" :key="v.id" class="grid gap-1 break-words">
-          <div class="text-neutral-400">{{ v.collection }} · {{ v.mode }}</div>
+          <div class="text-muted">{{ v.collection }} · {{ v.mode }}</div>
           <div class="flex justify-between gap-3">
             <span>{{ v.name }}</span
-            ><code class="min-w-0 break-all text-lime-300"
+            ><code class="min-w-0 break-all text-success"
               ><i
                 v-if="v.swatch"
-                class="mr-2 inline-block size-3 rounded-sm align-middle"
+                class="me-2 inline-block size-3 rounded-sm align-middle"
                 :style="{ backgroundColor: v.swatch }"
               />{{ v.value }}</code
             >
@@ -458,7 +605,7 @@ function chooseFlow(id: string) {
         <div
           :key="retry"
           class="relative m-auto shrink-0 overflow-hidden"
-          :class="{ 'bg-neutral-800': device !== 'auto' }"
+          :class="{ 'bg-hover': device !== 'auto' }"
           :style="{
             width: dimensions.width * scale + 'px',
             height: dimensions.height * scale + 'px'
@@ -466,12 +613,14 @@ function chooseFlow(id: string) {
         >
           <div
             v-for="(n, i) in visible"
-            :key="i"
+            :key="runId + '/' + i"
             class="absolute inset-0 flex overflow-auto"
             :style="i ? overlayStyle(n) : {}"
             @click.self="i && (n.prototypeOverlay?.outside ?? true) && back()"
           >
             <PrototypeScreen
+              :answers="answers"
+              @answer="answer"
               :graph="graphRef"
               :frame="n"
               :scale="scale"
@@ -485,6 +634,13 @@ function chooseFlow(id: string) {
               @error="error = true"
               @scroll="scroll"
               @trigger="trigger"
+            />
+            <PlaybackMedia
+              v-if="i === visible.length - 1"
+              :key="n.id + '-' + retry"
+              :frame="n"
+              :ru="ru"
+              @navigate="(target) => run(n, [{ kind: 'NAVIGATE', target }], false, true)"
             />
           </div>
         </div>

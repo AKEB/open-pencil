@@ -216,7 +216,12 @@ test("a guest's page list shows which page the sharer is on, and who is there on
     await guest.page.getByTestId('pages-item').hover()
     const card = guest.page.getByTestId('page-presence-card')
     await expect(card).toBeVisible()
-    await expect(card.getByRole('button', { name: 'Follow Host' })).toBeVisible()
+    await card.getByRole('button', { name: 'Follow Host' }).click()
+    const stop = guest.page.getByTestId('follow-frame')
+    await expect(stop).toBeVisible()
+    await expect(card).toBeHidden()
+    await guest.page.keyboard.press('Escape')
+    await expect(stop).toHaveCount(0)
     expect(collaborationErrors(guest)).toEqual([])
   } finally {
     await closeAll([guest, host], relay)

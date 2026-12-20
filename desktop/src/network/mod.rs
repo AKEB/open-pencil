@@ -4,5 +4,6 @@
 
 pub mod address;
 pub mod http;
+pub(crate) mod media;
 pub mod oauth;
 pub mod page;

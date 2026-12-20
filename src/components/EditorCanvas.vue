@@ -8,7 +8,7 @@ import IconLucidePanelLeft from '~icons/lucide/panel-left'
 import IconLucidePanelRight from '~icons/lucide/panel-right'
 import IconLucidePanelTop from '~icons/lucide/panel-top'
 
-import { resolveEditorProfile } from '@open-pencil/core'
+import { handoffProfile, resolveEditorProfile } from '@open-pencil/core'
 import type { PlacedStatusLabel } from '@open-pencil/core/canvas'
 import {
   AUTO_LAYOUT_PADDING_EDITOR_OFFSET_X,
@@ -56,6 +56,7 @@ import { floatingSurface } from '@/theme/overlay'
 import CanvasMenu from './canvas/CanvasMenu.vue'
 import CanvasLabelEditor from './canvas/labels/CanvasLabelEditor.vue'
 import { canvasLabelPresentation } from './canvas/labels/presentation'
+import CursorNotes from './collab-panel/CursorNotes.vue'
 import MeasurementOverlay from './handoff/MeasurementOverlay.vue'
 import PrototypeLinks from './handoff/PrototypeLinks.vue'
 import NumberField from './inputs/NumberField.vue'
@@ -96,6 +97,7 @@ function updatePaneCursor(cx: number, cy: number) {
 const getRenderState = paneId ? () => store.getPaneRenderState(paneId) : undefined
 /** This pane's view: its pan, zoom, page, and whether it previews. */
 const paneView = computed(() => (paneId ? store.getPaneRenderState(paneId) : store.state))
+const handoff = computed(() => handoffProfile(paneView.value))
 const paneProfile = computed(() => resolveEditorProfile(paneView.value))
 const onViewportResize = (width: number, height: number) => {
   if (paneId) store.resizePane(paneId, width, height)
@@ -352,16 +354,15 @@ const cursor = computed(() =>
           :style="{ cursor }"
           class="absolute inset-0 block size-full touch-none outline-none"
         />
-        <MeasurementOverlay
-          v-if="isActivePane && paneView.canvasView.id === 'inspect'"
-          :view="overlayView"
-        />
+        <CursorNotes v-if="isActivePane" :view="overlayView" />
+        <MeasurementOverlay v-if="isActivePane && handoff.inspecting" :view="overlayView" />
         <PrototypeLinks
           v-if="
             isActivePane &&
             propertiesTab === 'prototype' &&
-            paneView.documentKind === 'design' &&
-            paneView.canvasView.id === 'edit'
+            handoff.design &&
+            !handoff.inspecting &&
+            paneProfile.editChrome
           "
           :view="overlayView"
         />

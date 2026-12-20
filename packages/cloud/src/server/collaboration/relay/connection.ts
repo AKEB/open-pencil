@@ -48,6 +48,7 @@ export type ConnectionRelay = {
   /** Admits a newcomer whose ticket verified, or turns it away and answers null. */
   admit(socket: RelaySocket, authorization: RelayAuthorization): Promise<RelayPeer | null>
   /** Takes a refreshed ticket for a peer already in its room. */
+  stillAllowed?: (authorization: RelayAuthorization) => Promise<boolean>
   refreshed(peer: RelayPeer): void
   /** Handles a peer's room message; a promise while it waits for the room's document. */
   deliver(peer: RelayPeer, frame: RelayRoomFrame): Promise<void> | undefined
@@ -98,7 +99,8 @@ export function openRelayConnection(
       socket.close(RELAY_CLOSE.unauthorized, 'Ticket is for a different document')
       return
     }
-    if (state.closed) return
+    const hasClosed = () => state.closed
+    if (hasClosed()) return
     if (peer) {
       // A refreshed ticket keeps the peer in its room as the same person; a lowered
       // permission applies from now on.
@@ -110,6 +112,12 @@ export function openRelayConnection(
         socket.close(RELAY_CLOSE.unauthorized, 'Ticket is for a different room or person')
         return
       }
+      if (relay.stillAllowed && !(await relay.stillAllowed(authorization))) {
+        relay.depart(peer)
+        socket.close(RELAY_CLOSE.unauthorized, 'Document access changed')
+        return
+      }
+      if (hasClosed()) return
       verified = authorization
       peer.authorization = authorization
       relay.refreshed(peer)

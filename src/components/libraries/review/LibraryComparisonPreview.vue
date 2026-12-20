@@ -7,21 +7,28 @@ import type { SceneGraph } from '@open-pencil/scene-graph'
 
 import { useEditorStore } from '@/app/editor/active-store'
 
-const { graph, nodeId, alt } = defineProps<{ graph: SceneGraph; nodeId: string; alt: string }>()
+const { graph, nodeId, otherId, alt } = defineProps<{
+  graph: SceneGraph
+  nodeId: string
+  otherId: string
+  alt: string
+}>()
 const editor = useEditorStore()
 const blob = shallowRef<Blob | null>(null)
 const url = useObjectUrl(blob)
 let requestId = 0
 
 watch(
-  () => [graph, nodeId] as const,
+  () => [graph, nodeId, otherId] as const,
   async () => {
     const request = ++requestId
     const renderer = editor.renderer
     const node = graph.getNode(nodeId)
     const page = graph.getPages()[0]
     if (!renderer || !node || !page) return
-    const maxDimension = Math.max(node.width, node.height, 1)
+    // Comparing at different scales disguises resizing and misaligns the overlay.
+    const peer = graph.getNode(otherId)
+    const maxDimension = Math.max(node.width, node.height, peer?.width ?? 0, peer?.height ?? 0, 1)
     const data = await renderNodesToImage(renderer.ck, renderer, graph, page.id, [nodeId], {
       scale: 320 / maxDimension,
       format: 'PNG'

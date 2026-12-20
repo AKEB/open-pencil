@@ -5,8 +5,9 @@ import { getMCPServerURL } from '@/app/automation/mcp/spawn'
 import { describeDiagnosticError, recordMCPConnectionFailure } from '@/app/diagnostics'
 import { appCredentialServices } from '@/app/settings/credentials/app'
 
-import { enabledMCPConnections } from './store'
+import { enabledMCPConnections, mcpAccessRevision, requireCurrentAccess } from './store'
 import type { MCPConnection } from './types'
+import { recheckWorkspace } from './workspace'
 export type PiMCPServer = {
   url: string
   headers?: Record<string, string>
@@ -37,6 +38,9 @@ async function externalPiMCPServer(connection: MCPConnection): Promise<PiMCPServ
 export async function buildPiMCPServers(options?: {
   authorizationToken?: string | null
 }): Promise<Record<string, PiMCPServer>> {
+  const revision = mcpAccessRevision.value
+  await recheckWorkspace()
+  requireCurrentAccess(revision)
   const authorizationToken =
     options && 'authorizationToken' in options
       ? options.authorizationToken
@@ -46,6 +50,7 @@ export async function buildPiMCPServers(options?: {
       async (connection) => [connection.name, await externalPiMCPServer(connection)] as const
     )
   )
+  requireCurrentAccess(revision)
   return {
     ...Object.fromEntries(entries),
     [OPEN_PENCIL_MCP_SERVER]: {

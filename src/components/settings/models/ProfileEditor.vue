@@ -1,4 +1,13 @@
 <script setup lang="ts">
+import { localOnly, localUsage } from '@/app/ai/models/local-policy'
+function localReport() {
+  try {
+    return JSON.stringify(localUsage(), null, 2)
+  } catch {
+    return 'Local usage unavailable'
+  }
+}
+
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 
 import type { AIProviderID } from '@open-pencil/core/constants'
@@ -297,6 +306,10 @@ async function remove() {
         <template v-if="!isACP">
           <SettingsSection>
             <template #title>{{ ai.connectionSettings }}</template>
+            <details v-if="localOnly">
+              <summary>Local AI · UTC</summary>
+              <pre class="max-h-48 overflow-auto">{{ localReport() }}</pre>
+            </details>
 
             <ProviderSettingsField
               v-if="providerDef.supportsCustomBaseURL"

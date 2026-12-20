@@ -7,6 +7,7 @@ import type {
   DesignNode,
   DesignStyleDeclaration
 } from '@open-pencil/dom-css'
+import { expectDefined } from '@open-pencil/test-support/assert'
 
 function element(
   computedStyle: DesignStyleDeclaration,
@@ -127,4 +128,25 @@ describe('pasting HTML as layers', () => {
     editor.select([frame.id])
     expect(editor.htmlPasteTarget()).toEqual({ id: frame.id, width: 320 })
   })
+})
+
+test('a board accepts twenty quoted rows as editable cells, preserving line breaks and literal formulas through undo', async () => {
+  const editor = createEditor()
+  editor.state.documentKind = 'board'
+  const input = Array.from({ length: 20 }, (_, i) => i + ',"Buy ""now""\nnext",=1+2').join('\r\n')
+  const root = await editor.pasteText(input, 100, 200)
+  const rows = editor.graph.getChildren(expectDefined(root))
+  expect(rows).toHaveLength(20)
+  expect(editor.graph.getChildren(rows[0].id).map((c) => c.text)).toEqual([
+    '0',
+    'Buy "now"\nnext',
+    '=1+2'
+  ])
+  editor.undo.undo()
+  expect(editor.graph.getNode(expectDefined(root))).toBeFalsy()
+  editor.undo.redo()
+  expect(editor.graph.getChildren(expectDefined(root))).toHaveLength(20)
+  const raw = 'One\tTwo\n"unfinished\tcell'
+  const text = await editor.pasteText(raw, 0, 0)
+  expect(editor.graph.getNode(expectDefined(text))?.text).toBe(raw)
 })

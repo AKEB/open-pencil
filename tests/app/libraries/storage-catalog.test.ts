@@ -6,8 +6,10 @@ import {
   setInstanceOverride
 } from '@open-pencil/scene-graph/instances/overrides'
 
+import { createEditorStore } from '@/app/editor/session'
 import type { LibraryObjectStore } from '@/app/integrations/storage'
 import { StorageLibraryCatalog } from '@/app/libraries/catalog/storage'
+import { LibraryService } from '@/app/libraries/service'
 
 class MemoryObjects implements LibraryObjectStore {
   readonly values = new Map<string, Uint8Array>()
@@ -289,4 +291,110 @@ describe('storage library catalog', () => {
       })
     ).rejects.toThrow('latest revision has changed')
   })
+})
+
+test('a shared catalogue gives two teams the approved button, without rewriting existing designs or overriding an opt-out', async () => {
+  const objects = new MemoryObjects()
+  const producer = new StorageLibraryCatalog(objects)
+  const libraryId = 'design-system'
+  const first = await producer.publishRevision({ libraryId, name: 'Brand', graph: sourceGraph() })
+  const newer = sourceGraph()
+  newer.createNode('COMPONENT', newer.getPages()[0].id, {
+    name: 'Unapproved',
+    componentKey: 'extra'
+  })
+  const latest = await producer.publishRevision({
+    libraryId,
+    name: 'Brand',
+    graph: newer,
+    previousRevisionId: first.manifest.revisionId
+  })
+  const key = 'open-pencil/libraries/defaults.json'
+  const pin = { libraryId, revisionId: first.manifest.revisionId }
+  const publish = async (pins: unknown[]) =>
+    objects.putObject(key, new TextEncoder().encode(JSON.stringify(pins)))
+  await publish([pin])
+  const teamA = createEditorStore(new SceneGraph())
+  const teamB = createEditorStore(new SceneGraph())
+  const studio = new LibraryService(new StorageLibraryCatalog(objects))
+  const agency = new LibraryService(new StorageLibraryCatalog(objects))
+  await studio.refresh(teamA)
+  await agency.refresh(teamB)
+  for (const client of [studio, agency]) {
+    expect(client.enabledAssets.value.map((a) => a.asset.name)).toEqual(['Button'])
+    expect((await client.listComponents({ enabledOnly: true })).map((a) => a.revisionId)).toEqual([
+      pin.revisionId
+    ])
+  }
+  expect(teamA.graph.enabledLibraries.size).toBe(0)
+  await studio.disable(teamA, libraryId)
+  expect(studio.enabledAssets.value).toHaveLength(0)
+  await studio.enable(teamA, libraryId)
+  expect(studio.enabledAssets.value.map((a) => a.asset.name)).toEqual(['Button'])
+  await studio.disable(teamA, libraryId)
+  await agency.enable(teamB, libraryId, pin.revisionId)
+  await publish([{ libraryId, revisionId: latest.manifest.revisionId }])
+  await studio.refresh(teamA)
+  await agency.refresh(teamB)
+  expect(studio.enabledAssets.value).toHaveLength(0)
+  expect(agency.enabledAssets.value.map((a) => a.asset.name)).toEqual(['Button'])
+  const newcomer = createEditorStore(new SceneGraph())
+  const restarted = new LibraryService(new StorageLibraryCatalog(objects))
+  await restarted.refresh(newcomer)
+  expect(restarted.enabledAssets.value.map((a) => a.asset.name).sort()).toEqual([
+    'Button',
+    'Unapproved'
+  ])
+  await publish([])
+  await restarted.refresh(newcomer)
+  expect(restarted.enabledAssets.value).toHaveLength(0)
+  for (const invalid of [
+    [pin, pin],
+    [{ libraryId: '../other', revisionId: 'bad' }],
+    [{ libraryId, revisionId: 'missing' }]
+  ]) {
+    await publish(invalid)
+    await expect(restarted.refresh(newcomer)).rejects.toThrow()
+    expect(restarted.enabledAssets.value).toHaveLength(0)
+  }
+})
+
+test('two Cloud teams use different default libraries. Moving a design keeps the explicit choice and an empty team overrides global suggestions', async () => {
+  const objects = new MemoryObjects()
+  const catalog = new StorageLibraryCatalog(objects)
+  async function publish(id: string) {
+    const v = await catalog.publishRevision({ libraryId: id, name: id, graph: sourceGraph() })
+    return { libraryId: id, revisionId: v.manifest.revisionId }
+  }
+  const retail = await publish('retail')
+  const support = await publish('support')
+  const set = (key: string, pins: (typeof retail)[]) =>
+    objects.putObject(
+      'open-pencil/libraries/' + key + '.json',
+      new TextEncoder().encode(JSON.stringify(pins))
+    )
+  await set('defaults', [support])
+  await set('defaults/shop', [retail])
+  await set('defaults/callcenter', [support])
+  await set('defaults/review', [])
+  const client = new LibraryService(catalog)
+  const document = createEditorStore(new SceneGraph())
+  async function switchTo(containerId: string) {
+    document.setStorageDocumentSource(
+      { providerId: 'openpencil-cloud', documentId: 'checkout', containerId, profileId: 'company' },
+      'Checkout'
+    )
+    await client.refresh(document)
+    return client.enabledAssets.value.map((a) => a.libraryId).sort()
+  }
+  expect(await switchTo('shop')).toEqual(['retail'])
+  expect(await switchTo('callcenter')).toEqual(['support'])
+  expect(await switchTo('review')).toEqual([])
+  expect(document.graph.enabledLibraries.size).toBe(0)
+  await switchTo('shop')
+  await client.enable(document, retail.libraryId, retail.revisionId)
+  expect(await switchTo('callcenter')).toEqual(['retail', 'support'])
+  await client.disable(document, support.libraryId)
+  expect(await switchTo('review')).toEqual(['retail'])
+  expect(await switchTo('callcenter')).toEqual(['retail'])
 })

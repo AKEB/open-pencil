@@ -53,6 +53,7 @@ export function copyEditorViewState(source: EditorViewState): EditorViewState {
     layoutInsertIndicator: structuredClone(source.layoutInsertIndicator),
     penState: structuredClone(source.penState),
     pencilState: structuredClone(source.pencilState),
+    pencilNib: source.pencilNib ? { ...source.pencilNib } : undefined,
     autoLayoutHover: structuredClone(source.autoLayoutHover),
     shapeHandleHover: structuredClone(source.shapeHandleHover),
     connectorTarget: structuredClone(source.connectorTarget),

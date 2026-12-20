@@ -27,7 +27,9 @@ export function inheritFromAncestors(node: NodeChange, ancestors: readonly NodeC
       if (matches.length > 1) throw new Error(`Ambiguous parent property ${id}`)
       if (matches.length === 1) return { ...structuredClone(matches[0]), ...definition }
     }
-    throw new Error(`Missing parent property ${id}`)
+    // A detached library can leave a dangling parent ID. Preserve the local definition
+    // and its link for round trips without borrowing values from unrelated symbols.
+    return definition
   })
 }
 

@@ -57,7 +57,7 @@ const rejectOptions = computed(
 )
 
 function handleDismiss() {
-  rejectCurrentPermission()
+  rejectCurrentPermission(permission.value)
 }
 </script>
 
@@ -100,7 +100,7 @@ function handleDismiss() {
           :variant="index === 0 ? 'solid' : 'outline'"
           size="md"
           class="h-auto min-h-8 w-full py-1.5 whitespace-normal text-center"
-          @click="respondToPermission(opt.optionId)"
+          @click="respondToPermission(opt.optionId, permission)"
         >
           {{ opt.name }}
         </AppButton>
@@ -115,7 +115,7 @@ function handleDismiss() {
         <AppButton
           size="md"
           class="h-auto min-h-8 w-full py-1.5 whitespace-normal"
-          @click="respondToPermission(opt.optionId)"
+          @click="respondToPermission(opt.optionId, permission)"
         >
           {{ opt.name }}
         </AppButton>

@@ -138,6 +138,8 @@ export interface ResumedPath {
 }
 
 export interface PencilState {
+  pressure?: number[]
+  nib?: { width: number; ratio: number; angle: number; response?: number; profile?: number[] }
   points: Vector[]
   /** The point Shift was pressed at; the stroke runs straight from it while Shift is held. */
   straightFrom: number | null
@@ -199,6 +201,7 @@ export interface EditorViewState {
   penCursorY: number | null
   /** The freehand stroke being drawn with the pencil, in canvas coordinates. */
   pencilState: PencilState | null
+  pencilNib?: PencilState['nib']
   autoLayoutHover: {
     nodeId: string
     kind: 'frame' | 'children' | 'spacing' | 'spacing-value' | 'padding' | 'padding-value'

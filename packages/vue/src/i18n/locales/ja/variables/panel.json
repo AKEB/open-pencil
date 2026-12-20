@@ -119,6 +119,7 @@
   "importReasonUnsupportedType": "型に対応する変数やスタイルがない",
   "importReasonInvalidValue": "値を読み取れない",
   "importReasonTypeMismatch": "別の型の変数が同じ名前を使っている",
+  "importReasonAliasCycle": "循環参照のためインポートを中止しました。",
   "importReasonMissingAlias": "存在しないトークンを参照している",
   "importReasonNotAdded": "同じ名前の変数がない",
   "importReasonMixedTypes": "モードごとに型が異なる",

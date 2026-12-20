@@ -4,6 +4,8 @@ import { resolveEditorProfile, type Editor } from '@open-pencil/core'
 import type { IORegistry } from '@open-pencil/core/io'
 import { createSelectedNodeState } from '@open-pencil/vue/editor/selection-state'
 
+import { prepareReceipt } from '@/app/cloud/documents/receipts'
+import { CLOUD_STORAGE_PROVIDER_ID } from '@/app/cloud/sessions/token'
 import { createDocumentExportActions } from '@/app/document/export'
 import { createDocumentIOActions } from '@/app/document/io'
 import { createDesignCheck } from '@/app/editor/design-check/session'
@@ -57,7 +59,17 @@ export function createEditorStoreModules(
 ) {
   const flash = createFlashActions(editor, state)
   const documentIO = createDocumentIOActions(editor, state, preparationController)
-  const documentExport = createDocumentExportActions(editor, state, io, documentIO.downloadBlob)
+  const documentExport = createDocumentExportActions(
+    editor,
+    state,
+    io,
+    documentIO.downloadBlob,
+    () => {
+      const binding = documentIO.getStorageBinding()
+      if (binding?.providerId !== CLOUD_STORAGE_PROVIDER_ID || !binding.profileId) return undefined
+      return prepareReceipt(binding.profileId, binding.documentId, 'exported')
+    }
+  )
   const mobileClipboard = createMobileClipboardActions(editor)
   const profiler = createProfilerActions(editor)
   const designCheck = createDesignCheck(editor, state)

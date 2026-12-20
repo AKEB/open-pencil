@@ -87,7 +87,19 @@ describe('native Cloud links', () => {
       timeout: 15_000,
       timeoutMsg: 'The invitation dialog did not report the unreachable server'
     })
-    await browser.keys('Escape')
+    // Dispatch in the WKWebView that owns the dialog. A global driver keystroke
+    // can land in the simulator when native acceptance runs concurrently.
+    await browser.execute(() => {
+      const target = document.activeElement ?? document.body
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          code: 'Escape',
+          bubbles: true,
+          cancelable: true
+        })
+      )
+    })
     await dialog.waitForDisplayed({ reverse: true })
   })
 

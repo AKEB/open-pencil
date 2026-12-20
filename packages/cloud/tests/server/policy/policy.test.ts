@@ -38,6 +38,8 @@ describe('Cloud OpenFeature policy', () => {
     expect(
       await unreachable.numberResolution(CLOUD_FEATURE_KEYS.maximumStorageBytes, 7, context)
     ).toEqual({ value: 7, failed: true })
+    expect(await unreachable.boolean(CLOUD_FEATURE_KEYS.linkPassword, false, context)).toBe(true)
+    expect(await policy.boolean(CLOUD_FEATURE_KEYS.linkPassword, false, context)).toBe(false)
     expect(await unreachable.number(CLOUD_FEATURE_KEYS.maximumStorageBytes, 7, context)).toBe(7)
   })
 })

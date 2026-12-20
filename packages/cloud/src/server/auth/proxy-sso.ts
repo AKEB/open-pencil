@@ -1,25 +1,18 @@
+import type { CloudDatabase } from '#cloud/server/db'
+import { recordGrant } from '#cloud/server/db/access-audit'
 import { createAuthEndpoint, getSessionFromCtx } from 'better-auth/api'
 import { setSessionCookie } from 'better-auth/cookies'
-import * as v from 'valibot'
+import type { Kysely } from 'kysely'
+
+import { proxyIdentitySchema, type ProxyIdentity } from './schema'
 
 const providerId = 'mglabs-proxy'
 
-export const proxyIdentitySchema = v.object({
-  login: v.pipe(v.string(), v.trim(), v.toLowerCase(), v.regex(/^[a-z0-9][a-z0-9_.@-]{0,127}$/)),
-  email: v.pipe(
-    v.string(),
-    v.trim(),
-    v.toLowerCase(),
-    v.maxLength(254),
-    v.email(),
-    v.regex(/^[^,]+$/)
-  )
-})
-
-export type ProxyIdentity = v.InferOutput<typeof proxyIdentitySchema>
-
 /** Deliberately pathless: only the Node runtime can invoke this endpoint. */
-export function proxySSO() {
+export function proxySSO(
+  audit: Kysely<CloudDatabase> | undefined,
+  onCreated?: (userId: string, identity: ProxyIdentity) => Promise<void>
+) {
   return {
     id: providerId,
     endpoints: {
@@ -32,6 +25,7 @@ export function proxySSO() {
           const owner = await adapter.findAccountOwnerByKey(key)
           let user = owner?.kind === 'owned' ? owner.user : null
 
+          let firstLogin = false
           if (!user && !owner && !(await adapter.findUserByEmail(email))) {
             try {
               const created = await adapter.createOAuthUser(
@@ -39,6 +33,7 @@ export function proxySSO() {
                 key
               )
               user = created.user
+              firstLogin = true
             } catch (error) {
               // A simultaneous first entry may have committed this identity ahead of us.
               const concurrentOwner = await adapter.findAccountOwnerByKey(key)
@@ -57,10 +52,16 @@ export function proxySSO() {
             return new Response(null, { status: 403 })
           }
 
+          if (firstLogin) await onCreated?.(user.id, ctx.body)
           const current = await getSessionFromCtx(ctx)
           if (current?.user.id === user.id) return ctx.json({ userId: user.id })
 
           const session = await adapter.createSession(user.id)
+          if (audit)
+            await recordGrant(audit, user.id, user.id, {
+              action: 'session.proxy-issued',
+              subjectType: 'user'
+            })
           await setSessionCookie(ctx, { session, user })
           return ctx.json({ userId: user.id })
         }

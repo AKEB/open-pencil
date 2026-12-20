@@ -1,14 +1,42 @@
-import type { PrototypeAction } from '@open-pencil/scene-graph'
+import type { PrototypeAction, SceneNode } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
 
+import { canPlayVideo } from '@/app/document/io/browser'
 import type { EditorStore } from '@/app/editor/active-store'
 
+import { videoLevels, type Levels } from './branches'
+import { formRegions, type FormRegion } from './fields'
 import { executeLogic } from './logic'
-import { descendants, rulesFor, sceneFor, scrollScene } from './playback'
+import { field } from './measure'
+import { mediaClip } from './media'
+import { allowsScroll, type Rule, descendants, rulesFor, sceneFor, scrollScene } from './playback'
 import { screens } from './prototype'
+import { requireNode } from './require-node'
+import { timing } from './transition'
 import { png } from './versions'
 
+function supportedTrigger(rule: Rule, offline: boolean) {
+  if (offline && ['MOUSE_UP', 'GAMEPAD_BUTTON'].includes(rule.trigger)) return true
+  return ['ON_CLICK', 'DRAG', 'AFTER_TIMEOUT', 'ON_KEY_DOWN'].includes(rule.trigger)
+}
+function setTrigger(link: Slide['links'][number], rule: Rule) {
+  if (rule.trigger === 'DRAG') link.drag = true
+  if (rule.trigger === 'MOUSE_UP') link.release = true
+  if (rule.trigger === 'GAMEPAD_BUTTON') link.controller = rule.key ?? 0
+  if (rule.trigger === 'ON_KEY_DOWN') link.key = rule.key ?? 13
+  if (rule.trigger === 'AFTER_TIMEOUT')
+    link.timer = Math.min(600000, Math.max(100, rule.delay ?? 800))
+}
 export type Slide = {
+  fields?: FormRegion[]
+  media?: {
+    data: string
+    cue: number
+    to?: number
+    captions?: string
+    loop?: boolean
+    levels?: Levels
+  }
   image: string
   left?: number
   right?: number
@@ -25,6 +53,10 @@ export type Slide = {
     key?: number
     timer?: number
     drag?: boolean
+    release?: boolean
+    controller?: number
+    curve?: string
+    from?: string
     overlay?: boolean
     swap?: boolean
     motion?: number
@@ -32,7 +64,13 @@ export type Slide = {
 }
 
 /** Snapshot the reachable click graph only. No source data or labels cross the package boundary. */
-export async function presentation(store: EditorStore, start: string, offline = false) {
+export async function presentation(
+  store: EditorStore,
+  start: string,
+  offline = false,
+  includeMedia = false,
+  includeTables = false
+) {
   const g = store.graph,
     page = store.state.currentPageId,
     revision = store.state.sceneVersion
@@ -49,7 +87,8 @@ export async function presentation(store: EditorStore, start: string, offline = 
   function replay(path: Step[]) {
     if (!path.length) return g
     const scene = sceneFor(g, page)
-    for (const step of path) Array.from(executeLogic(scene, step.source, step.actions, () => {}))
+    for (const step of path)
+      Array.from(executeLogic(scene, step.source, step.actions, () => undefined))
     return scene
   }
   function key(id: string, scene: typeof g) {
@@ -66,111 +105,156 @@ export async function presentation(store: EditorStore, start: string, offline = 
   let generatedStates = 0,
     encodedBytes = 0
   const frameIds = new Set(frames.map((f) => f.id))
-  let skipped = 0
-  for (const state of queue) {
+  const omissions: { screen: string; layer: string; trigger: string; reason: string }[] = []
+  for (const state of queue) await renderSlide(state)
+  async function renderSlide(state: State) {
     const { id, path } = state
     const scene = state.scroll ? sceneFor(replay(path), page) : replay(path)
     if (state.scroll)
-      scrollScene(scene, scene.getNode(state.scroll.id)!, state.scroll.offset, 0, state.scroll.axis)
+      scrollScene(
+        scene,
+        requireNode(scene, state.scroll.id),
+        state.scroll.offset,
+        0,
+        state.scroll.axis
+      )
     const frame = scene.getNode(id)
-    if (!frame || !frameIds.has(id)) throw Error()
+    if (!frame || !frameIds.has(id)) throw new Error('Unable to complete presentation operation')
+
+    const frameName = frame.name
     const root = getAxisAlignedWorldBounds(frame, scene)
     const links: Slide['links'] = []
     const nodes = descendants(scene, frame)
-    for (const node of nodes) {
-      const rules = rulesFor(scene, node)
-      for (const rule of rules) {
-        skipped++
-        const drag = rule.trigger === 'DRAG'
-        const timer = rule.trigger === 'AFTER_TIMEOUT'
-        const keyboard = rule.trigger === 'ON_KEY_DOWN'
-        if (rule.trigger !== 'ON_CLICK' && !(offline && (drag || timer || keyboard))) continue
-        const actions = rule.actions
-        if (!actions?.length) continue
-        const b = getAxisAlignedWorldBounds(node, scene)
-        const clamp = (n: number) => Math.min(100, Math.max(0, n))
-        const x = clamp(((b.x - root.x) * 100) / root.width),
-          y = clamp(((b.y - root.y) * 100) / root.height)
-        const w = clamp(((b.x + b.width - root.x) * 100) / root.width) - x,
-          h = clamp(((b.y + b.height - root.y) * 100) / root.height) - y
-        if (!w || !h) continue
-        let to = -1
-        let extra: Partial<Slide['links'][number]> = {}
-        if (offline) {
-          let parent = scene.getNode(node.parentId ?? '')
-          let clipped = false
-          while (parent && parent.id !== frame.id) {
-            if (parent.clipsContent) {
-              const r = getAxisAlignedWorldBounds(parent, scene)
-              if (
-                b.x + b.width <= r.x ||
-                b.y + b.height <= r.y ||
-                b.x >= r.x + r.width ||
-                b.y >= r.y + r.height
-              ) {
-                clipped = true
-                break
-              }
-            }
-            parent = scene.getNode(parent.parentId ?? '')
-          }
-          if (clipped) continue
-        }
-        try {
-          const mutates = actions.some((a) => a.kind === 'CONDITIONAL' || a.kind.startsWith('SET_'))
-          const next = mutates ? sceneFor(scene, page) : scene
-          let dirty = false
-          const moves = [
-            ...executeLogic(next, node.id, actions, () => {
-              dirty = true
-            })
-          ]
-          if (moves.length > 1) continue
-          const move = moves[0]
-          const overlay = offline && (move?.kind === 'OVERLAY' || move?.kind === 'SWAP')
-          if (offline && move)
-            extra = {
-              overlay,
-              swap: move.kind === 'SWAP',
-              motion:
-                move.motion === 'INSTANT_TRANSITION'
-                  ? 0
-                  : Math.max(0, Math.min(2000, move.duration ?? 0))
-            }
-          if (move?.kind === 'BACK' || (offline && move?.kind === 'CLOSE')) {
-            if (dirty) continue
-          } else {
-            if (move && !overlay && move.kind !== 'NAVIGATE') continue
-            const target = move ? move.target : id
-            if (!target || !frameIds.has(target)) continue
-            const hash = key(target, next)
-            to = keys.get(hash) ?? queue.length
-            if (to === queue.length) {
-              if (!offline && to >= 100) continue
-              if (offline && dirty && ++generatedStates > 80) continue
-              keys.set(hash, to)
-              queue.push({
-                id: target,
-                path: dirty ? [...path, { source: node.id, actions }] : path
-              })
-            }
-          }
-        } catch {
-          continue
-        }
-        links.push({
-          x,
-          y,
-          w,
-          h,
-          to,
-          ...extra,
-          ...(drag ? { drag: true } : {}),
-          ...(keyboard ? { key: rule.key ?? 13 } : {}),
-          ...(timer ? { timer: Math.min(600000, Math.max(100, rule.delay ?? 800)) } : {})
-        })
-        skipped--
+    for (const node of nodes) for (const rule of rulesFor(scene, node)) addRule(node, rule)
+    function addRule(node: SceneNode, rule: Rule) {
+      const issue = {
+        screen: frameName,
+        layer: node.name,
+        trigger: rule.trigger,
+        reason: 'trigger'
       }
+      omissions.push(issue)
+      if (!supportedTrigger(rule, offline)) return
+      issue.reason = 'empty'
+      const actions = rule.actions
+      if (!actions.length) return
+      const b = getAxisAlignedWorldBounds(node, scene)
+      const clamp = (n: number) => Math.min(100, Math.max(0, n))
+      const x = clamp(((b.x - root.x) * 100) / root.width),
+        y = clamp(((b.y - root.y) * 100) / root.height)
+      const w = clamp(((b.x + b.width - root.x) * 100) / root.width) - x,
+        h = clamp(((b.y + b.height - root.y) * 100) / root.height) - y
+      issue.reason = 'clipped'
+      if (!w || !h) return
+      if (clippedByParent(node, b)) return
+      issue.reason = 'logic'
+      try {
+        const result = resolveActions(node, actions)
+        const target = destination(result, issue, node, actions)
+        if (!target) return
+        const link: Slide['links'][number] = { ...target, x, y, w, h }
+        setTrigger(link, rule)
+        links.push(link)
+        omissions.pop()
+      } catch {
+        issue.reason = 'logic'
+      }
+    }
+    function clippedByParent(node: SceneNode, b: typeof root) {
+      let parent = scene.getNode(node.parentId ?? '')
+      let clipped = false
+      while (parent && parent.id !== id) {
+        if (parent.clipsContent) {
+          const r = getAxisAlignedWorldBounds(parent, scene)
+          if (
+            b.x + b.width <= r.x ||
+            b.y + b.height <= r.y ||
+            b.x >= r.x + r.width ||
+            b.y >= r.y + r.height
+          ) {
+            clipped = true
+            break
+          }
+        }
+        parent = scene.getNode(parent.parentId ?? '')
+      }
+      return clipped
+    }
+    function resolveActions(node: SceneNode, actions: PrototypeAction[]) {
+      const mutates = actions.some((a) => a.kind === 'CONDITIONAL' || a.kind.startsWith('SET_'))
+      const next = mutates ? sceneFor(scene, page) : scene
+      const changed = { dirty: false }
+      const moves = [
+        ...executeLogic(next, node.id, actions, () => {
+          changed.dirty = true
+        })
+      ]
+      return { moves, next, dirty: changed.dirty }
+    }
+    function transition(move?: PrototypeAction) {
+      const overlay = move?.kind === 'OVERLAY' || move?.kind === 'SWAP'
+      if (!offline && overlay)
+        return move.kind === 'SWAP' ? { overlay: true, swap: true } : { overlay: true }
+      if (offline && move)
+        return {
+          overlay,
+          swap: move.kind === 'SWAP',
+          curve: timing(move),
+          from: move.motion?.split('_FROM_')[1],
+          motion:
+            move.motion === 'INSTANT_TRANSITION'
+              ? 0
+              : Math.max(0, Math.min(2000, move.duration ?? 0))
+        }
+      return {}
+    }
+    function destination(
+      result: ReturnType<typeof resolveActions>,
+      issue: { reason: string },
+      node: SceneNode,
+      actions: PrototypeAction[]
+    ) {
+      const { moves, next, dirty } = result
+      let to = -1
+
+      issue.reason = 'navigation'
+      if (moves.length > 1) return undefined
+      const move = moves.at(0)
+      const extra = transition(move)
+      const overlay = extra.overlay
+      if (move?.kind === 'BACK' || move?.kind === 'CLOSE') {
+        if (result.dirty) return undefined
+      } else {
+        if (move && !overlay && move.kind !== 'NAVIGATE') return undefined
+        const target = move ? move.target : id
+        issue.reason = 'target'
+        if (!target || !frameIds.has(target)) return undefined
+        to = enqueue(target, next, dirty, issue, node, actions)
+        if (to < 0) return undefined
+      }
+      return { ...extra, to }
+    }
+    function enqueue(
+      target: string,
+      next: typeof scene,
+      dirty: boolean,
+      issue: { reason: string },
+      node: SceneNode,
+      actions: PrototypeAction[]
+    ) {
+      const hash = key(target, next)
+      const to = keys.get(hash) ?? queue.length
+      if (to === queue.length) {
+        issue.reason = 'limit'
+        if (!offline && to >= 100) return -1
+        if (offline && dirty && ++generatedStates > 80) return -1
+        keys.set(hash, to)
+        queue.push({
+          id: target,
+          path: dirty ? [...path, { source: node.id, actions }] : path
+        })
+      }
+      return to
     }
     const bytes = await store.renderExportImage(
       [id],
@@ -179,19 +263,60 @@ export async function presentation(store: EditorStore, start: string, offline = 
       page,
       { useAbsoluteBounds: true, scene }
     )
-    if (!bytes) throw Error()
+    if (!bytes) throw new Error('Unable to complete presentation operation')
     const slide: Slide = { image: await png(bytes), links }
-    if (offline) {
-      slide.outside = frame.prototypeOverlay?.outside ?? false
-      slide.dim = frame.prototypeOverlay?.dim ?? 0.4
+    function attachMedia(screen: SceneNode) {
+      if (!field(screen, 'media')) return
+      const clip = mediaClip(screen)
+      const issue = { screen: screen.name, layer: screen.name, trigger: 'MEDIA', reason: 'media' }
+      if (
+        !offline ||
+        !includeMedia ||
+        !clip ||
+        !canPlayVideo(clip.data.slice(5, clip.data.indexOf(';')))
+      ) {
+        omissions.push(issue)
+        return
+      }
+      const media: NonNullable<Slide['media']> = { data: clip.data, cue: clip.cue }
+      if (clip.captions) media.captions = clip.captions
+      if (clip.loop && !clip.target) media.loop = true
+      media.levels = videoLevels(screen)
+      if (clip.target) {
+        if (frameIds.has(clip.target))
+          media.to = enqueue(clip.target, scene, false, issue, screen, [])
+        else omissions.push({ ...issue, reason: 'target' })
+      }
+      encodedBytes += media.data.length
+      slide.media = media
+    }
+    attachMedia(frame)
+    const fields = formRegions(scene, frame).filter((item) => {
+      if (!item.rows) return true
+      if (!includeTables)
+        omissions.push({ screen: frame.name, layer: frame.name, trigger: 'DATA', reason: 'table' })
+      else encodedBytes += new TextEncoder().encode(JSON.stringify(item.rows)).length
+      return includeTables
+    })
+    if (fields.length) slide.fields = fields
+    configureViewport(slide, frame)
+    function configureViewport(slide: Slide, frame: SceneNode) {
+      if (offline || frame.prototypeOverlay) {
+        slide.outside = frame.prototypeOverlay?.outside ?? false
+        slide.dim = frame.prototypeOverlay?.dim ?? 0.4
+      }
       if (state.scroll?.axis === 'x') slide.left = state.scroll.up
       else slide.up = state.scroll?.up
+      addScroll(slide)
+    }
+    function addScroll(slide: Slide) {
       for (const axis of ['x', 'y'] as const) {
         if (state.scroll && state.scroll.axis !== axis) continue
         const size = axis === 'x' ? 'width' : 'height'
         for (const n of nodes) {
           if (state.scroll && n.id !== state.scroll.id) continue
           if (n !== frame && !(n.type === 'FRAME' && n.clipsContent)) continue
+          if (!allowsScroll(n, axis)) continue
           const more = scene
             .getChildren(n.id)
             .reduce(
@@ -200,8 +325,9 @@ export async function presentation(store: EditorStore, start: string, offline = 
               0
             )
           if (more < 1) continue
-          if (++generatedStates > 80) {
-            skipped++
+          if (++generatedStates > 80 || (!offline && queue.length >= 100)) {
+            const issue = { screen: frameName, layer: n.name, trigger: 'SCROLL', reason: 'limit' }
+            omissions.push(issue)
             break
           }
           const offset = (state.scroll?.offset ?? 0) + Math.min(more, Math.max(1, n[size] * 0.85))
@@ -212,115 +338,45 @@ export async function presentation(store: EditorStore, start: string, offline = 
       }
     }
     encodedBytes += slide.image.length
-    if (offline && encodedBytes > 96 * 1024 * 1024) throw Error('Presentation too large')
-    slides.push(slide)
+    if (offline && encodedBytes > 96 * 1024 * 1024) throw new Error('Presentation too large')
+    slides.push(offline ? slide : encodeScrollKeys(slide))
     if (
       revision !== store.state.sceneVersion ||
       page !== store.state.currentPageId ||
       store.graph !== g
     )
-      throw Error()
+      throw new Error('Unable to complete presentation operation')
     names.push(frame.name)
   }
-  return { slides, names, skipped }
+  return { slides, names, skipped: omissions.length, omissions }
 }
 
-export function offlineHtml(slides: Slide[]) {
-  // Construct only raster images and numeric hit areas. No layer text, URLs or custom scripts.
-  const body = slides
-    .map((slide, index) => {
-      if (!/^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(slide.image)) throw Error()
-      const buttons = slide.links
-        .map((l) => {
-          if (
-            !Number.isInteger(l.to) ||
-            l.to < -1 ||
-            l.to >= slides.length ||
-            ![l.motion ?? 0, l.x, l.y, l.w, l.h].every(Number.isFinite)
-          )
-            throw Error()
-          const event =
-            l.timer !== undefined
-              ? ' hidden data-delay="' + Number(l.timer) + '"'
-              : l.key !== undefined
-                ? ' hidden data-key="' + Number(l.key) + '"'
-                : ''
-          return `<button${event} aria-label="${l.to < 0 ? 'Back' : 'Screen ' + (l.to + 1)}" data-drag="${l.drag ? 1 : 0}" data-to="${l.to}" data-layer="${l.overlay ? (l.swap ? 2 : 1) : 0}" data-motion="${Number(l.motion ?? 0)}" style="left:${l.x}%;top:${l.y}%;width:${l.w}%;height:${l.h}%"></button>`
-        })
-        .join('')
-      return `<main data-left="${Number(slide.left ?? -1)}" data-right="${Number(slide.right ?? -1)}" data-up="${Number(slide.up ?? -1)}" data-down="${Number(slide.down ?? -1)}" data-outside="${slide.outside ? 1 : 0}" data-dim="${Number(slide.dim ?? 0.4)}" ${index ? 'hidden' : ''}><img alt="Screen ${index + 1}" src="${slide.image}">${buttons}</main>`
-    })
-    .join('')
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>Prototype</title><style>body{margin:0;display:grid;place-items:center;background:#202124;min-height:100vh}main{position:relative;grid-area:1/1}main.modal{box-shadow:0 0 0 200vmax rgba(0,0,0,var(--dim));z-index:1}main[inert]{pointer-events:none}#restart{z-index:50}img{display:block;max-width:100vw;max-height:100vh}button{position:absolute;background:transparent;border:0;cursor:pointer;padding:0}button[data-drag="1"]{touch-action:none;cursor:grab}button:hover,button:focus-visible{background:#0088ff30}#restart{position:fixed;right:8px;top:8px;background:#222;color:white;padding:6px;border-radius:6px}</style>${body}<button id="restart">Restart</button><script>
-const slides=[...document.querySelectorAll('main')],stack=[];let active=[0],lastWheel=-Infinity;
-let timeout,autoSteps=0
-function show(next,ms=0){
- clearTimeout(timeout)
- const timer=slides[next.at(-1)].querySelector('[data-delay]')
- if(timer&&autoSteps<100)timeout=setTimeout(()=>{autoSteps++;timer.click()},Number(timer.dataset.delay))
-  active=next;
-  slides.forEach((s,i)=>{
-    const depth=active.indexOf(i);
-    s.hidden=depth<0;
-    s.inert=depth!==active.length-1;
-    s.classList.toggle('modal',depth>0);
-    s.style.zIndex=String(depth);
-    s.style.setProperty('--dim',s.dataset.dim)
-  });
-  if(ms>0&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
-    slides[active.at(-1)].animate([{opacity:0},{opacity:1}],{duration:ms})
-}
-function back(){show(active.length>1?active.slice(0,-1):stack.pop()??[0])}
-function scrollPage(d,horizontal=false){
-  const to=Number(slides[active.at(-1)].dataset[horizontal?(d>0?'right':'left'):(d>0?'down':'up')])
-  if(slides[to])show([...active.slice(0,-1),to])
-}
-let gesture
-document.addEventListener('pointerdown',e=>{
- if(e.isPrimary&&e.button===0&&e.target.dataset.drag==='1'){
-  gesture={id:e.pointerId,x:e.clientX,y:e.clientY,button:e.target}
-  e.target.setPointerCapture(e.pointerId)
- }
-})
-function resetDrag(){
- if(gesture)gesture.button.closest('main').style.translate=''
- gesture=null
-}
-document.addEventListener('pointermove',e=>{
- if(!gesture||gesture.id!==e.pointerId||matchMedia('(prefers-reduced-motion: reduce)').matches)return
- gesture.button.closest('main').style.translate=(e.clientX-gesture.x)+'px '+(e.clientY-gesture.y)+'px'
-})
-document.addEventListener('pointercancel',resetDrag)
-document.addEventListener('pointerup',e=>{
- if(!gesture||gesture.id!==e.pointerId)return
- const {x,y,button}=gesture;resetDrag()
- if(Math.hypot(e.clientX-x,e.clientY-y)>=14&&!button.closest('main').hidden)button.click()
-})
-document.addEventListener('click',e=>{
- if(e.target.dataset.drag==='1'&&e.detail>0)return
- if(e.target.id==='restart'){autoSteps=0;stack.length=0;show([0]);return}
- if(!e.target.matches('button')){
-  const top=slides[active.at(-1)]
-  if(active.length>1&&!top.contains(e.target)&&top.dataset.outside==='1')back()
-  return
- }
- const {to,layer,motion}=e.target.dataset,target=Number(to)
- if(target<0){back();return}
- if(Number(layer)){
-  if(active.includes(target)||active.length>=13)return
-  show([...(layer==='2'&&active.length>1?active.slice(0,-1):active),target],Number(motion))
- }else{
-  stack.push([active[0]]);if(stack.length>Math.max(200,slides.length))stack.shift()
-  show([target],Number(motion))
- }
-})
-document.addEventListener('wheel',e=>{if((e.deltaX||e.deltaY)&&performance.now()-lastWheel>160){const horizontal=e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY);scrollPage(horizontal?(e.deltaX||e.deltaY):e.deltaY,horizontal);lastWheel=performance.now()}})
-document.addEventListener('keydown',e=>{if(e.ctrlKey||e.altKey||e.metaKey||e.repeat)return
- const match=[...slides[active.at(-1)].querySelectorAll('[data-key]')].find(el=>Number(el.dataset.key)===e.keyCode)
- if(match){e.preventDefault();match.click();return}
- if(e.key==='ArrowRight')scrollPage(1,true)
- if(e.key==='ArrowLeft')scrollPage(-1,true)
- if(e.key==='Escape')back();if(e.key==='PageDown')scrollPage(1);if(e.key==='PageUp')scrollPage(-1)})
-show([0])
-</script>`
+// Keep the wire representation compatible with viewers that support only key actions.
+// A zero-area hotspot is reserved for viewport navigation. Explicit key bindings win.
+export function encodeScrollKeys(slide: Slide): Slide {
+  const links = [...slide.links]
+  for (const [direction, key] of [
+    ['up', 33],
+    ['down', 34],
+    ['left', 37],
+    ['right', 39]
+  ] as const) {
+    const target = slide[direction]
+    if (target === undefined || slide.links.some((item) => item.key === key)) continue
+    links.push({ x: 0, y: 0, w: 0, h: 0, key, to: target })
+  }
+  const result: Slide = { image: slide.image, links }
+  if (slide.outside !== undefined) result.outside = slide.outside
+  if (slide.dim !== undefined) result.dim = slide.dim
+  if (slide.fields)
+    result.fields = slide.fields.map(({ x, y, w, h, rows, slot, cards }) => ({
+      x,
+      y,
+      w,
+      h,
+      ...(rows && { rows }),
+      ...(cards && { cards }),
+      ...(slot !== undefined && { slot })
+    }))
+  return result
 }

@@ -21,6 +21,8 @@ export interface ProxyHttpRequest {
   follow_redirects?: boolean
   timeout_ms?: number
   /** Set when a web page asks for the file; see `PageResource`. */
+  media_origins?: string
+  design_resource?: boolean
   page_resource?: PageResource
 }
 
@@ -80,6 +82,7 @@ export interface TauriFetchOptions {
   timeoutMs?: number
   maxResponseBytes?: number
   nativeFetch?: FetchFunction
+  designResource?: boolean
   pageResource?: PageResource
   /**
    * The `User-Agent` sent when the request names none, as a site that refuses clients without a
@@ -98,7 +101,11 @@ export function createTauriFetch(options: TauriFetchOptions = {}): FetchFunction
       init,
       options.maxResponseBytes,
       options.timeoutMs,
-      { pageResource: options.pageResource, userAgent: options.userAgent }
+      {
+        designResource: options.designResource,
+        pageResource: options.pageResource,
+        userAgent: options.userAgent
+      }
     )
 }
 
@@ -117,7 +124,11 @@ async function executeTauriFetch(
   init?: RequestInit,
   maxResponseBytes?: number,
   timeoutMs?: number,
-  { pageResource, userAgent }: Pick<TauriFetchOptions, 'pageResource' | 'userAgent'> = {}
+  {
+    designResource,
+    pageResource,
+    userAgent
+  }: Pick<TauriFetchOptions, 'designResource' | 'pageResource' | 'userAgent'> = {}
 ): Promise<Response> {
   const parsedURL = new URL(input instanceof Request ? input.url : input.toString())
   const isIpcURL =
@@ -125,6 +136,7 @@ async function executeTauriFetch(
     ((parsedURL.protocol === 'http:' || parsedURL.protocol === 'https:') &&
       parsedURL.hostname === 'ipc.localhost')
   if (isIpcURL) {
+    if (designResource || pageResource) throw new Error('Internal request refused')
     return fetcher(input, init)
   }
 
@@ -195,6 +207,9 @@ async function executeTauriFetch(
     max_response_bytes: maxResponseBytes,
     follow_redirects: request.redirect === 'follow',
     timeout_ms: timeoutMs,
+    media_origins:
+      designResource || pageResource ? import.meta.env.VITE_MGLABS_MEDIA_ORIGINS : undefined,
+    design_resource: designResource,
     page_resource: pageResource
   }
   let head: ProxyHttpHead

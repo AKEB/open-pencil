@@ -41,12 +41,17 @@ const pin = {
   y: 20
 }
 
-async function testApp() {
+async function testApp(links = false) {
   const runtime = await createCloudTestDatabase()
   opened.push(runtime)
   const announced: string[] = []
   const app = createCloudApp({
-    config,
+    config: links
+      ? parseCloudServerConfig({
+          ...config,
+          staticEntitlements: { sharing: { links: true, guestView: true } }
+        })
+      : config,
     database: runtime.database,
     auth: createBetterAuthAdapter(config, runtime.database),
     objects: createMemoryObjectStore().store,
@@ -117,13 +122,28 @@ describe('comment routes', () => {
     ).toEqual({ status: 409, code: 'comment_limit_reached' })
   })
 
-  test('read and write through a share link', async () => {
+  test('a link created outside the current policy grants no comment access', async () => {
     const { api, runtime, documentId } = await testApp()
     const link = await createDocumentSharingService(runtime.database).createShare(
       'alice',
       documentId,
       { permission: 'view' }
     )
+    expect(
+      await outcome(
+        api.sharedComments.list({
+          params: { shareId: link.share.id },
+          body: { share: { secret: link.secret } }
+        })
+      )
+    ).toMatchObject({ status: 404 })
+  })
+  test('read and write through a share link', async () => {
+    const { api, documentId } = await testApp(true)
+    const link = await api.sharing.createShare({
+      params: { documentId },
+      body: { permission: 'view' }
+    })
     const shared = api.sharedComments
     const params = { shareId: link.share.id }
     const share = { secret: link.secret }

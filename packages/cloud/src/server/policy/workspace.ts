@@ -23,12 +23,20 @@ export async function workspacePolicyContext(
       ? await database
           .selectFrom('document')
           .innerJoin('workspace', 'workspace.id', 'document.workspaceId')
-          .select(['workspace.id as workspaceId', 'workspace.ownerId'])
+          .leftJoin('studioTeam as localRules', 'localRules.workspaceId', 'workspace.id')
+          .leftJoin('studioTeam as parentRules', 'parentRules.workspaceId', 'localRules.parentId')
+          .select(['localRules.mode as teamMode', 'parentRules.mode as orgMode'])
+          .leftJoin('ownerLinks', 'ownerLinks.userId', 'workspace.ownerId')
+          .select(['workspace.id as workspaceId', 'workspace.ownerId', 'ownerLinks.mode'])
           .where('document.id', '=', target.documentId)
           .executeTakeFirst()
       : await database
           .selectFrom('workspace')
-          .select(['id as workspaceId', 'ownerId'])
+          .leftJoin('studioTeam as localRules', 'localRules.workspaceId', 'workspace.id')
+          .leftJoin('studioTeam as parentRules', 'parentRules.workspaceId', 'localRules.parentId')
+          .select(['localRules.mode as teamMode', 'parentRules.mode as orgMode'])
+          .leftJoin('ownerLinks', 'ownerLinks.userId', 'workspace.ownerId')
+          .select(['id as workspaceId', 'ownerId', 'ownerLinks.mode'])
           .where('id', '=', target.workspaceId)
           .executeTakeFirst()
   if (!row) return null
@@ -38,6 +46,9 @@ export async function workspacePolicyContext(
     workspaceId: row.workspaceId,
     deploymentMode: context.deploymentMode
   }
+  const modes = new Set([row.mode, row.teamMode, row.orgMode])
+  if (modes.has('disabled')) policyContext.linkRestriction = 'disabled'
+  else if (modes.has('password')) policyContext.linkRestriction = 'password'
   if (context.actorId) policyContext.actorId = context.actorId
   if ('documentId' in target) policyContext.documentId = target.documentId
   return policyContext

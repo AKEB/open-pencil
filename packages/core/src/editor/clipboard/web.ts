@@ -9,6 +9,7 @@ import type { PageFontFamilies } from '#core/io/formats/html/fonts'
 import { layoutAuthoredNodes } from '#core/layout'
 
 import { captureClipboardSnapshot, type ClipboardSnapshot } from './snapshot'
+import { clipboardTable } from './table'
 
 /** A stretch of pasted text that links somewhere, as the copied page's `<a href>` did. */
 export interface PastedTextLink {
@@ -46,6 +47,75 @@ export function createClipboardWebActions(ctx: EditorContext, deps: WebPasteDepe
     if (text.trim().length === 0) return null
     const previousSelection = new Set(ctx.state.selectedIds)
     const parentId = resolvePasteTarget(ctx)
+    const table = ctx.state.documentKind === 'board' && !links.length ? clipboardTable(text) : null
+    if (table) {
+      const center = parentLocalPoint(ctx, parentId, cx, cy)
+      const width = table[0].length * 200
+      const heights = table.map(
+        (row) =>
+          row.reduce(
+            (max, cell) =>
+              Math.max(
+                max,
+                cell
+                  .split('\n')
+                  .reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 20)), 0)
+              ),
+            0
+          ) *
+            22 +
+          20
+      )
+      const height = heights.reduce((sum, h) => sum + h, 0)
+      const root = ctx.graph.createNode('FRAME', parentId, {
+        name: 'Table',
+        width,
+        height,
+        x: center.x - width / 2,
+        y: center.y - height / 2,
+        layoutMode: 'VERTICAL',
+        primaryAxisSizing: 'HUG',
+        counterAxisSizing: 'FIXED'
+      })
+      let y = 0
+      const ids = []
+      for (const [index, row] of table.entries()) {
+        const container = ctx.graph.createNode('FRAME', root.id, {
+          name: 'Row ' + (index + 1),
+          y,
+          width,
+          height: heights[index],
+          fills: [
+            {
+              type: 'SOLID',
+              visible: true,
+              opacity: 1,
+              color: index % 2 ? { r: 0.93, g: 0.95, b: 0.97, a: 1 } : { r: 1, g: 1, b: 1, a: 1 }
+            }
+          ]
+        })
+        y += heights[index]
+        for (const [column, value] of row.entries()) {
+          const item = ctx.graph.createNode('TEXT', container.id, {
+            ...newLayerDefaults('TEXT', 'light'),
+            name: 'Cell ' + (column + 1),
+            text: value,
+            fontSize: 14,
+            x: column * 200 + 8,
+            y: 8,
+            width: 184,
+            height: heights[index] - 16,
+            textAutoResize: 'NONE'
+          })
+          ids.push(item.id)
+        }
+      }
+      ctx.setSelectedIds(new Set([root.id]))
+      deps.pushCreatedNodesUndo([root.id], previousSelection, 'Paste table')
+      ctx.requestRender()
+      await deps.loadFontsForNodes(ids)
+      return root.id
+    }
     const node = ctx.graph.createNode('TEXT', parentId, {
       ...newLayerDefaults('TEXT', layerTheme(ctx.state)),
       name: text.replace(/\s+/g, ' ').trim(),

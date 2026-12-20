@@ -1335,6 +1335,7 @@ export const FIGMA_RAW_NODE_FIELD_KEYS = [
   'overlayBackgroundInteraction',
   'overlayBackgroundAppearance',
   'scrollBehavior',
+  'scrollDirection',
   'prototypeInteractions',
   'transitionInfo',
   'codeSyntax',

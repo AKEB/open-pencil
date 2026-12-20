@@ -3,18 +3,31 @@ import { computed, ref, shallowRef, onBeforeUnmount } from 'vue'
 
 import { useLocale } from '@open-pencil/vue/i18n'
 import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
+import { vTestId } from '@open-pencil/vue/testing'
 
+import { isCloudBinding } from '@/app/cloud/integration'
 import { useEditorStore } from '@/app/editor/active-store'
 import { createTextClipboard } from '@/app/editor/clipboard/text'
 import { inspectProperties, type InspectSection } from '@/app/editor/handoff/inspect'
+import { motionDetails } from '@/app/editor/handoff/motion-inspect'
 import { nativeCode } from '@/app/editor/handoff/native'
+import { reviewChanges } from '@/app/editor/handoff/review'
 import { handoff } from '@/app/editor/handoff/rollout'
 import { focusNodesOnTheirPage } from '@/app/editor/selection/focus'
 import StatusDot from '@/components/statuses/StatusDot.vue'
+import Tip from '@/components/ui/overlay/Tip.vue'
 
+import BaselineHistory from './BaselineHistory.vue'
+import CampaignExport from './CampaignExport.vue'
+import CampaignProof from './CampaignProof.vue'
 import ComponentMapping from './ComponentMapping.vue'
 import DevAnnotations from './DevAnnotations.vue'
 import DevMarks from './DevMarks.vue'
+import DevSpecifications from './DevSpecifications.vue'
+import InspectorWidget from './InspectorWidget.vue'
+import ResponsivePreview from './ResponsivePreview.vue'
+import SiteExport from './SiteExport.vue'
+import WorkspaceConnector from './WorkspaceConnector.vue'
 
 const emit = defineEmits<{ code: [source: 'react' | 'vue'] }>()
 const store = useEditorStore()
@@ -40,9 +53,15 @@ const pageKey = computed(() => JSON.stringify(pages.value.map((p) => p.id)))
 const entries = computed(() => {
   void store.state.sceneVersion
   void indexed.value
+  const cloud = isCloudBinding(store.getStorageBinding())
   const groups = new Map<
     string,
-    { id: string; name: string; status: NonNullable<ReturnType<typeof store.getShownStatus>> }[]
+    {
+      id: string
+      name: string
+      changes: ReturnType<typeof reviewChanges>
+      status: NonNullable<ReturnType<typeof store.getShownStatus>>
+    }[]
   >()
   for (const n of store.graph.getAllNodes()) {
     if (!n.status) continue
@@ -50,7 +69,7 @@ const entries = computed(() => {
     const page = store.graph.pageOf(n.id)
     if (!page || !status) continue
     const list = groups.get(page) ?? []
-    list.push({ id: n.id, name: n.name, status })
+    list.push({ id: n.id, name: n.name, changes: reviewChanges(store.graph, n, cloud), status })
     groups.set(page, list)
   }
   return groups
@@ -74,6 +93,7 @@ const selected = useSceneComputed(() => {
   return n
     ? {
         ...inspectProperties(store.graph, n),
+        motion: motionDetails(n),
         id,
         name: n.name,
         parent: n.parentId,
@@ -92,7 +112,7 @@ const formats = computed(() =>
 const platform = ref<'SwiftUI' | 'Compose' | 'Flutter'>('SwiftUI')
 const showNative = ref(false)
 const snippet = computed(() => {
-  if (!showNative.value || !formats.value.length || !selected.value) return
+  if (!showNative.value || !formats.value.length || !selected.value) return undefined
   const n = store.graph.getNode(selected.value.id)
   return n && nativeCode(store.graph, n, platform.value)
 })
@@ -235,9 +255,20 @@ function restore() {
             :disabled="!!progress"
             @click="focus(e.id)"
           >
-            <StatusDot :color="e.status.color" /><span class="flex-1 truncate" :title="e.name">{{
-              e.name
-            }}</span
+            <StatusDot :color="e.status.color" /><Tip as-child :label="e.name"
+              ><span class="flex-1 truncate">{{ e.name }}</span></Tip
+            ><Tip
+              as-child
+              v-if="e.changes"
+              :label="
+                (ru ? 'Автор эталона · ' : 'Baseline by · ') +
+                e.changes.baselineAuthor +
+                ' · ' +
+                e.changes.version
+              "
+              ><span data-test-id="handoff-changed" class="text-2xs font-medium"
+                >{{ ru ? 'Изменено' : 'Changed' }} · {{ e.changes.count }}</span
+              ></Tip
             ><span class="max-w-1/2 truncate text-2xs text-muted">{{ e.status.name }}</span>
           </button>
         </div>
@@ -246,7 +277,42 @@ function restore() {
         </p>
       </div>
     </div>
+    <BaselineHistory
+      v-if="selected && isCloudBinding(store.getStorageBinding())"
+      :key="selected.id"
+      :id="selected.id"
+      :ru="ru"
+    />
+    <SiteExport v-if="selected && formats.includes('png')" :key="'site-' + selected.id" :ru="ru" />
+    <CampaignExport
+      v-if="selected && formats.includes('png')"
+      :key="'campaign-' + selected.id"
+      :id="selected.id"
+      :ru="ru"
+    />
+    <ResponsivePreview
+      v-if="selected && formats.length"
+      :id="selected.id"
+      :key="'size-' + selected.id"
+      :ru="ru"
+    />
+    <details v-if="selected?.motion && formats.length" class="p-3">
+      <summary>{{ ru ? 'Анимация' : 'Motion' }}</summary>
+      <label v-for="(snippet, key) in selected.motion" :key="key"
+        >{{ key
+        }}<textarea readonly class="w-full bg-transparent font-mono" rows="5" :value="snippet" />
+      </label>
+    </details>
+    <CampaignProof :ru="ru" />
+    <WorkspaceConnector :ru="ru" />
+    <InspectorWidget
+      v-if="selected && formats.length"
+      :id="selected.id"
+      :key="'widget-' + selected.id"
+      :ru="ru"
+    />
     <ComponentMapping v-if="selected" :id="selected.id" :key="selected.id" :ru="ru" />
+    <DevSpecifications :id="selected?.id" :ru="ru" />
     <DevAnnotations :ru="ru" :id="selected?.id" />
     <DevMarks :ru="ru" />
     <template v-if="selected">
@@ -291,7 +357,7 @@ function restore() {
             v-for="source in ['react', 'vue'] as const"
             :key="source"
             class="rounded border border-border px-2 capitalize hover:bg-accent/10"
-            :data-test-id="'handoff-' + source"
+            v-test-id="'handoff-' + source"
             @click="emit('code', source)"
           >
             {{ source }}
@@ -340,7 +406,7 @@ function restore() {
           v-for="(row, i) in part.properties"
           :key="i"
           class="block w-full rounded py-1.5 text-start hover:bg-accent/10"
-          :title="ru ? 'Скопировать значение' : 'Copy value'"
+          :aria-description="ru ? 'Скопировать значение' : 'Copy value'"
           @click="copy(row.value, row.key)"
         >
           <span class="flex flex-wrap items-center justify-between gap-1.5"
@@ -369,7 +435,7 @@ function restore() {
           v-for="fmt in formats"
           :key="fmt"
           class="rounded border border-border px-2 py-1 uppercase hover:bg-accent/10"
-          :data-test-id="'handoff-' + fmt"
+          v-test-id="'handoff-' + fmt"
           @click="run(fmt, () => store.exportSelection(1, fmt))"
         >
           {{ fmt }} ↓

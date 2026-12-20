@@ -85,7 +85,7 @@ export type CloudServices = {
 /** The domain services the app's routes are built from, over the runtime's injected services. */
 export function createAppServices(services: CloudServices) {
   const { config, database, objects } = services
-  const workspaces = createWorkspaceService(database)
+  const workspaces = createWorkspaceService(database, config.workspaceCreation)
   const pictures = createUserPictures(database, { publicURL: config.publicURL })
   const billingTokens =
     services.servicesSigningKey && config.billingEndpoint
@@ -124,6 +124,7 @@ export function createAppServices(services: CloudServices) {
       ? createDefaultCloudPolicy(new EntitlementOpenFeatureProvider(services.entitlementSource))
       : createConfiguredCloudPolicy(config, database))
   const documents = createDocumentService(database, objects, {
+    auditAccess: config.auditAccess,
     policy,
     technicalMaximumUploadBytes: config.technicalLimits.maximumUploadBytes,
     onVersionsChanged: services.onDocumentVersionsChanged,
@@ -146,7 +147,8 @@ export function createAppServices(services: CloudServices) {
     objects,
     documents,
     versions,
-    config.community?.workspaceId ?? null
+    config.community?.workspaceId ?? null,
+    config.communityPublishers
   )
   const entitlements = createEntitlementService(
     database,
@@ -161,6 +163,7 @@ export function createAppServices(services: CloudServices) {
     publicURL: config.publicURL,
     policy,
     deploymentMode: config.deployment,
+    shareLifetimeDays: config.shareLifetimeDays,
     workspaceInvitations: workspaceMembers
   })
   const collaboration = createCollaborationTicketService({

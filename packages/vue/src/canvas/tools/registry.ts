@@ -94,7 +94,10 @@ export const CANVAS_TOOLS: Readonly<Record<Tool, CanvasTool>> = {
       updatePenHover(cx, cy, editor)
     }
   },
-  PENCIL: { press: ({ cx, cy }, { editor, setDrag }) => startPencilInput(cx, cy, editor, setDrag) },
+  PENCIL: {
+    press: ({ cx, cy, event }, { editor, setDrag }) =>
+      startPencilInput(cx, cy, editor, setDrag, event)
+  },
   TEXT: { press: ({ cx, cy }, { editor, setDrag }) => startTextDraw(cx, cy, editor, setDrag) },
   CONNECTOR: {
     press: ({ event, cx, cy, sx, sy }, { editor, setDrag }) =>

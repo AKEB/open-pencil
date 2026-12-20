@@ -43,3 +43,27 @@ describe('editor content security policy', () => {
     assert.deepEqual(ran, [])
   })
 })
+
+describe('managed design downloads', () => {
+  it('does not forward a blocked picture through the desktop bridge', async () => {
+    const message = await browser.execute(async () => {
+      const core = window.__TAURI__?.core
+      if (!core) throw new Error('Missing bridge')
+      try {
+        await core.invoke('proxy_http_request', {
+          request: {
+            id: 'media-policy-test',
+            url: 'http://127.0.0.1:9/private.png',
+            design_resource: true,
+            media_origins: 'https://assets.example.org'
+          },
+          onBody: new core.Channel()
+        })
+        return 'allowed'
+      } catch (e) {
+        return JSON.stringify(e)
+      }
+    })
+    assert.match(message, /refused by media policy/)
+  })
+})

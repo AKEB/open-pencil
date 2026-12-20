@@ -6,6 +6,7 @@ import { appCredentialServices } from '@/app/settings/credentials/app'
 import { credentialRef } from '@/app/settings/credentials/reference'
 import type { CredentialRef, CredentialStatus } from '@/app/settings/credentials/types'
 
+import { availableConnection, managedCatalogue, matchingEntry, receipt } from './catalogue'
 import { readMCPConnectionSettingsStorage, writeMCPConnectionSettingsStorage } from './storage'
 import type {
   MCPAuthentication,
@@ -14,6 +15,7 @@ import type {
   MCPConnectionID,
   MCPConnectionSettings
 } from './types'
+import { authorizedForSession } from './workspace'
 
 export const MCP_CONNECTION_NAME_MAX_LENGTH = 80
 const MAX_URL_LENGTH = 2048
@@ -34,6 +36,7 @@ function parseAuthentication(value: unknown, id: MCPConnectionID): MCPAuthentica
 }
 
 const connectionSchema = v.object({
+  approval: v.optional(v.pipe(v.string(), v.maxLength(4096))),
   id: v.pipe(v.string(), v.regex(MCP_CONNECTION_ID_PATTERN)),
   name: v.pipe(
     v.string(),
@@ -115,9 +118,38 @@ watch(mcpConnectionSettings, (settings) => writeMCPConnectionSettingsStorage(set
   deep: true
 })
 
-export const enabledMCPConnections = computed(() =>
-  mcpConnectionSettings.value.connections.filter((connection) => connection.enabled)
+export const enabledMCPConnections = computed(() => {
+  const local = mcpConnectionSettings.value.connections.filter((c) => availableConnection(c))
+  const team = authorizedForSession()
+  if (
+    !team ||
+    local.some(
+      (c) =>
+        c.name.toLowerCase() === team.name.toLowerCase() || c.transport.url === team.transport.url
+    )
+  )
+    return local
+  return [...local, team]
+})
+// A session may already hold the old credential even if the endpoint stayed the same.
+// A monotonic generation also invalidates a rapid disable / re-enable sequence.
+const generation = ref(0)
+watch(
+  () => JSON.stringify(enabledMCPConnections.value),
+  () => {
+    generation.value++
+  },
+  { flush: 'sync' }
 )
+export const mcpAccessRevision = computed(() => generation.value)
+export function requireCurrentAccess(revision: number) {
+  if (revision !== generation.value)
+    throw new Error('MCP permissions changed. Reconnect the agent.')
+}
+export function onAccessChange(revision: number, stop: () => void) {
+  requireCurrentAccess(revision)
+  return watch(mcpAccessRevision, stop, { flush: 'sync', once: true })
+}
 
 export function mcpConnectionCredentialRef(id: MCPConnectionID): CredentialRef {
   return credentialRef('mcp', 'bearer-token', id)
@@ -128,7 +160,7 @@ export function createMCPConnectionDraft(connection?: MCPConnection): MCPConnect
     id: connection?.id ?? null,
     name: connection?.name ?? '',
     url: connection?.transport.url ?? '',
-    enabled: connection?.enabled ?? false,
+    enabled: connection ? availableConnection(connection) : false,
     authenticationType: connection?.authentication.type ?? 'none'
   }
 }
@@ -152,6 +184,9 @@ export function saveMCPConnectionDraft(draft: MCPConnectionDraft): MCPConnection
     draft.authenticationType === 'bearer'
       ? { type: 'bearer', credentialRef: mcpConnectionCredentialRef(id) }
       : { type: 'none' }
+  const approval = matchingEntry(draft)
+  if (draft.enabled && managedCatalogue && (!approval || draft.approval !== receipt(approval)))
+    throw new Error('Approve the current catalogue entry')
   const connection: MCPConnection = {
     id,
     name,
@@ -159,18 +194,22 @@ export function saveMCPConnectionDraft(draft: MCPConnectionDraft): MCPConnection
     transport: { type: 'streamable-http', url },
     authentication
   }
+  if (approval && draft.enabled) connection.approval = draft.approval
   const index = mcpConnectionSettings.value.connections.findIndex((item) => item.id === id)
   if (index === -1) mcpConnectionSettings.value.connections.push(connection)
   else mcpConnectionSettings.value.connections[index] = connection
   return connection
 }
 
-export function setMCPConnectionCredential(id: MCPConnectionID, value: string): Promise<void> {
+export async function setMCPConnectionCredential(
+  id: MCPConnectionID,
+  value: string
+): Promise<void> {
   const token = value.trim()
   const reference = mcpConnectionCredentialRef(id)
-  return token
-    ? appCredentialServices.manager.set(reference, token)
-    : appCredentialServices.manager.clear(reference)
+  if (token) await appCredentialServices.manager.set(reference, token)
+  else await appCredentialServices.manager.clear(reference)
+  if (enabledMCPConnections.value.some((c) => c.id === id)) generation.value++
 }
 
 export function mcpConnectionCredentialStatus(id: MCPConnectionID): Promise<CredentialStatus> {

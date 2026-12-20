@@ -5,6 +5,7 @@ import { computed, ref, watch } from 'vue'
 import { resolveEditorProfile } from '@open-pencil/core'
 import { worldToScreen, screenToWorld, type ViewportTransform } from '@open-pencil/core/geometry'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
+import type { Vector } from '@open-pencil/scene-graph/primitives'
 import { prototypeActions } from '@open-pencil/scene-graph/transfer'
 import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 import { useOverlayOpen } from '@open-pencil/vue/lifecycle/overlays'
@@ -17,9 +18,15 @@ import {
   ruleConnection
 } from '@/app/editor/handoff/prototype'
 import { handoff } from '@/app/editor/handoff/rollout'
-const props = defineProps<{ view: ViewportTransform }>()
+
+import CanvasOverlay from './CanvasOverlay'
+const { view: inputView } = defineProps<{ view: ViewportTransform }>()
 const store = useEditorStore()
 const frames = useSceneComputed(() => screens(store.graph, store.state.currentPageId))
+function primaryAction(n: Parameters<typeof ruleConnection>[0]) {
+  const link = ruleConnection(n)
+  return link ? n.prototypeRules[link.i].actions[link.j] : undefined
+}
 const node = useSceneComputed(() => {
   const [id] = store.state.selectedIds
   const n = store.graph.getNode(id)
@@ -31,11 +38,14 @@ const node = useSceneComputed(() => {
         id: n.id,
         owner: owner.id,
         locked: n.locked,
-        targets: new Set(
-          Array.from(prototypeActions(n.prototypeRules))
-            .filter((a) => ['NAVIGATE', 'OVERLAY', 'SWAP'].includes(a.kind))
-            .map((a) => a.target)
-        ),
+        routes: Array.from(prototypeActions(n.prototypeRules))
+          .map((a, index) => ({
+            index,
+            target: a.target,
+            kind: a.kind,
+            primary: !n.prototypeClick && a === primaryAction(n)
+          }))
+          .filter((a) => ['NAVIGATE', 'OVERLAY', 'SWAP'].includes(a.kind) && !a.primary),
         target: n.prototypeClick ?? ruleConnection(n)?.target,
         ...getAxisAlignedWorldBounds(n, store.graph)
       }
@@ -44,15 +54,15 @@ const node = useSceneComputed(() => {
 const origin = computed(
   () =>
     node.value &&
-    worldToScreen(props.view, {
+    worldToScreen(inputView, {
       x: node.value.x + node.value.width,
       y: node.value.y + node.value.height / 2
     })
 )
-const drag = ref<{ x: number; y: number } | null>(null)
+const drag = ref<Vector | null>(null)
 const destination = computed(() => {
   if (drag.value) {
-    const p = screenToWorld(props.view, drag.value)
+    const p = screenToWorld(inputView, drag.value)
     return frames.value.findLast((f) => {
       if (f.id === node.value?.owner) return false
       const b = getAxisAlignedWorldBounds(f, store.graph)
@@ -62,12 +72,12 @@ const destination = computed(() => {
   return frames.value.find((f) => f.id === node.value?.target)
 })
 const box = computed(() => {
-  if (!destination.value) return
+  if (!destination.value) return undefined
   const b = getAxisAlignedWorldBounds(destination.value, store.graph)
   return {
-    ...worldToScreen(props.view, b),
-    width: b.width * props.view.zoom,
-    height: b.height * props.view.zoom
+    ...worldToScreen(inputView, b),
+    width: b.width * inputView.zoom,
+    height: b.height * inputView.zoom
   }
 })
 const path = computed(() => {
@@ -78,20 +88,26 @@ const path = computed(() => {
   const dx = Math.max(45, Math.abs(a.x - b.x) * 0.4)
   return `M ${a.x} ${a.y} C ${a.x + dx} ${a.y} ${b.x - dx} ${b.y} ${b.x} ${b.y}`
 })
-const secondaryTarget = ref('')
+const secondaryTarget = ref<{ id: string; index: number; revision: number }>()
 const secondary = computed(() => {
   const start = origin.value,
     selected = node.value
   if (!start || !selected) return []
-  return frames.value.flatMap((f) => {
-    if (f.id === selected.target || !selected.targets.has(f.id)) return []
+  const counts = new Map<string, number>()
+  return selected.routes.flatMap((route) => {
+    const f = frames.value.find((n) => n.id === route.target)
+    if (!f) return []
+    const count = counts.get(f.id) ?? (selected.target === f.id ? 1 : 0)
+    counts.set(f.id, count + 1)
+    const offset = count * 32
     const b = getAxisAlignedWorldBounds(f, store.graph)
-    const end = worldToScreen(props.view, { x: b.x, y: b.y + b.height / 2 })
+    const end = worldToScreen(inputView, { x: b.x, y: b.y + b.height / 2 })
     const gap = Math.max(45, Math.abs(start.x - end.x) * 0.4)
     return [
       {
         id: f.id,
-        d: `M ${start.x} ${start.y} C ${start.x + gap} ${start.y} ${end.x - gap} ${end.y} ${end.x} ${end.y}`
+        index: route.index,
+        d: `M ${start.x} ${start.y} C ${start.x + gap} ${start.y + offset} ${end.x - gap} ${end.y + offset} ${end.x} ${end.y}`
       }
     ]
   })
@@ -133,11 +149,13 @@ useEventListener(
   { capture: true }
 )
 function point(e: PointerEvent) {
-  const rect = (e.currentTarget as SVGCircleElement).ownerSVGElement!.getBoundingClientRect()
+  const svg = (e.currentTarget as SVGCircleElement).ownerSVGElement
+  if (!svg) return null
+  const rect = svg.getBoundingClientRect()
   return { x: e.clientX - rect.left, y: e.clientY - rect.top }
 }
-function begin(e: PointerEvent, sourceTarget = '') {
-  secondaryTarget.value = sourceTarget
+function begin(e: PointerEvent, route?: { id: string; index: number }) {
+  secondaryTarget.value = route ? { ...route, revision: store.state.sceneVersion } : undefined
   if (e.button !== 0) return
   active.value = false
   ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
@@ -146,6 +164,7 @@ function begin(e: PointerEvent, sourceTarget = '') {
 function drop(e: PointerEvent) {
   if (!drag.value) return
   drag.value = point(e)
+  if (!drag.value) return
   const moved =
     origin.value && Math.hypot(origin.value.x - drag.value.x, origin.value.y - drag.value.y) > 5
   const target = moved && destination.value
@@ -160,7 +179,13 @@ function drop(e: PointerEvent) {
     const current = store.graph.getNode(node.value.id)
     if (!current || current.locked) return
     if (secondaryTarget.value) {
-      const rules = retargetRules(current, secondaryTarget.value, target.id)
+      if (secondaryTarget.value.revision !== store.state.sceneVersion) return
+      const rules = retargetRules(
+        current,
+        secondaryTarget.value.id,
+        target.id,
+        secondaryTarget.value.index
+      )
       if (rules)
         store.updateNodeWithUndo(current.id, { prototypeRules: rules }, 'Retarget interaction')
     } else wireConnection(store, node.value.id, target.id)
@@ -175,10 +200,10 @@ watch(
 )
 </script>
 <template>
-  <svg v-if="origin" class="pointer-events-none absolute inset-0 size-full text-accent">
+  <CanvasOverlay v-if="origin" class="pointer-events-none absolute inset-0 size-full text-accent">
     <path
       v-for="line in secondary"
-      :key="line.id"
+      :key="line.index"
       :d="line.d"
       data-test-id="prototype-secondary"
       :style="{
@@ -188,7 +213,7 @@ watch(
             : 'none'
       }"
       class="cursor-crosshair touch-none"
-      @pointerdown.stop.prevent="begin($event, line.id)"
+      @pointerdown.stop.prevent="begin($event, line)"
       @pointermove="drag && (drag = point($event))"
       @pointerup.stop="drop"
       @pointercancel="drag = null"
@@ -244,5 +269,5 @@ watch(
       @pointercancel="drag = null"
       @lostpointercapture="drag = null"
     />
-  </svg>
+  </CanvasOverlay>
 </template>

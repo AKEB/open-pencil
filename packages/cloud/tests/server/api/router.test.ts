@@ -159,6 +159,7 @@ function services() {
       invite: notUsed,
       revokeInvitation: notUsed,
       resendInvitation: notUsed,
+      transfer: notUsed,
       updateRole: notUsed,
       remove: notUsed,
       delete: notUsed,

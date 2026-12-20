@@ -17,6 +17,7 @@ import { prepareTextFonts } from '#core/text/prepare'
 import { fontResolver } from '#core/text/resolver'
 
 import { createAlignmentActions } from './alignment'
+import { createBoardItemActions } from './board-items'
 import { createClipboardBridge } from './bridges/clipboard'
 import { createComponentBridge } from './bridges/components'
 import { createFrameNavigationBridge } from './bridges/frames'
@@ -447,6 +448,7 @@ export function createEditor(options?: EditorOptions) {
     ...vectorize,
     ...icons,
     ...stickies,
+    ...createBoardItemActions(ctx, nodes),
     ...shapesWithText,
     ...figJamText,
     ...figJamColors,

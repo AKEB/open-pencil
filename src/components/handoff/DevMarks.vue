@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
+import { handoffProfile } from '@open-pencil/core'
 import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
+import { vTestId } from '@open-pencil/vue/testing'
 
 import { useEditorStore } from '@/app/editor/active-store'
 import {
@@ -14,16 +16,15 @@ import {
 } from '@/app/editor/handoff/measure'
 import { externalLink } from '@/app/editor/handoff/playback'
 import { handoff } from '@/app/editor/handoff/rollout'
+import Tip from '@/components/ui/overlay/Tip.vue'
 
 import ScreenshotDiff from './ScreenshotDiff.vue'
 import VersionPanel from './VersionPanel.vue'
-const props = defineProps<{ ru: boolean }>()
+const { ru: inputRu } = defineProps<{ ru: boolean }>()
 const store = useEditorStore()
-const canWrite = computed(
-  () => !store.state.hostRestrictions.readOnly && store.state.hostRestrictions.layerEdits === 'all'
-)
+const canWrite = computed(() => handoffProfile(store.state).annotate)
 const labels = computed(() =>
-  props.ru
+  inputRu
     ? { width: 'Ширина', height: 'Высота', x: 'Зазор X', y: 'Зазор Y' }
     : { width: 'Width', height: 'Height', x: 'Gap X', y: 'Gap Y' }
 )
@@ -91,7 +92,7 @@ const choices = computed<Measure['kind'][]>(() =>
       <button
         v-for="kind of choices"
         :key="kind"
-        :data-test-id="'pin-' + kind"
+        v-test-id="'pin-' + kind"
         class="rounded border border-border px-2 py-1 hover:text-accent"
         @click="pin(kind)"
       >
@@ -124,13 +125,14 @@ const choices = computed<Measure['kind'][]>(() =>
     </template>
     <template v-if="!data.second">
       <div v-for="(link, i) in data.links" :key="i" class="flex justify-between gap-2">
-        <a
-          :href="externalLink(link.url)"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="truncate text-accent"
-          :title="link.url"
-          >↗ {{ link.label }}</a
+        <Tip as-child :label="link.url"
+          ><a
+            :href="externalLink(link.url)"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="truncate text-accent"
+            >↗ {{ link.label }}</a
+          ></Tip
         >
         <button
           v-if="canWrite"
@@ -161,7 +163,7 @@ const choices = computed<Measure['kind'][]>(() =>
             class="min-w-0 rounded border border-border p-1"
             placeholder="https://"
           />
-          <span v-if="url && !externalLink(url)" class="text-red-500">{{
+          <span v-if="url && !externalLink(url)" class="text-error">{{
             ru
               ? 'Введите ссылку HTTP или HTTPS без пароля'
               : 'Use HTTP or HTTPS without credentials'

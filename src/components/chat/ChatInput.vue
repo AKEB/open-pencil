@@ -24,6 +24,7 @@ import IconButton from '@/components/ui/button/IconButton.vue'
 import AppDropOverlay from '@/components/ui/feedback/AppDropOverlay.vue'
 
 import ChatComposer from './ChatComposer.vue'
+import ChatTextFile from './ChatTextFile.vue'
 
 const { providerID, providerDef, modelID, customModelID } = useAIChat()
 const { editor, selectedIds } = useSelectionState()
@@ -196,6 +197,11 @@ const selectedProfileName = computed(
       >
         <icon-lucide-image-plus class="size-4" />
       </IconButton>
+      <ChatTextFile
+        :disabled="disabled"
+        :profile="selectedProfileName"
+        @insert="composer?.insert($event)"
+      />
     </template>
     <template #model>
       <div class="@container flex min-w-0 items-center gap-0.5">

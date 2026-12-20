@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test'
 import { createEditor } from '@open-pencil/core'
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
 import { initCodec } from '@open-pencil/kiwi/fig/codec'
+import { expectDefined } from '@open-pencil/test-support/assert'
 
 test('instant prototype survives a fresh file and a subsequent patch without dropping the other actions', async () => {
   await initCodec()
@@ -142,12 +143,12 @@ test('overlay settings, keyboard, delay, chained actions and smart transitions s
   const read = async (graph: typeof g) => parseFigFile((await exportFigFile(graph)).slice().buffer)
   const first = await read(g)
   expect(first.getNode(b.id)?.prototypeOverlay).toEqual(b.prototypeOverlay)
-  const n = first.getNode(button.id)!
+  const n = expectDefined(first.getNode(button.id))
   expect(n.prototypeMotion).toEqual(button.prototypeMotion)
   expect(n.prototypeFixed).toBe(true)
   expect(n.prototypeRules).toMatchObject(button.prototypeRules)
   first.updateNode(n.id, { prototypeRules: [{ ...n.prototypeRules[1], delay: 770 }] })
-  const next = (await read(first)).getNode(n.id)!
+  const next = expectDefined((await read(first)).getNode(n.id))
   expect(next.prototypeRules).toHaveLength(1)
   expect(next.prototypeRules[0].delay).toBe(770)
   expect(next.prototypeClick).toBe(b.id)
@@ -197,8 +198,8 @@ test('prototype expressions, branches and modes keep their references through tw
   })
   const read = async (graph: typeof g) => parseFigFile((await exportFigFile(graph)).slice().buffer)
   const one = await read(g)
-  const id = [...one.variables.values()].find((v) => v.name === 'Count')!.id
-  const actions = one.getNode(a.id)!.prototypeRules[0].actions
+  const id = expectDefined([...one.variables.values()].find((v) => v.name === 'Count')).id
+  const actions = expectDefined(one.getNode(a.id)).prototypeRules[0].actions
   expect(actions[0]).toMatchObject({
     kind: 'SET_VARIABLE',
     variableId: id,
@@ -206,7 +207,9 @@ test('prototype expressions, branches and modes keep their references through tw
   })
   expect(actions[1].branches?.[0].actions[0].target).toBe(b.id)
   expect(actions[1].branches?.[1].condition).toBe(false)
-  const set = one.variableCollections.get(one.variables.get(id)!.collectionId)!
+  const set = expectDefined(
+    one.variableCollections.get(expectDefined(one.variables.get(id)).collectionId)
+  )
   expect(actions[1].branches?.[2].actions[0]).toMatchObject({
     collectionId: set.id,
     modeId: set.defaultModeId
@@ -215,7 +218,7 @@ test('prototype expressions, branches and modes keep their references through tw
     prototypeRules: [{ trigger: 'ON_CLICK', actions: [{ ...actions[0], value: 7 }, actions[1]] }]
   })
   const two = await read(one)
-  expect(two.getNode(a.id)!.prototypeRules[0].actions[0].value).toBe(7)
+  expect(expectDefined(two.getNode(a.id)).prototypeRules[0].actions[0].value).toBe(7)
   editor.dispose()
 })
 
@@ -264,15 +267,16 @@ test('deleting a rule or an action preserves opaque neighbors, keyboard modifier
   ]
   const save = async (graph: typeof g) => parseFigFile((await exportFigFile(graph)).slice().buffer)
   const first = await save(g)
-  const r = first.getNode(node.id)!.prototypeRules[1]
+  const r = expectDefined(first.getNode(node.id)).prototypeRules[1]
   const rule = structuredClone(r)
   rule.actions.shift()
-  rule.actions[0].branches![0].actions[0].url = 'https://example.org/b'
+  expectDefined(rule.actions[0].branches)[0].actions[0].url = 'https://example.org/b'
   first.updateNode(node.id, { prototypeRules: [rule] })
   const second = await save(first)
   const third = await save(second)
   for (const reopened of [second, third]) {
-    const raw = reopened.getNode(node.id)!.source.fig.rawNodeFields.prototypeInteractions
+    const raw = expectDefined(reopened.getNode(node.id)).source.fig.rawNodeFields
+      .prototypeInteractions
     expect(raw).toEqual([
       opaque,
       {
@@ -334,3 +338,139 @@ test('B78 · one hundred saves while revising a price preserve the checkout rout
   }
   editor.dispose()
 }, 60000)
+
+test('checkout keeps both routes to the same receipt, variant names and annotated spacing after adjacent edits', async () => {
+  await initCodec()
+  const { graph: g, state } = createEditor()
+  const page = state.currentPageId
+  const receipt = g.createNode('FRAME', page, { name: 'Receipt' })
+  const other = g.createNode('FRAME', page, { name: 'Neighbour' })
+  const card = g.createNode('FRAME', page, {
+    name: 'Purchase',
+    clipsContent: true,
+    prototypeRules: [
+      { trigger: 'ON_CLICK', actions: [{ kind: 'NAVIGATE', target: receipt.id }] },
+      { trigger: 'AFTER_TIMEOUT', delay: 800, actions: [{ kind: 'NAVIGATE', target: receipt.id }] },
+      {
+        trigger: 'ON_KEY_DOWN',
+        key: 65,
+        actions: [
+          {
+            kind: 'CONDITIONAL',
+            branches: [
+              { condition: true, actions: [{ kind: 'NAVIGATE', target: receipt.id }] },
+              { actions: [{ kind: 'BACK' }] }
+            ]
+          }
+        ]
+      }
+    ]
+  })
+  const set = g.createNode('COMPONENT_SET', page, { name: 'Button' })
+  for (const name of ['Size=S', 'Size=L']) g.createNode('COMPONENT', set.id, { name })
+  const annotations = [
+    { label: 'Spacing', categoryId: { sessionID: 9, localID: 4 }, properties: [{ type: 'WIDTH' }] }
+  ]
+  card.source.fig.rawNodeFields.annotations = annotations
+  let graph = g
+  for (let i = 0; i < 3; i++) {
+    if (i) graph.updateNode(other.id, { name: 'Changed ' + i })
+    graph = await parseFigFile((await exportFigFile(graph)).slice().buffer)
+    const restored = expectDefined(graph.getNode(card.id))
+    expect(restored.source.fig.rawNodeFields.annotations).toMatchObject(annotations)
+    expect(restored.prototypeClick).toBe(receipt.id)
+    expect(restored.prototypeRules).toMatchObject(card.prototypeRules.slice(1))
+    const reopened = graph
+    expect(reopened.getNode(set.id)?.childIds.map((id) => reopened.getNode(id)?.name)).toEqual([
+      'Size=S',
+      'Size=L'
+    ])
+    expect(graph.getNode(other.id)?.name).toBe(i ? 'Changed ' + i : 'Neighbour')
+  }
+})
+
+test('The chosen scrolling axis and custom annotation category survive reopening and switching axes', async () => {
+  await initCodec()
+  const editor = createEditor()
+  const frame = editor.graph.createNode('FRAME', editor.state.currentPageId, {
+    prototypeScroll: 'HORIZONTAL',
+    clipsContent: true
+  })
+  const category = {
+    id: { sessionID: 5, localID: 7 },
+    custom: { label: 'Checkout rules', color: 'TEAL' }
+  }
+  frame.source.fig.rawNodeFields.annotationCategories = { version: 1, items: [category] }
+  let graph = await parseFigFile((await exportFigFile(editor.graph)).slice().buffer)
+  expect(graph.getNode(frame.id)?.prototypeScroll).toBe('HORIZONTAL')
+  for (const direction of ['BOTH', 'NONE', 'VERTICAL', null] as const) {
+    graph.updateNode(frame.id, { prototypeScroll: direction })
+    graph = await parseFigFile((await exportFigFile(graph)).slice().buffer)
+    expect(graph.getNode(frame.id)?.prototypeScroll).toBe(direction)
+    expect(graph.getNode(frame.id)?.source.fig.rawNodeFields.annotationCategories).toMatchObject({
+      items: [category]
+    })
+  }
+})
+
+test('press, release and gamepad confirm remain distinct from keyboard shortcuts across two saves', async () => {
+  await initCodec()
+  const { graph, state } = createEditor()
+  const start = graph.createNode('FRAME', state.currentPageId)
+  const end = graph.createNode('FRAME', state.currentPageId)
+  const events = ['MOUSE_DOWN', 'MOUSE_UP', 'GAMEPAD_BUTTON', 'ON_KEY_DOWN']
+  graph.updateNode(start.id, {
+    prototypeRules: events.map((trigger) => ({
+      trigger,
+      key: 0,
+      actions: [{ kind: 'NAVIGATE', target: end.id }]
+    }))
+  })
+  const first = await parseFigFile((await exportFigFile(graph)).slice().buffer)
+  const original = expectDefined(first.getNode(start.id))
+  expect(original.prototypeRules.map((r) => r.trigger)).toEqual(events)
+  first.updateNode(start.id, {
+    prototypeRules: original.prototypeRules.map((r) =>
+      r.trigger === 'GAMEPAD_BUTTON' ? { ...r, key: 3 } : r
+    )
+  })
+  const final = await parseFigFile((await exportFigFile(first)).slice().buffer)
+  const result = expectDefined(final.getNode(start.id)).prototypeRules
+  expect(result.map((r) => r.trigger)).toEqual(events)
+  expect(result[2].key).toBe(3)
+  expect(result[3].key).toBe(0)
+})
+
+test('shopper transitions keep custom cubic controls and spring parameters after reopening a design', async () => {
+  await initCodec()
+  const { graph, state } = createEditor()
+  const review = graph.createNode('FRAME', state.currentPageId)
+  const cart = graph.createNode('FRAME', state.currentPageId, {
+    prototypeClick: review.id,
+    prototypeMotion: {
+      motion: 'PUSH_FROM_RIGHT',
+      duration: 550,
+      easing: 'CUSTOM_CUBIC',
+      easingFunction: [0.25, 0, 0.75, 1]
+    },
+    prototypeRules: [
+      {
+        trigger: 'MOUSE_UP',
+        actions: [
+          {
+            kind: 'NAVIGATE',
+            target: review.id,
+            motion: 'SMART_ANIMATE',
+            duration: 900,
+            easing: 'CUSTOM_SPRING',
+            easingFunction: [160, 20, 1]
+          }
+        ]
+      }
+    ]
+  })
+  const reopened = await parseFigFile((await exportFigFile(graph)).slice().buffer)
+  const result = expectDefined(reopened.getNode(cart.id))
+  expect(result.prototypeMotion?.easingFunction).toEqual([0.25, 0, 0.75, 1])
+  expect(result.prototypeRules[0].actions[0].easingFunction).toEqual([160, 20, 1])
+})

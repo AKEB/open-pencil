@@ -2,6 +2,7 @@ import { CLOUD_API_ERROR_STATUS, type CloudAPIErrorCode } from '#cloud/contract'
 import { DocumentForbiddenError, DocumentNotFoundError } from '#cloud/server/documents'
 import { InvitationLimitError } from '#cloud/server/invitations'
 import {
+  LinkRetryError,
   DocumentShareInvalidError,
   DocumentShareSignInRequiredError,
   InvitationDeliveryError
@@ -21,7 +22,8 @@ export function sharingErrorCode(error: unknown): CloudAPIErrorCode | null {
   }
   if (error instanceof DocumentShareSignInRequiredError) return 'unauthorized'
   if (error instanceof InvitationDeliveryError) return 'invitation_delivery_failed'
-  if (error instanceof InvitationLimitError) return 'rate_limited'
+  if (error instanceof LinkRetryError || error instanceof InvitationLimitError)
+    return 'rate_limited'
   if (error instanceof DocumentForbiddenError) return 'forbidden'
   return null
 }

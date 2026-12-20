@@ -70,7 +70,13 @@ export function createWorkspaceProcedures(services: {
       }
     }),
     create: routes.create.handler(async ({ context, input }) => ({
-      workspace: await workspaces.create(context.actor.userId, input.body)
+      workspace: await workspaces.create(
+        context.actor.userId,
+        input.body,
+        context.actor.credential === 'app' || context.actor.credential === 'token'
+          ? undefined
+          : context.actor.deploymentRole
+      )
     })),
     get: routes.get.handler(async ({ context, input, errors }) => {
       const workspace = await workspaces.get(context.actor.userId, input.params.workspaceId)
@@ -106,6 +112,17 @@ export function createWorkspaceProcedures(services: {
         input.params.workspaceId,
         input.params.invitationId
       )
+    }),
+    transferMany: routes.transferMany.handler(async ({ context, input }) => {
+      await members.transfer(
+        context.actor.userId,
+        input.params.workspaceId,
+        input.params.userId,
+        input.body.additional
+      )
+    }),
+    transfer: routes.transfer.handler(async ({ context, input }) => {
+      await members.transfer(context.actor.userId, input.params.workspaceId, input.params.userId)
     }),
     updateMember: routes.updateMember.handler(async ({ context, input }) => {
       await members.updateRole(

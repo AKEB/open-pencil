@@ -23,6 +23,8 @@ import {
 } from '@/app/settings/credentials/migration'
 import type { CredentialRef, CredentialStatus } from '@/app/settings/credentials/types'
 
+import { checkProvider } from './local-policy'
+
 export type DirectAIModelRuntime = {
   kind: 'direct'
   role: ResolvedAIModelRole
@@ -121,6 +123,7 @@ export async function createAIModelRuntime(role: AIModelRole): Promise<AIModelRu
   if (role === 'vision' && !resolved.profile.capabilities.includes('vision')) {
     throw new Error('The Vision model must support image input')
   }
+  checkProvider(resolved.connection.providerID)
   const kind = providerKind(resolved.connection.providerID)
   if (kind === 'harness') {
     return { kind, role: resolved, model: profileModelID(resolved.profile) }

@@ -17,6 +17,8 @@ import { toast } from '@/app/shell/ui'
 import { useHeldContent } from '@/components/ui/overlay/held'
 
 import CloudShareDialog from './CloudShareDialog.vue'
+import OwnerLinks from './OwnerLinks.vue'
+import StudioTeams from './StudioTeams.vue'
 
 /**
  * The active Cloud document's share dialog: who can open it and its link, managed on the server.
@@ -142,5 +144,19 @@ watch(
     @copy-link="sendLink"
     @copy-embed="copyEmbed"
     @reset-link="resetLink"
-  />
+  >
+    <template #owner-rule>
+      <StudioTeams
+        v-if="dialogOpen && target && shown?.canManage"
+        :key="target.documentId"
+        :target="target"
+        @changed="refresh"
+      />
+      <OwnerLinks
+        v-if="dialogOpen && target && shown?.canManage"
+        :target="target"
+        @changed="refresh"
+      />
+    </template>
+  </CloudShareDialog>
 </template>

@@ -10,6 +10,7 @@ export type MCPHTTPTransport = {
 export type MCPAuthentication = { type: 'none' } | { type: 'bearer'; credentialRef: CredentialRef }
 
 export type MCPConnection = {
+  approval?: string
   id: MCPConnectionID
   name: string
   enabled: boolean
@@ -23,6 +24,7 @@ export type MCPConnectionSettings = {
 }
 
 export type MCPConnectionDraft = {
+  approval?: string
   id: MCPConnectionID | null
   name: string
   url: string

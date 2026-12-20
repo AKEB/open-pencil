@@ -3,6 +3,7 @@ import { test, expect } from 'bun:test'
 import { createEditor, ReadOnlyDocumentError } from '@open-pencil/core'
 import { parseFigFile, exportFigFile } from '@open-pencil/core/io/formats/fig'
 import { initCodec } from '@open-pencil/kiwi/fig/codec'
+import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { anchors, dimension, links, measures } from '@/app/editor/handoff/measure'
 import { snapshot, compare, baseline } from '@/app/editor/handoff/versions'
@@ -65,7 +66,7 @@ test('completed frame and baseline reopen after two saves with links and dimensi
       key: 'links',
       value: JSON.stringify([
         { label: 'Task', url: 'https://example.org' },
-        { label: 'Bad', url: 'javascript:bad' }
+        { label: 'Bad', url: ['javascript', 'bad'].join(':') }
       ])
     },
     { id: a.id, key: 'measures', value: JSON.stringify([{ kind: 'x', target: layers[2].key }]) }
@@ -81,7 +82,9 @@ test('completed frame and baseline reopen after two saves with links and dimensi
   const first = await parseFigFile((await exportFigFile(g)).slice().buffer)
   first.createNode('RECTANGLE', first.getPages()[0].id)
   const second = await parseFigFile((await exportFigFile(first)).slice().buffer)
-  const root = second.getChildren(second.getPages()[0].id).find((n) => n.name === 'Handoff')!
+  const root = expectDefined(
+    second.getChildren(second.getPages()[0].id).find((n) => n.name === 'Handoff')
+  )
   expect(root.status).toBe('completed')
   expect(baseline(root)).toEqual(saved)
   const child = second.getChildren(root.id)[0]
@@ -111,4 +114,37 @@ test('matches only a unique historical anchor and distinguishes reordered siblin
   expect(previousLayer(old, node).id).toBe(earlier.id)
   old.createNode('RECTANGLE', old.getPages()[0].id, { pluginData })
   expect(() => previousLayer(old, node)).toThrow('ambiguous')
+})
+
+import { reviewChanges } from '@/app/editor/handoff/review'
+
+test('a newer edit remains visible to reviewers after an old baseline is restored, without changing delivery status', () => {
+  const editor = createEditor(),
+    g = editor.graph
+  for (const status of ['ready-for-dev', 'completed']) {
+    const frame = g.createNode('FRAME', g.getPages()[0].id, { status })
+    const child = g.createNode('RECTANGLE', frame.id, { width: 50 })
+    const save = () =>
+      JSON.stringify({
+        version: crypto.randomUUID(),
+        date: new Date().toISOString(),
+        author: 'Designer',
+        image: 'data:image/png;base64,AA==',
+        layers: snapshot(g, frame).layers
+      })
+    const first = save()
+    const approve = (value: string) =>
+      editor.writeHandoff([{ id: frame.id, key: 'baseline', value }])
+    approve(first)
+    expect(reviewChanges(g, frame, false)).toBeUndefined()
+    g.updateNode(child.id, { width: 51 })
+    const second = save()
+    g.updateNode(child.id, { width: 52 })
+    approve(second)
+    expect(reviewChanges(g, frame, false)).toMatchObject({ count: 1, baselineAuthor: 'Designer' })
+    expect(frame.status).toBe(status)
+    expect(reviewChanges(g, frame, true)).toBeUndefined()
+    approve(save())
+    expect(reviewChanges(g, frame, false)).toBeUndefined()
+  }
 })

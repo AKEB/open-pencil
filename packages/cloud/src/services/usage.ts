@@ -95,7 +95,16 @@ export function createServicesUsageStore(database: Kysely<ServicesDatabase>) {
       }
       let query = database
         .selectFrom('servicesUsage')
-        .select(['id', 'createdAt', 'modelId', 'userId', 'credits'])
+        .select([
+          'id',
+          'createdAt',
+          'modelId',
+          'userId',
+          'credits',
+          'pending',
+          'inputTokens',
+          'outputTokens'
+        ])
         .where('workspaceId', '=', workspaceId)
       if (after) {
         const { createdAt, id } = after
@@ -120,6 +129,7 @@ export function createServicesUsageStore(database: Kysely<ServicesDatabase>) {
           kind: 'model',
           modelID: row.modelId,
           userId: row.userId,
+          ...meterDetails(row),
           credits: row.credits
         })),
         next: rows.length > USAGE_PAGE_SIZE && last ? encodeCursor(last.createdAt, last.id) : null
@@ -129,3 +139,9 @@ export function createServicesUsageStore(database: Kysely<ServicesDatabase>) {
 }
 
 export type ServicesUsageStore = ReturnType<typeof createServicesUsageStore>
+
+function meterDetails(row: { pending: boolean; inputTokens: number; outputTokens: number }) {
+  return row.pending
+    ? { pending: true }
+    : { inputTokens: row.inputTokens, outputTokens: row.outputTokens }
+}

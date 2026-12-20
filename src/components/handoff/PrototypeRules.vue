@@ -9,13 +9,21 @@ import { screens } from '@/app/editor/handoff/prototype'
 
 import PrototypeActions from './PrototypeActions.vue'
 import PrototypeMotion from './PrototypeMotion.vue'
-const props = defineProps<{ id: string; owner: string; ru: boolean; editable: boolean }>()
+const {
+  id: nodeId,
+  owner: ownerId,
+  editable,
+  ru
+} = defineProps<{ id: string; owner: string; ru: boolean; editable: boolean }>()
 const store = useEditorStore()
 type Rule = SceneNode['prototypeRules'][number]
 
 const triggers = {
   ON_CLICK: ['Click', 'Клик'],
   ON_HOVER: ['Hover', 'Наведение'],
+  MOUSE_DOWN: ['Pointer down', 'Кнопка нажата'],
+  MOUSE_UP: ['Release', 'Отпускание'],
+  GAMEPAD_BUTTON: ['Controller', 'Геймпад'],
   ON_PRESS: ['Press', 'Нажатие'],
   MOUSE_ENTER: ['Enter', 'Вход курсора'],
   MOUSE_LEAVE: ['Leave', 'Выход курсора'],
@@ -24,7 +32,7 @@ const triggers = {
   AFTER_TIMEOUT: ['After delay', 'После задержки']
 }
 const data = useSceneComputed(() => {
-  const n = store.graph.getNode(props.id)
+  const n = store.graph.getNode(nodeId)
   return {
     rules: n?.prototypeRules ?? [],
     motion: n?.prototypeMotion,
@@ -46,14 +54,14 @@ const targets = useSceneComputed(() => {
         visit(n.id)
       }
   }
-  visit(props.owner)
-  let owner = g.getNode(props.id)
+  visit(ownerId)
+  let owner = g.getNode(nodeId)
   while (owner && !['INSTANCE', 'COMPONENT'].includes(owner.type))
     owner = g.getNode(owner.parentId ?? '')
   const master = owner?.componentId ? g.getNode(owner.componentId) : owner
   const parent = g.getNode(master?.parentId ?? '')
   return {
-    frames: screens(g, store.state.currentPageId).filter((f) => f.id !== props.owner),
+    frames: screens(g, store.state.currentPageId).filter((f) => f.id !== ownerId),
     children,
     variants:
       parent?.type === 'COMPONENT_SET'
@@ -62,7 +70,7 @@ const targets = useSceneComputed(() => {
   }
 })
 function sticky() {
-  const n = store.graph.getNode(props.id)
+  const n = store.graph.getNode(nodeId)
   if (!n) return
   const pluginData = n.pluginData.filter(
     (p) => p.pluginId !== 'mglabs-handoff' || p.key !== 'sticky'
@@ -71,7 +79,7 @@ function sticky() {
   save({ pluginData })
 }
 function save(patch: Partial<SceneNode>) {
-  if (props.editable) store.updateNodeWithUndo(props.id, patch, 'Edit interaction')
+  if (editable) store.updateNodeWithUndo(nodeId, patch, 'Edit interaction')
 }
 function edit(i: number, patch: Partial<Rule> | null) {
   const rules = [...data.value.rules]
@@ -85,10 +93,15 @@ function overlay(patch: Partial<NonNullable<SceneNode['prototypeOverlay']>>) {
 function val(e: Event) {
   return (e.target as HTMLInputElement).value
 }
-const language = computed(() => (props.ru ? 1 : 0))
+const language = computed(() => (ru ? 1 : 0))
+function changeTrigger(i: number, trigger: string) {
+  if (trigger === 'GAMEPAD_BUTTON') edit(i, { trigger, key: 0 })
+  else if (trigger === 'ON_KEY_DOWN') edit(i, { trigger, key: 13 })
+  else edit(i, { trigger })
+}
 </script>
 <template>
-  <fieldset :disabled="!editable" class="rules grid min-w-0 gap-2">
+  <fieldset :disabled="!editable" class="handoff-rules grid min-w-0 gap-2">
     <PrototypeMotion
       v-if="data.target"
       :ru="ru"
@@ -123,7 +136,7 @@ const language = computed(() => (props.ru ? 1 : 0))
           class="flex-1"
           data-test-id="prototype-trigger"
           :value="r.trigger"
-          @change="edit(i, { trigger: val($event) })"
+          @change="changeTrigger(i, val($event))"
         >
           <option v-for="(name, k) in triggers" :key="k" :value="k">{{ name[language] }}</option>
         </select>
@@ -146,14 +159,48 @@ const language = computed(() => (props.ru ? 1 : 0))
         readonly
         :value="
           (
-            { 13: 'Enter', 32: 'Space', 37: '←', 38: '↑', 39: '→', 40: '↓' } as Record<
-              number,
-              string
-            >
+            {
+              13: 'Enter',
+              32: 'Space',
+              37: '← · D-pad / L',
+              38: '↑ · D-pad / L',
+              39: '→ · D-pad / L',
+              40: '↓'
+            } as Record<number, string>
           )[r.key ?? 13] ?? String.fromCharCode(r.key ?? 13)
         "
         @keydown.prevent.stop="edit(i, { key: $event.keyCode })"
       />
+      <label v-if="r.trigger === 'GAMEPAD_BUTTON'"
+        >{{ ru ? 'Кнопка геймпада' : 'Controller button' }}
+        <select :value="r.key ?? 0" @change="edit(i, { key: Number(val($event)) })">
+          <option
+            v-for="(label, index) in [
+              'A / ×',
+              'B / ○',
+              'X / □',
+              'Y / △',
+              'L1',
+              'R1',
+              'L2',
+              'R2',
+              'Select',
+              'Start',
+              'L3',
+              'R3',
+              '↑ · D-pad / L',
+              '↓ · D-pad / L',
+              '← · D-pad / L',
+              '→ · D-pad / L',
+              'Home'
+            ]"
+            :key="index"
+            :value="index"
+          >
+            {{ label }}
+          </option>
+        </select></label
+      >
       <PrototypeActions
         :actions="r.actions"
         :ru="ru"
@@ -162,7 +209,7 @@ const language = computed(() => (props.ru ? 1 : 0))
         @change="edit(i, $event.length ? { actions: $event } : null)"
       />
     </div>
-    <details v-if="id === owner">
+    <details v-if="nodeId === ownerId">
       <summary class="cursor-pointer">{{ ru ? 'Параметры окна' : 'Overlay settings' }}</summary>
       <div class="mt-2 grid gap-2">
         <select :value="data.overlay.anchor" @change="overlay({ anchor: val($event) })">
@@ -210,21 +257,10 @@ const language = computed(() => (props.ru ? 1 : 0))
       />
       {{ ru ? 'Закрепить при прокрутке' : 'Fix while scrolling' }}</label
     >
-    <label v-if="id !== owner && !data.fixed"
+    <label v-if="nodeId !== ownerId && !data.fixed"
       ><input type="checkbox" :checked="data.sticky" @change="sticky" />{{
         ru ? 'Прилипать к верхнему краю' : 'Sticky top'
       }}</label
     >
   </fieldset>
 </template>
-<style scoped>
-.rules :deep(select),
-.rules :deep(input:not([type='checkbox'])) {
-  min-width: 0;
-  max-width: 100%;
-  padding: 6px;
-  border: 1px solid var(--color-border);
-  background: var(--color-panel);
-  border-radius: 5px;
-}
-</style>

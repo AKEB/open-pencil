@@ -2,6 +2,168 @@
 
 ## Unreleased
 
+## 0.19.0 — 2026-12-21
+
+This MGLabs release updates the self-hosted editor and desktop clients. Back up Cloud before applying database migrations 031–043. Operators of the optional model service should apply its separate migrations through 005.
+
+### Added
+
+- See changed local handoff baselines in the review queue and distinguish transparency differences in screenshot comparisons.
+- Review skipped prototype interactions before sharing and cancel a presentation upload in progress.
+- Preview a component at three widths without editing the original.
+- Play a small embedded clip in the editor and navigate at a cue or at the end.
+- Use keys, swipes and timers in shared Cloud presentations.
+- Compare local branches, inspect affected library bindings and preview limited geometry interchange with Penpot.
+- Grant a presentation to a named guest and revoke it without sharing its source.
+- Read baseline events and export selected properties for the companion VS Code command.
+- Paste tabular data onto a board and vote in timed Cloud polls.
+- Attach requirements with issue references to layers and review changes since acceptance.
+- Prepare two campaign sizes and publish selected desktop and mobile pages to a separate pilot site.
+- Edit motion keyframes, export a silent animation and inspect CSS, JSON and React examples.
+- Review batch text edits, adjust image fills and turn selected card headlines into slides.
+- Preview an order form and insert it as editable layers.
+- Set a frame's prototype scroll direction, save it in a .fig file and browse recent baseline approvals for a selected Cloud layer.
+- Compare library manifests from two Git commits and preview simple Sketch geometry from the command line.
+- Rotate a responsive preview and enlarge nested text without saving changes to the design.
+- Navigate a shared scrolling prototype with the wheel or the keyboard.
+- Inspect pending handoff deliveries and disconnect an individual receiver between retries.
+- Choose a presentation lifetime of one, four, eight or 24 hours and preview nested dialogs and temporary text fields.
+- Compare different component variants at each viewport width and review the latest saved revision alongside handoff history.
+- Include short local clips in offline prototypes by explicit choice and ease motion between individual keyframes.
+- Replace designated campaign photos in the exported artwork and describe published pages for screen readers.
+- Review the last 20 archived poll summaries as a sharing manager.
+- Send a short message beside the pointer to others in the active room for eight seconds.
+- Share filterable sample tables by opt-in, reuse checkout fields in offline prototypes and adjust cubic easing per segment.
+
+- Insert accepted requirements as editable cards, revisit their source and flag stale snapshots.
+- Save reusable form schemas, export editable slide outlines with notes, and insert reviewed CSS from project snapshots in VS Code.
+- Configure prototype curves, spring motion, release and gamepad events, and apply matching image adjustments as an undoable batch.
+- Attach a local PCM WAV to a movie export with a start time and volume control.
+- Save and load an optional shared soundtrack, preview the audio and export at Full HD or 4K.
+- Create a separate editable campaign frame with approved text and photo replacements.
+- Review external ticket exports as requirement drafts and reorder or complete checklist items.
+- Install read-only property sets from a deployment catalog with explicit field approval.
+- Present slide decks, edit shared notes and open session voting from the audience view in Cloud.
+- Carry release gestures, controller navigation and custom easing into standalone prototype playback.
+- Confirm orders before fulfilment, rotate form credentials and set a release expiry.
+- Expose approved token collections and aggregate component usage from a read-only design snapshot.
+- Pull baseline events from Cloud into the persistent delivery queue.
+- Create an editable workshop board from a reviewed outline, run a shared countdown and take visible presentation slides offline.
+- Reorder photo adjustments, bypass individual steps and reuse recipes on another image.
+- Compare adoption across approved library snapshots and publish themed forms from variable modes.
+- Transfer workspace ownership and configure team creation, first-login membership, session timeouts and document link lifetimes on self-hosted Cloud.
+- Preview and apply roles and departures from a SCIM user file on a self-hosted proxy deployment.
+- Invite colleagues to follow your canvas, save sticky colours, stamp notes and exchange reusable diagram templates.
+- Combine table filters during playback and generate wrapping layouts for SwiftUI, Compose and Flutter.
+- Offer pinned versions from a shared S3 library and draft a new text layer with a local model.
+- Install local Checkout and Inbox component libraries with light and dark modes from Manage libraries.
+- Preview and sort CSV and TSV rows before adding them to a board. Review concurrent changes to speaker notes before saving a draft.
+- Keep guest prototype form entries within one browser tab across screens and reset the session on restart.
+- Share reviewed instructions, workshop layouts, motion timing, slide styles and campaign copy with workspace members.
+- Highlight code on boards, copy samples, send temporary reactions and preview property changes in mapped examples.
+- Check local colours against variables and apply or exempt suggested bindings.
+- Trim a soundtrack and preview from the playhead. Update linked animation timing and slide masters with undo.
+- Present a linked prototype from a slide and return to the same slide. Play optional shared workshop music with local mute.
+- Transfer several workspaces to one administrator in a single operation and review direct guest access across a self-hosted deployment.
+- Show the description of the selected community release, separate preview credentials from published forms and rotate Payload keys between delivery attempts.
+- Review local model quotations from open discussions, attach a YouTube link to a slide with consent before loading, and validate calendar dates on appointment forms.
+- Synchronize existing proxy accounts over SCIM and resume administrative audit exports across key rotation.
+- Read approved design revisions, publish theme changes conditionally and compare local handoff records through the snapshot API.
+- Animate separate layers, position clips on a shared timeline and reuse click transition timing across frames.
+- Merge concurrent changes to Cloud briefs, choose a workspace inspector audience and review aggregate inspector usage.
+- Create paired campaign layouts with independent artwork and start a timed guest review or editing session.
+- Display records as searchable prototype cards and attach a field table, local banner and team palette to form drafts.
+- Limit Dev Mode by workspace role and restrict external web media to approved origins at build time.
+- Reuse a pressure-sensitive vector nib, change a campaign backdrop, and switch between administered workspace rosters.
+- Review managed MCP connections and optionally publish a reviewed booking form from a mobile browser.
+- Review component mappings from separate GitHub organizations at pinned commits.
+- Attach Design JSX to a frame, run it explicitly and share the rendered result without automatic execution.
+- Load approved team fonts in the web editor through an authenticated self-hosted catalog.
+- Convert basic Adobe XD artboards to a new .fig file and review import warnings.
+- Preview a locally suggested Aurora shader on a solid layer and keep its rendered frame in the design.
+- Review slide tone in batches and protect exact names across a selected deck.
+- Password-protect Cloud document and prototype guests, replace a password during a session, and apply a stricter sharing rule to workspaces you own.
+- Review domain claims for existing company accounts, identify approved community publishers, and delegate closing a presentation poll.
+- Install a versioned team inspector with consent, create personal selection inspectors locally, and pin review checklists as regular editable layers.
+- Compare a saved Cloud subtree with its handoff baseline and load team-specific library defaults.
+- Route workshop arrows around cards, fit longer titles, export native slide text and import basic PowerPoint content as a separate editable document.
+- Repair a marked area in a local image, find similar images in open designs, and limit inline attachments and reserved credits in a self-hosted relay.
+- Opt in to audit events for new proxy sessions, document access grants and issued file downloads without storing names or download links in the events.
+- Require guests to unlock protected documents and presentations again after the design is restored from Trash.
+- Review a published design revision and save its original image from VS Code. Inspect a local merge journal or restore the previous file to a new location.
+- Publish reviewer-approved component revisions to a separate S3 catalogue. Switch form brands, import component dimensions and insert editable button components.
+- Compare read-only Jira and GitLab updates with a draft, and search for matching photos across selected open projects with fresh Cloud permission checks.
+- Import embedded pictures and groups from PowerPoint, preserve curved lettering as SVG outlines and encode motion at fixed intervals with WebCodecs where available.
+- Preview a CSV or TXT reference and a picture before sending them to an approved local vision model from the form builder.
+- Reject broken PNG chunks before reserving model credit on a relay configured with an attachment limit.
+- Export single-style text on a curve as SVG outlines and keep its accessible label.
+- Cancel unanswered tool approvals when the agent offers no one-time rejection. Disconnect the active chat agent when its connector access changes.
+- Organize Cloud teams and folders, transfer projects between owners, and enforce sharing policies across the hierarchy.
+- Review reported layer edits separately from file saves, generate approved campaign banners and manage team MCP connections.
+- Save device presets, pick masked layers in perspective, export a projected copy, and play captioned clips with editable grading branches.
+- Review text and CSV attachments, publish selected site pages and restore a mobile form publication.
+- Preserve linked components and embedded images on a Penpot round trip, and import nested Sketch symbols with clipping masks.
+- Customize eight nib radii, control presentations with the left stick, and repair gradients and repeating textures locally.
+- Generate paired React and Vue examples for library CI and reconcile pending model usage against an operator-reviewed invoice line.
+- Apply managed media origins to desktop frames and report directory account activity without exposing raw audit metadata.
+- Test connected gamepads without navigating, adjust pen pressure response and reuse a saved nib.
+- Preserve transparency during photo repair and import simple Sketch borders and nested symbol replacements.
+- Browse public GitHub organizations without a token, bound streamed GitLab manifest reads and enforce original token limits when settling a missing usage report.
+
+### Fixed
+
+- Open designs that refer to missing library properties or conflicting versions of the same resource.
+- Drag a secondary prototype connection without redirecting other interactions that share its destination.
+- Stop following a teammate with Escape in a shared view.
+- Keep the curve when saving path text without an original Figma network.
+- Reject circular aliases before importing a theme and show the reference path.
+- Keep explicit ligature settings when exporting text to HTML.
+- Block new placements of a retired library component while preserving existing instances.
+- Avoid duplicate publication when the server's final acknowledgement is lost.
+- Preserve masked content during transitions by using a full-frame fallback.
+- Respect the reviewer's choice to keep a main-branch property even when only the branch changed it.
+- Prevent two local Payload workers from sending the same queued order concurrently.
+- Cancel an incomplete prototype gesture when a second pointer arrives.
+- Keep a published presentation unchanged when the replacement fails checksum validation.
+- Reuse the original submission when a visitor retries the same order after a server restart.
+- Include plain text changes when reviewing design branches and reject stale field choices.
+- Reject unrelated objects in the isolated recovery bucket and verify its final inventory.
+- Stop sending audio when the browser goes offline or a participant leaves during microphone approval.
+- Keep simple styled translations during branch merges and resolve Sketch symbols defined on later pages.
+- Keep the active prototype and its export target when switching between desktop and mobile widths.
+
+- Preserve independent layer ordering during branch review and isolate invalid layer references during queued updates.
+- Start timing short movie exports when the encoder reports readiness.
+- Keep instance-specific Sketch labels and Penpot text paragraphs editable during conversion.
+- Merge typography and independent accepted specifications during branch review.
+- Validate the number and category of generated presentation notes before replacing a draft.
+- Recover a Payload order after a lost acknowledgement by matching the stored submission before releasing the next order.
+- Import a generated React component directly and preserve typed props in both React and Vue.
+- Recheck the signed-in session when a collaboration client resumes and respect explicit opt-outs when library defaults change.
+- Reserve the remaining account allowance across workspaces while a capped AI relay request is running.
+- Preview a component swap at a common scale with updated dimensions, colours and local text overrides.
+- Hide live vote totals until close and recheck guest access while a presentation is open.
+- Preserve concurrent edits when applying reviewed suggestions and avoid duplicate cards in nested board groups.
+- Enforce disabled links on rotation, old addresses and connected reviewers, while keeping direct document access available.
+- Disconnect suspended participants even when their open room used a guest grant, and recheck bookmarked presentation links during playback.
+- Bind no-referrer browser submissions to the issuing session and release and drop earlier answers and attachments when starting from a shared generation prompt.
+- Ignore unrelated mouse releases during pen strokes and discard interrupted strokes when pointer capture is lost.
+- Apply one matching prototype action when multiple controllers send button presses in the same frame.
+
+### Security
+
+- Self-hosted Node collaboration rooms recheck access during live sessions and disconnect participants who lose document access.
+- Removing a workspace member also removes their direct grants in that workspace.
+- PowerPoint exports omit presenter notes and skipped slides by default.
+- Self-hosted teams can restrict proxy sign-in by domain and limit direct model requests to a loopback endpoint.
+- A guest approved for one presentation cannot view its replacement without a new invitation, even after a server rollback.
+- Reject expired download windows and check the full restore inventory before writing objects.
+- Audit a recovery destination without writing objects and refuse to overwrite a concurrent upload during restoration.
+- Reject file and image references in local model requests when attachments are disabled.
+- Reauthorize expired image downloads against the same revision, reject stale presentation revocations and support text-only relay requests and monthly spending thresholds.
+
+- Support expiring password protection for static site files, including direct requests for assets.
+
 ## 0.17.0 — 2026-11-22
 
 OpenPencil 0.17 adds OpenPencil Cloud, a self-hostable server where teams keep documents, edit them together in live rooms, share, comment, browse version history, and use AI paid from their plan's credits, and FigJam-style boards with sticky notes, shapes, connectors, and draw.io and Mermaid import. It also opens web pages from a URL as editable layers and adds variable formulas, variable fonts with Material Symbols and SF Symbols, Figma's glass, progressive blur, noise, and texture effects, image adjustments, the Scale tool, multi-layer transforms, custom AI prompts and design reviews, coding-agent subagents, and Arabic and Brazilian Portuguese. The canvas is much faster: a change settles in tens of milliseconds instead of over a second, only the tiles an edit touches are redrawn, and large `.fig` files open, switch pages, and save faster in less memory. Auto layout now runs on Taffy, and PDF export draws with Skia.

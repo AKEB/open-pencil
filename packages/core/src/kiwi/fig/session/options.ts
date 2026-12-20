@@ -4,6 +4,7 @@ type Handler<K extends keyof DocumentAssemblyOptions> = NonNullable<DocumentAsse
 
 /** A saved record the reader could not apply and skipped instead of refusing the file. */
 export type FigReaderDiagnostic =
+  | { kind: 'resource'; diagnostic: Parameters<Handler<'onUnsupportedResource'>>[0] }
   | { kind: 'property'; diagnostic: Parameters<Handler<'onUnresolvedProperty'>>[0] }
   | { kind: 'assignment'; diagnostic: Parameters<Handler<'onUnresolvedAssignment'>>[0] }
   | { kind: 'binding'; diagnostic: Parameters<Handler<'onUnresolvedBinding'>>[0] }
@@ -56,6 +57,7 @@ export function readerSessionOptions(sink: FigReaderDiagnostic[]): DocumentAssem
     onMissingComponent: (diagnostic) => report(sink, { kind: 'component', diagnostic }),
     onCyclicComponent: (diagnostic) => report(sink, { kind: 'cycle', diagnostic }),
     onMissingSlotContent: (diagnostic) => report(sink, { kind: 'slot-content', diagnostic }),
+    onUnsupportedResource: (diagnostic) => report(sink, { kind: 'resource', diagnostic }),
     onUnsupportedVariableType: (resource) =>
       report(sink, { kind: 'variable-type', diagnostic: resource })
   }

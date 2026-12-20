@@ -14,6 +14,7 @@ export const staticEntitlementsTOMLSchema = v.strictObject({
   sharing: v.optional(
     v.strictObject({
       links: v.optional(v.boolean()),
+      require_password: v.optional(v.boolean()),
       guest_view: v.optional(v.boolean()),
       guest_edit: v.optional(v.boolean()),
       guest_presence: v.optional(v.boolean())

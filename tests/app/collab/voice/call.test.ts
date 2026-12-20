@@ -38,38 +38,42 @@ function promptingMicrophone() {
 }
 
 describe('voice call', () => {
-  test('a room that goes while the microphone prompt is open gets no call and no microphone', async () => {
-    const rooms = createMemoryRooms()
-    const store = createEditorStore(new SceneGraph())
-    const session = openRoomSession({
-      roomId: ROOM,
-      store,
-      origin: 'shared',
-      joinRoom: rooms.join,
-      openSavedCopy: () => ({ whenSynced: Promise.resolve(), destroy: () => undefined })
-    })
-    const microphone = promptingMicrophone()
-    const scope = effectScope(true)
-    const call = scope.run(() => createVoiceCall({ navigator: microphone.navigator }))
-    try {
-      if (!call) throw new Error('Voice call did not start')
-      const joining = call.join(session)
-      expect(call.joining.value).toBe(true)
+  test.each(['close room', 'leave call'])(
+    '%s while the microphone prompt is open prevents audio from resuming',
+    async (action) => {
+      const rooms = createMemoryRooms()
+      const store = createEditorStore(new SceneGraph())
+      const session = openRoomSession({
+        roomId: ROOM,
+        store,
+        origin: 'shared',
+        joinRoom: rooms.join,
+        openSavedCopy: () => ({ whenSynced: Promise.resolve(), destroy: () => undefined })
+      })
+      const microphone = promptingMicrophone()
+      const scope = effectScope(true)
+      const call = scope.run(() => createVoiceCall({ navigator: microphone.navigator }))
+      try {
+        if (!call) throw new Error('Voice call did not start')
+        const joining = call.join(session)
+        expect(call.joining.value).toBe(true)
 
-      session.dispose()
-      microphone.answer()
-      await joining
+        if (action === 'close room') session.dispose()
+        else call.leave()
+        microphone.answer()
+        await joining
 
-      expect(call.joining.value).toBe(false)
-      expect(call.room.value).toBeNull()
-      expect(call.error.value).toBeNull()
-      expect(microphone.opened()).toBeGreaterThan(0)
-      expect(microphone.stopped).toHaveLength(microphone.opened())
-      expect(session.voice.joined.value).toBe(false)
-    } finally {
-      scope.stop()
-      session.dispose()
-      store.preparationController.dispose()
+        expect(call.joining.value).toBe(false)
+        expect(call.room.value).toBeNull()
+        expect(call.error.value).toBeNull()
+        expect(microphone.opened()).toBeGreaterThan(0)
+        expect(microphone.stopped).toHaveLength(microphone.opened())
+        expect(session.voice.joined.value).toBe(false)
+      } finally {
+        scope.stop()
+        session.dispose()
+        store.preparationController.dispose()
+      }
     }
-  })
+  )
 })

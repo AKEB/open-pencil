@@ -86,7 +86,8 @@ export function createDesignJSXEditSession(
 export async function previewDesignJSX(
   store: EditorStore,
   session: DesignJSXEditSession,
-  source: string
+  source: string,
+  program?: { valid: () => boolean }
 ): Promise<ApplyDesignJSXResult> {
   const evaluated = await evaluateDesignJSX(source)
   if (!evaluated.ok) return evaluated
@@ -98,6 +99,12 @@ export async function previewDesignJSX(
     return { ok: false, error: errorMessage(error) }
   }
 
+  if (program) {
+    if (!program.valid())
+      return { ok: false, error: 'Selection or document changed. Review before running again.' }
+    if (roots.length !== 1 || roots[0]?.type !== 'frame')
+      return { ok: false, error: 'Return exactly one Frame.' }
+  }
   const before = store.snapshotPage()
   const selectionBefore = [...store.state.selectedIds]
   try {
@@ -133,6 +140,16 @@ export async function previewDesignJSX(
       for (const [index, id] of rootIds.entries()) {
         store.graph.insertChildAt(id, session.targetParentId, session.targetIndex + index)
       }
+    }
+    if (program) {
+      const owner = rootIds[0] && store.graph.getNode(rootIds[0])
+      if (!owner || owner.type !== 'FRAME' || rootIds.length !== 1)
+        throw new Error('Return exactly one Frame.')
+      const pluginData = owner.pluginData.filter(
+        (item) => item.pluginId !== 'mglabs-code' || item.key !== 'jsx'
+      )
+      pluginData.push({ pluginId: 'mglabs-code', key: 'jsx', value: source })
+      store.graph.updateNode(owner.id, { pluginData })
     }
     computeAllLayouts(store.graph, store.state.currentPageId)
     session.rootIds = rootIds

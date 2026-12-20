@@ -15,6 +15,8 @@ import {
   type CloudActor
 } from '#cloud/server'
 
+import { expectDefined } from '@open-pencil/test-support/assert'
+
 const config = parseCloudServerConfig({
   deployment: 'self-hosted',
   publicURL: 'http://localhost:8787',
@@ -186,7 +188,28 @@ const photo: Image = { name: '0a1b', checksum: checksumOf('P'), byteSize: 1000 }
 const logo: Image = { name: '2c3d', checksum: checksumOf('L'), byteSize: 300 }
 
 describe('Cloud document images', () => {
-  test('later links allow for large images ahead of them in the download queue', async () => {
+  test('An oversized replacement leaves the last saved revision and its images available', async () => {
+    const ctx = await testApp()
+    try {
+      await ctx.uploadImages([photo])
+      expect(await ctx.save([photo])).toBe('ok')
+      const before = await ctx.download()
+      const result = await outcome(
+        ctx.api.documents.requestImageUploads({
+          params: { documentId: ctx.documentId },
+          body: { images: [{ checksum: logo.checksum, byteSize: 1024 ** 3 + 1 }] }
+        })
+      )
+      expect(result).toMatchObject({ status: 400 })
+      const after = await ctx.download()
+      expect(after.revisionId).toBe(before.revisionId)
+      expect(after.images.map((i) => i.checksum)).toEqual([photo.checksum])
+    } finally {
+      await ctx.runtime.close()
+    }
+  })
+
+  test('a revoked reader gets no longer access to queued images than to the document', async () => {
     const context = await testApp()
     try {
       const images = [{ ...photo, byteSize: 128 * 1024 * 1024 }, logo]
@@ -195,7 +218,7 @@ describe('Cloud document images', () => {
       const download = await context.download()
       const expiry = download.images.map((image) => Date.parse(image.download.expiresAt))
       expect(expiry[0]).toBe(Date.parse(download.download.expiresAt))
-      expect(expiry[1]).toBeGreaterThan(expiry[0]!)
+      expect(expectDefined(expiry[1])).toBe(Date.parse(download.download.expiresAt))
     } finally {
       await context.runtime.close()
     }

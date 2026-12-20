@@ -12,6 +12,7 @@ import { useMessages } from '@open-pencil/vue/i18n'
 
 import { floatingChatOpen } from '@/app/ai/chat/panel'
 import { provideTabEditorStore } from '@/app/editor/active-store'
+import { handoff } from '@/app/editor/handoff/rollout'
 import { appRuntimeConfig } from '@/app/runtime/config'
 import { interfaceScaleFactor } from '@/app/shell/interface-scale'
 import { loadEditorLayout, saveEditorLayout } from '@/app/shell/layout-storage'
@@ -25,6 +26,7 @@ import ActiveRoomOverlay from '@/components/collab-room/ActiveRoomOverlay.vue'
 import { useRoomActions } from '@/components/collab-room/useRoomActions'
 import CommentDeleteDialog from '@/components/comments/CommentDeleteDialog.vue'
 import EditorCanvas from '@/components/EditorCanvas.vue'
+import PrototypePlayer from '@/components/handoff/PrototypePlayer.vue'
 import LayersPanel from '@/components/LayersPanel.vue'
 import MobileDrawer from '@/components/MobileDrawer.vue'
 import MobileHud from '@/components/MobileHud/MobileHud.vue'
@@ -46,6 +48,9 @@ const showChrome = appRuntimeConfig.showChrome
 const { tab } = defineProps<{ tab: Tab }>()
 const store = tab.store
 provideTabEditorStore(store)
+// The desktop sidebar unmounts on narrow screens. Keep the active flow with its document.
+const selectedFlow = ref('')
+const playing = ref('')
 const { isMobile } = useViewportKind()
 /** Whether the AI chat floats over the canvas while the panels are hidden; Toggle AI chat opens it too. */
 const floatingChat = floatingChatOpen(store)
@@ -248,7 +253,7 @@ const { pending: roomPending } = useRoomActions()
             <icon-lucide-play class="size-3.5" />
           </IconButton>
         </div>
-        <PropertiesPanel />
+        <PropertiesPanel v-model:selected-flow="selectedFlow" @play-flow="playing = $event" />
       </SplitterPanel>
     </template>
   </SplitterGroup>
@@ -274,6 +279,11 @@ const { pending: roomPending } = useRoomActions()
     </div>
   </div>
 
+  <PrototypePlayer
+    v-if="playing && handoff.play && !roomPending"
+    :start="playing"
+    @close="playing = ''"
+  />
   <VariablesDialog />
   <StatusesDialog />
   <CommentDeleteDialog />

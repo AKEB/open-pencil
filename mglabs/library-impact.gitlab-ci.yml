@@ -1,0 +1,20 @@
+# Include in a merge request pipeline. Run with a pinned, trusted OpenPencil tree
+# (including its installed dependencies) outside the library checkout.
+design-impact:
+  stage: test
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  script:
+    - test -n "$MGLABS_CHECKER" && test -n "$MGLABS_MANIFEST" && test -n "$MGLABS_PAGE" && test -n "$MGLABS_DESIGNS"
+    - |
+      set -- "$MGLABS_DESIGNS"/*.fig
+      test -f "$1"
+      bun "$MGLABS_CHECKER/mglabs/library-impact.mjs" --gitlab "$MGLABS_MANIFEST" "$MGLABS_PAGE" "$@" > design-impact.jsonl
+  artifacts:
+    when: always
+    access: maintainer
+    expire_in: 7 days
+    paths:
+      - design-impact.jsonl

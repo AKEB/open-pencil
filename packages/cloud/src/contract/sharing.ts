@@ -4,7 +4,9 @@ import { collaborationPrincipalSchema } from './collaboration'
 import { documentPermissionSchema, requestImageLinksSchema } from './documents'
 import { workspaceRoleSchema } from './workspaces'
 
+const passwordSchema = v.optional(v.pipe(v.string(), v.minLength(12), v.maxLength(128)))
 export const documentShareSchema = v.object({
+  protected: v.optional(v.boolean()),
   id: v.pipe(v.string(), v.uuid()),
   documentId: v.pipe(v.string(), v.uuid()),
   permission: documentPermissionSchema,
@@ -22,18 +24,21 @@ export type DocumentShare = v.InferOutput<typeof documentShareSchema>
 const shareExpirySchema = v.optional(v.nullable(v.pipe(v.string(), v.isoTimestamp())))
 
 export const createDocumentShareSchema = v.object({
+  password: passwordSchema,
   permission: documentPermissionSchema,
   expiresAt: shareExpirySchema
 })
 export type CreateDocumentShareInput = v.InferOutput<typeof createDocumentShareSchema>
 
 export const updateDocumentShareSchema = v.object({
+  password: passwordSchema,
   permission: v.optional(documentPermissionSchema),
   expiresAt: shareExpirySchema
 })
 export type UpdateDocumentShareInput = v.InferOutput<typeof updateDocumentShareSchema>
 
 export const resolveDocumentShareSchema = v.object({
+  password: v.optional(v.pipe(v.string(), v.maxLength(128))),
   secret: v.pipe(v.string(), v.minLength(32), v.maxLength(128)),
   guestName: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80))),
   guestId: v.optional(v.pipe(v.string(), v.minLength(16), v.maxLength(128)))
@@ -52,6 +57,7 @@ export function parseRequestSharedImageLinks(input: unknown): RequestSharedImage
 }
 
 export const resolvedDocumentShareSchema = v.object({
+  accessSecret: v.optional(v.string()),
   documentId: v.pipe(v.string(), v.uuid()),
   /** What this person may do; a guest on an edit link may only view where guests may not edit. */
   permission: documentPermissionSchema,

@@ -250,3 +250,52 @@ describe('library update preview', () => {
     ).toBe('Custom fallback')
   })
 })
+
+test('before accepting a new payment button, both preview states match the real instance including a local price', async () => {
+  const { recordInstanceOverride } = await import('@open-pencil/scene-graph/instances')
+  const button = (width: number, r: number) => {
+    const g = new SceneGraph()
+    const c = g.createNode('COMPONENT', g.getPages()[0].id, {
+      name: 'Checkout',
+      componentKey: 'payment',
+      width,
+      height: width / 3,
+      cornerRadius: width / 10,
+      fills: [{ type: 'SOLID', visible: true, opacity: 1, color: { r, g: 0.1, b: 0.3, a: 1 } }]
+    })
+    g.createNode('TEXT', c.id, { text: 'Pay', name: 'Label', x: width / 4 })
+    return g
+  }
+  const { consumer, latest, definition } = await revisions(
+    button(90, 0.3),
+    button(144, 0.8),
+    'payment'
+  )
+  const instance = consumer.createInstance(definition.componentId, consumer.getPages()[0].id)
+  if (!instance) throw new Error('Missing payment button')
+  const label = consumer.getChildren(instance.id)[0]
+  consumer.updateNode(label.id, { text: 'Pay 250 ₽' })
+  recordInstanceOverride(consumer, label.id, ['text'])
+  function visible(g: SceneGraph, id: string) {
+    const node = g.getNode(id)
+    const child = g.getChildren(id)[0]
+    return {
+      width: node?.width,
+      height: node?.height,
+      background: node?.fills,
+      radius: node?.cornerRadius,
+      caption: child?.text,
+      x: child?.x
+    }
+  }
+  const before = visible(consumer, instance.id)
+  const preview = createLibraryUpdatePreview(consumer, instance.id, latest)
+  expect(visible(consumer, instance.id)).toEqual(before)
+  const replacement = materializeLibraryAsset(consumer, latest, 'payment')
+  consumer.swapInstanceComponent(instance.id, replacement.componentId)
+  const after = visible(consumer, instance.id)
+  expect(after.width).toBe(144)
+  expect(after.caption).toBe('Pay 250 ₽')
+  expect(visible(preview.graph, preview.updatedNodeId)).toEqual(after)
+  expect(visible(preview.graph, preview.currentNodeId)).toEqual(before)
+})

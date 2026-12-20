@@ -14,14 +14,23 @@ import { createPictureRoutes } from '#cloud/server/pictures'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 
+import { campaignProof } from './campaign-proof'
 import { createRequestChecks, createRequestResolvers } from './checks'
 import { createCloudCORS } from './cors'
 import { requireMinimumEditor } from './editors'
+import { handoffEvents } from './handoff-events'
 import { preventIndexing, robotsText } from './indexing'
 import { createAppRateLimiters } from './limiters'
-import { presentations } from './presentations'
+import { workshopMusic } from './music'
+import { ownerLinks } from './owner-links'
+import { sessionPoll } from './poll'
+import { presentations } from './presentation'
+import { requirements } from './requirements'
 import { createAppRouters } from './routes'
 import { createAppServices, type CloudServices } from './services'
+import { studioTeams } from './studio-teams'
+import { teamTemplates } from './team-templates'
+import { sessionTimer } from './timer'
 
 export { preventIndexing, type IndexingPolicy } from './indexing'
 export type { CloudServices } from './services'
@@ -122,7 +131,23 @@ export function createCloudApp(services: CloudServices) {
       .use('/api/*', checks.requireActiveActor)
       .route(ADMIN_API_PATH, routers.admin)
       .use('/api/*', limiters.authenticatedMutationLimiter)
-      .route('/api/presentations', presentations(services.database))
+      .route('/api/v1/documents', requirements(services.database))
+      .route('/api/v1/documents', teamTemplates(services.database))
+      .route('/api/v1/documents', campaignProof(services.database))
+      .route('/api/v1/documents', workshopMusic(services.database))
+      .route('/api/v1/documents', ownerLinks(services.database))
+      .route(
+        '/api/v1/documents',
+        studioTeams(services.database, {
+          policy: app.policy,
+          deploymentMode: config.deployment,
+          disconnect: services.onDocumentRestored
+        })
+      )
+      .route('/api/v1/documents', sessionPoll(services.database))
+      .route('/api/v1/documents', sessionTimer(services.database))
+      .route('/api/v1/documents', handoffEvents(services.database, config.auditAccess))
+      .route('/api/presentations', presentations(services.database, app.policy, config.deployment))
       .route('/api', routers.cloudAPI)
   )
 }

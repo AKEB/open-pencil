@@ -10,14 +10,18 @@ import { compileSchema, encodeBinarySchema } from '../schema-runtime'
 import { decompressFigKiwiData, loadFigDataDecompressor } from './container'
 import { isZstdCompressed, getKiwiMessageType } from './protocol'
 import figmaSchema from './schema'
-import type { Color, EasingDataValue, GUID, Matrix, PaintFilter, Vector } from './types'
-
-interface CompiledSchema {
-  encodeMessage(message: unknown): Uint8Array
-  decodeMessage(data: Uint8Array): unknown
-  encodePaint(paint: unknown): Uint8Array
-  encodeNodeChange(nodeChange: unknown): Uint8Array
-}
+import type {
+  Color,
+  EasingDataValue,
+  GUID,
+  Matrix,
+  PaintFilter,
+  CompiledSchema,
+  ParentIndex,
+  ImageSource,
+  VideoSource,
+  Vector
+} from './types'
 
 let compiledSchema: CompiledSchema | null = null
 
@@ -98,21 +102,7 @@ export function peekMessageType(data: Uint8Array): number | null {
 
 // Type definitions
 
-export interface ParentIndex {
-  guid: GUID
-  position: string
-}
-
-export interface ImageSource {
-  hash: string | Uint8Array
-  name?: string
-  dataBlob?: number
-}
-
-export interface VideoSource {
-  hash: string | Uint8Array
-}
-
+export type { ParentIndex, ImageSource, VideoSource } from './types'
 export interface Paint {
   type:
     | 'SOLID'
@@ -470,13 +460,15 @@ export interface NodeChange {
   verticalConstraint?: string
   // Prototype
   prototypeStartNodeID?: GUID
+
   overlayPositionType?: string
   overlayBackgroundInteraction?: string
   overlayBackgroundAppearance?: {
     backgroundType?: string
-    backgroundColor?: { r: number; g: number; b: number; a: number }
+    backgroundColor?: Color
   }
   scrollBehavior?: string
+  scrollDirection?: string
   prototypeInteractions?: unknown[]
   prototypeStartingPoint?: { name?: string; position?: string }
   annotations?: unknown[]

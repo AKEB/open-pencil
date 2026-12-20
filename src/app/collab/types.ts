@@ -8,6 +8,7 @@ export interface RemotePeer {
   name: string
   color: Color
   cursor?: PersonPoint
+  cursorNote?: { invite?: boolean; text: string; expires: number; pageId: string }
   selection?: string[]
   /** Agents this person runs, as they publish them. */
   agents: AgentPresence[]

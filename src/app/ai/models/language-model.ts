@@ -7,6 +7,8 @@ import type { FetchFunction } from '@/app/http/types'
 import { isTauri } from '@/app/tauri/env'
 import { tauriFetch } from '@/app/tauri/http'
 
+import { checkProvider, policyFetch } from './local-policy'
+
 export type { ModelConfig } from '@/app/ai/providers/types'
 
 /**
@@ -38,9 +40,10 @@ export async function createLanguageModel(
   config: ModelConfig,
   runtime: ModelProviderRuntime = {}
 ): Promise<LanguageModel> {
+  checkProvider(config.providerID)
   const { modelProviderAdapter } = await import('@/app/ai/providers/registry')
   return modelProviderAdapter(config.providerID).create(config, {
     ...runtime,
-    fetch: runtime.fetch ?? desktopFetch()
+    fetch: policyFetch(config.customBaseURL, runtime.fetch ?? desktopFetch())
   })
 }

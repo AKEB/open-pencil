@@ -26,7 +26,8 @@ export function createDocumentExportActions(
   editor: Editor,
   state: EditorState,
   io: IORegistry,
-  downloadBlob: DownloadBlob
+  downloadBlob: DownloadBlob,
+  beginDelivery?: () => (() => void) | undefined
 ) {
   const { renderExportImage, getSelectionExportTarget, listSelectionExportFormats } =
     createExportTargetActions(editor, state, io)
@@ -74,7 +75,9 @@ export function createDocumentExportActions(
     formatId: string,
     options?: ExportOptions
   ) {
+    const delivered = beginDelivery?.()
     if (await saveExportFile(await renderExportFile(target, formatId, options))) {
+      delivered?.()
       trackDocumentFormat('document_exported', formatId)
     }
   }
@@ -84,6 +87,7 @@ export function createDocumentExportActions(
   async function exportTargets(requests: ExportTargetRequest[]) {
     if (requests.length === 0) return
 
+    const delivered = beginDelivery?.()
     const files: ExportedFile[] = []
     for (const request of requests) {
       files.push(await renderExportFile(request.target, request.formatId, request.options))
@@ -103,8 +107,10 @@ export function createDocumentExportActions(
             downloadBlob
           )
     // Counted once delivered, so a failed render or a cancelled save is not an export.
-    if (saved)
+    if (saved) {
+      delivered?.()
       for (const { formatId } of requests) trackDocumentFormat('document_exported', formatId)
+    }
   }
 
   async function exportSelection(scale: number, formatId: BuiltinIOFormatId) {

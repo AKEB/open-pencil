@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
 import { SceneGraph, type ColorProfile } from '@open-pencil/scene-graph'
+import { expectDefined } from '@open-pencil/test-support/assert'
 
 import {
   defaultTokenImportOptions,
@@ -364,4 +365,60 @@ describe('planning an import', () => {
       }
     ])
   })
+})
+
+test('a theme with a circular reference identifies the path and leaves even valid changes unapplied', () => {
+  const { plan: result } = plan(
+    files({
+      'Theme/Light.tokens.json': {
+        accent: { $type: 'color', $value: '{brand}' },
+        brand: { $type: 'color', $value: '{accent}' },
+        paper: { $type: 'color', $value: '#FFFFFF' }
+      }
+    })
+  )
+  expect(result.skipped[0]?.name).toContain('accent → brand → accent')
+  expect(result.collections).toEqual([])
+  expect(result.counts.added + result.counts.updated).toBe(0)
+})
+
+test('a storefront keeps both imported themes and the explicit ligature choice after save and web handoff', async () => {
+  const { importTokensIntoGraph } = await import('#core/io/formats/design-tokens')
+  const { initCodec } = await import('@open-pencil/kiwi/fig/codec')
+  const { exportFigFile, parseFigFile } = await import('#core/io/formats/fig')
+  const { renderNodesToHTML } = await import('#core/io/formats/html')
+  await initCodec()
+  const g = new SceneGraph(),
+    page = g.getPages()[0]
+  const bundle = readDesignTokens(
+    files({
+      'Store/Light.tokens.json': { color: { $type: 'color', bg: { $value: '#ffffff' } } },
+      'Store/Dark.tokens.json': { color: { $type: 'color', bg: { $value: '#000000' } } }
+    })
+  )
+  importTokensIntoGraph(
+    g,
+    page.id,
+    planTokenImport(g, bundle, defaultTokenImportOptions(g, bundle))
+  )
+  g.createNode('TEXT', page.id, {
+    name: 'Store heading',
+    text: 'Office',
+    width: 100,
+    height: 30,
+    fontFeatures: [{ tag: 'liga', enabled: false }]
+  })
+  const reopened = await parseFigFile((await exportFigFile(g)).slice().buffer)
+  const node = expectDefined([...reopened.getAllNodes()].find((n) => n.name === 'Store heading'))
+  expect(node.fontFeatures.find((feature) => feature.tag.toLowerCase() === 'liga')?.enabled).toBe(
+    false
+  )
+  expect(
+    [...reopened.variableCollections.values()].some(
+      (c) => c.modes.map((m) => m.name).join(',') === 'Light,Dark'
+    )
+  ).toBe(true)
+  const { html } = await renderNodesToHTML(reopened, [node.id], { html: 'standalone' })
+  expect(html).toContain('Office')
+  expect(html).toMatch(/font-feature-settings:[^;]+liga[^;]+0/)
 })

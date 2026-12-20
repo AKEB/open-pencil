@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { nextTick, watch } from 'vue'
 
+import { resolveEditorProfile } from '@open-pencil/core'
 import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
-import { useMessages } from '@open-pencil/vue/i18n'
+import { useMessages, useLocale } from '@open-pencil/vue/i18n'
 
 import { useEditorStore } from '@/app/editor/active-store'
 import { openLibraryReview, openPublishLibraryDialog, useLibraryService } from '@/app/libraries'
@@ -27,6 +28,7 @@ const open = defineModel<boolean>({ required: true })
 const editor = useEditorStore()
 const service = useLibraryService()
 const { isMobile } = useViewportKind()
+const { locale } = useLocale()
 const libraryMessages = useMessages('panels/libraries')
 
 async function openPublish() {
@@ -42,6 +44,8 @@ const {
   applying,
   visibleUpdateGroups,
   setSource,
+  addKit,
+  offers,
   toggleLibrary,
   preferLibrary,
   updateAsset,
@@ -114,6 +118,27 @@ function reviewUpdate(group: (typeof visibleUpdateGroups.value)[number]) {
             @update:model-value="selectSource"
           />
           <div
+            v-if="
+              service.catalogSource === 'local' &&
+              offers.length &&
+              resolveEditorProfile(editor.state).edits
+            "
+            class="mb-3 flex flex-wrap items-center gap-2 text-xs"
+          >
+            <span class="text-muted">{{
+              locale === 'ru' ? 'Добавить локальный набор' : 'Add a local UI kit'
+            }}</span>
+            <AppButton
+              v-for="kit in offers"
+              :key="kit"
+              :data-test-id="'add-' + kit + '-kit'"
+              :disabled="loading"
+              variant="link"
+              @click="addKit(kit)"
+              >{{ kit === 'checkout' ? 'Checkout UI' : 'Inbox UI' }}</AppButton
+            >
+          </div>
+          <div
             v-for="library in service.summaries.value"
             :key="library.libraryId"
             class="flex items-center gap-3 border-b border-border py-3"
@@ -126,7 +151,7 @@ function reviewUpdate(group: (typeof visibleUpdateGroups.value)[number]) {
               </p>
             </div>
             <IconButton
-              v-if="editor.graph.enabledLibraries.get(library.libraryId)?.enabled"
+              v-if="service.binding(editor, library.libraryId)?.enabled"
               :label="libraryMessages.preferLibrary"
               @click="preferLibrary(library.libraryId)"
             >
@@ -134,7 +159,7 @@ function reviewUpdate(group: (typeof visibleUpdateGroups.value)[number]) {
             </IconButton>
             <AppButton variant="outline" @click="toggleLibrary(library.libraryId)">
               {{
-                editor.graph.enabledLibraries.get(library.libraryId)?.enabled
+                service.binding(editor, library.libraryId)?.enabled
                   ? libraryMessages.disableLibrary
                   : libraryMessages.enableLibrary
               }}

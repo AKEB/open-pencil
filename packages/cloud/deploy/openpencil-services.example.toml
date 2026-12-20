@@ -13,6 +13,18 @@ allowed_origins = ["http://localhost:5173"]
 max_concurrent_requests = 4
 # The largest model request accepted, in bytes; vision requests carry their images inline.
 max_request_bytes = 16777216
+# Optional monthly ceiling per spending account. Zero stops new requests.
+# Usage arrives after a request, so in-flight work can exceed this threshold.
+# monthly_credit_cap = 5000
+# Strict per-call mode also reserves the entire model input window plus
+# bounded output before dispatch. Unknown usage stays pending for review.
+# Choose a limit that covers your configured models' full input cost.
+# maximum_request_credits = 1000
+# Accept text chat messages only and omit vision capabilities from the catalog.
+# block_attachments = true
+# Optional inline-only policy. Aggregate decoded bytes per request, PNG/JPEG or UTF-8 TXT/CSV.
+# block_attachments takes priority. Leave both unset to use the upstream's policy.
+# max_inline_attachment_bytes = 4194304
 
 # Defaults to DATABASE_URL. The relay can share Cloud's database; its tables and migration history
 # are its own.

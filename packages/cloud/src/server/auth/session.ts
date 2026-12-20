@@ -7,7 +7,10 @@ export type CloudAppGrant = {
   workspaceId: string
 }
 
+// Survives internal object spreads, but never appears in the public account JSON.
+export const actorSession = Symbol('cloudSession')
 export type CloudActor = {
+  [actorSession]?: string
   userId: string
   email: string
   name: string

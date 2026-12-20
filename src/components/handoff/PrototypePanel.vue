@@ -8,6 +8,8 @@ import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 
 import { useEditorStore } from '@/app/editor/active-store'
 import { diagnosePrototype, type Issue } from '@/app/editor/handoff/diagnostics'
+import { asField, inputSlot, isField } from '@/app/editor/handoff/fields'
+import { field as handoffField } from '@/app/editor/handoff/measure'
 import {
   screens,
   prototypeIndex,
@@ -18,10 +20,16 @@ import {
 } from '@/app/editor/handoff/prototype'
 import { handoff } from '@/app/editor/handoff/rollout'
 import { focusNodes } from '@/app/editor/selection/focus'
+import Tip from '@/components/ui/overlay/Tip.vue'
 
-import PrototypePlayer from './PrototypePlayer.vue'
+import LocalAssistant from './LocalAssistant.vue'
+import OrderForm from './OrderForm.vue'
+import PaintAssistant from './PaintAssistant.vue'
+import PrototypeMedia from './PrototypeMedia.vue'
 import PrototypeRules from './PrototypeRules.vue'
+import PrototypeTable from './PrototypeTable.vue'
 import ShareFlow from './ShareFlow.vue'
+import TimelinePanel from './TimelinePanel.vue'
 const store = useEditorStore()
 const { locale } = useLocale()
 const ru = computed(() => locale.value === 'ru')
@@ -50,6 +58,17 @@ const frames = useSceneComputed(() =>
     start: n.prototypeStart
   }))
 )
+function toggleField() {
+  const n = store.graph.getNode(selected.value?.id ?? '')
+  if (!editable.value || !n || n.locked || n.type !== 'RECTANGLE') return
+  store.updateNodeWithUndo(n.id, { pluginData: asField(n, !isField(n)) }, 'Prototype text input')
+}
+function linkField(event: Event) {
+  const n = store.graph.getNode(selected.value?.id ?? '')
+  if (!editable.value || !n || n.locked || !isField(n)) return
+  const slot = Number((event.target as HTMLSelectElement).value)
+  store.updateNodeWithUndo(n.id, { pluginData: asField(n, true, slot) }, 'Link prototype input')
+}
 function componentOwner(id: string) {
   let n = store.graph.getNode(id)
   while (n && n.type !== 'COMPONENT') n = store.graph.getNode(n.parentId ?? '')
@@ -62,6 +81,14 @@ const selected = useSceneComputed(() => {
   return {
     id,
     name: node.name,
+    rectangular: node.type === 'RECTANGLE' && !node.locked,
+    slot: inputSlot(node),
+    input:
+      node.type === 'RECTANGLE' && !node.locked && !handoffField(node, 'records')
+        ? isField(node)
+        : undefined,
+    scroll: node.prototypeScroll,
+    frame: node.type === 'FRAME' || node.type === 'COMPONENT',
     target: node.prototypeClick,
     hasClick: node.prototypeRules?.some((r) => r.trigger === 'ON_CLICK'),
     start: node.prototypeStart,
@@ -98,8 +125,8 @@ function connectAll(event: Event) {
     for (const id of selection.ids) wireConnection(store, id, target)
   })
 }
-const screen = ref('')
-const playing = ref('')
+const screen = defineModel<string>('selectedFlow', { default: '' })
+const emit = defineEmits<{ playFlow: [id: string] }>()
 const first = computed(
   () =>
     frames.value.find((f) => f.id === screen.value) ??
@@ -121,6 +148,23 @@ function update(key: 'prototypeClick' | 'prototypeStart', value: string) {
   if (name) screen.value = id
   else if (screen.value === id) screen.value = ''
 }
+function changeAxis(event: Event) {
+  if (!selected.value?.frame || !editable.value) return
+  const input = (event.target as HTMLSelectElement).value
+  if (
+    input !== '' &&
+    input !== 'NONE' &&
+    input !== 'VERTICAL' &&
+    input !== 'HORIZONTAL' &&
+    input !== 'BOTH'
+  )
+    return
+  store.updateNodeWithUndo(
+    selected.value.id,
+    { prototypeScroll: input || null },
+    'Change scrolling direction'
+  )
+}
 function chooseFlow(id: string) {
   screen.value = id
   focusNodes(store, [id])
@@ -137,7 +181,7 @@ function chooseFlow(id: string) {
     </p>
     <button
       data-test-id="prototype-audit"
-      class="rounded border border-border p-2 text-left"
+      class="rounded border border-border p-2 text-start"
       :aria-expanded="checking"
       @click="checking = !checking"
     >
@@ -151,14 +195,62 @@ function chooseFlow(id: string) {
       <button
         v-for="d in diagnostics"
         :key="d.id + d.kind"
-        class="text-left break-words"
+        class="text-start break-words"
         @click="focusNodes(store, [d.id])"
       >
         <span class="text-accent">{{ d.name }}</span> · {{ labels[d.kind][ru ? 1 : 0] }}
       </button>
     </template>
+    <OrderForm v-if="editable" :ru="ru" />
+    <PaintAssistant
+      v-if="editable && selected && handoff.assets"
+      :key="'paint-' + selected.id"
+      :id="selected.id"
+      :ru="ru"
+    />
+    <LocalAssistant v-if="editable" :ru="ru" />
     <strong>{{ ru ? 'Просмотр сценария' : 'Present flow' }}</strong>
     <template v-if="first">
+      <PrototypeTable
+        v-if="editable && selected?.rectangular && !selected.input"
+        :key="selected.id"
+        :id="selected.id"
+        :ru="ru"
+      />
+      <TimelinePanel
+        v-if="editable && selected"
+        :key="'motion-' + selected.id"
+        :id="selected.id"
+        :ru="ru"
+      />
+      <label v-if="editable && selected?.input !== undefined">
+        <input
+          type="checkbox"
+          data-test-id="prototype-input"
+          :checked="selected.input"
+          @change="toggleField"
+        />
+        {{ ru ? 'Тестовый ввод текста без сохранения' : 'Demo text input without saving' }}
+      </label>
+      <label v-if="editable && selected?.input" class="grid gap-1">
+        {{ ru ? 'Повторить значение на других экранах' : 'Reuse value on other screens' }}
+        <select data-test-id="prototype-slot" :value="selected.slot" @change="linkField">
+          <option value="0">{{ ru ? 'Не связывать' : 'Independent' }}</option>
+          <option v-for="n in 32" :key="n" :value="n">{{ ru ? 'Поле' : 'Field' }} {{ n }}</option>
+        </select>
+        <small>{{
+          ru
+            ? 'Одинаковый номер связывает поля в плеере и HTML. В Cloud значения не переносятся.'
+            : 'Matching numbers link fields in preview and HTML. Cloud keeps screens separate.'
+        }}</small>
+      </label>
+      <PrototypeMedia
+        v-if="editable && selected?.isScreen"
+        :id="selected.id"
+        :key="'media-' + selected.id"
+        :frames="frames"
+        :ru="ru"
+      />
       <ShareFlow v-if="editable && handoff.assets" :key="first.id" :start="first.id" :ru="ru" />
       <select
         data-test-id="prototype-start"
@@ -174,20 +266,21 @@ function chooseFlow(id: string) {
         class="rounded bg-accent px-3 py-2 font-medium text-white"
         v-if="handoff.play"
         data-test-id="prototype-play"
-        @click="playing = first.id"
+        @click="emit('playFlow', first.id)"
       >
         ▶ {{ ru ? 'Запустить' : 'Present' }}
       </button>
       <div v-if="index.flows.length" class="grid gap-1">
         <div v-for="(flow, i) in index.flows" :key="flow.id" class="flex items-center gap-1">
-          <button
-            data-test-id="prototype-flow"
-            class="flex-1 truncate py-1 text-left hover:text-accent"
-            :title="flow.name"
-            @click="chooseFlow(flow.id)"
+          <Tip as-child :label="flow.name"
+            ><button
+              data-test-id="prototype-flow"
+              class="flex-1 truncate py-1 text-start hover:text-accent"
+              @click="chooseFlow(flow.id)"
+            >
+              {{ i + 1 }} · {{ flow.name }}
+            </button></Tip
           >
-            {{ i + 1 }} · {{ flow.name }}
-          </button>
           <template v-if="editable && index.flows.length > 1">
             <button
               class="px-1 disabled:opacity-25"
@@ -224,6 +317,21 @@ function chooseFlow(id: string) {
     >
     <template v-if="selected && (first || selected.component)">
       <strong class="border-t border-border pt-3 break-words">{{ selected.name }}</strong>
+      <label v-if="selected.frame" class="grid gap-2">
+        {{ ru ? 'Прокрутка' : 'Scrolling' }}
+        <select
+          data-test-id="prototype-scroll"
+          :value="selected.scroll ?? ''"
+          :disabled="!editable"
+          @change="changeAxis"
+        >
+          <option value="">{{ ru ? 'Автоматически' : 'Automatic' }}</option>
+          <option value="NONE">{{ ru ? 'Без прокрутки' : 'None' }}</option>
+          <option value="HORIZONTAL">{{ ru ? 'По горизонтали' : 'Horizontal' }}</option>
+          <option value="VERTICAL">{{ ru ? 'По вертикали' : 'Vertical' }}</option>
+          <option value="BOTH">{{ ru ? 'В обе стороны' : 'Both axes' }}</option>
+        </select>
+      </label>
       <label v-if="selected.isScreen" class="grid gap-2"
         >{{ ru ? 'Название сценария' : 'Flow starting point' }}
         <input
@@ -300,8 +408,7 @@ function chooseFlow(id: string) {
         v-for="link in incoming"
         :key="link.source"
         data-test-id="prototype-incoming"
-        class="truncate text-left text-accent"
-        :title="link.label"
+        class="shrink-0 break-words text-start text-accent"
         @click="focusNodes(store, [link.source])"
       >
         ↗ {{ link.label }}
@@ -315,12 +422,11 @@ function chooseFlow(id: string) {
       <button
         v-for="link in index.broken"
         :key="link.source"
-        class="truncate text-left text-accent"
+        class="shrink-0 break-words text-start text-accent"
         @click="focusNodes(store, [link.source])"
       >
         {{ link.label }}
       </button>
     </template>
-    <PrototypePlayer v-if="playing && handoff.play" :start="playing" @close="playing = ''" />
   </section>
 </template>

@@ -58,6 +58,14 @@ const agentSchema = v.object({
 const peerStateSchema = v.object({
   user: v.object({ name: lenient(nameSchema), color: lenient(colorSchema) }),
   cursor: lenient(personPointSchema),
+  cursorNote: lenient(
+    v.object({
+      text: v.pipe(v.string(), v.maxLength(100), v.trim(), v.minLength(1)),
+      invite: v.optional(v.boolean()),
+      expires: finiteSchema,
+      pageId: idSchema
+    })
+  ),
   selection: lenient(selectionSchema),
   treeFormat: lenient(v.pipe(v.number(), v.integer(), v.minValue(1))),
   hasFile: lenient(v.boolean()),
@@ -80,6 +88,7 @@ export function parsePeer(clientId: number, state: unknown): RemotePeer | null {
     name: user.name ?? 'Anonymous',
     color: user.color ?? PEER_COLORS[clientId % PEER_COLORS.length],
     cursor,
+    cursorNote: result.output.cursorNote,
     selection: selected,
     agents: (agents ?? []).flatMap((entry) => (entry ? [entry] : [])),
     treeFormat,

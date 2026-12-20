@@ -366,17 +366,24 @@ export function cloneNodeProps(
     gridPosition: src.gridPosition ? { ...src.gridPosition } : null,
     targetAspectRatio: src.targetAspectRatio ? { ...src.targetAspectRatio } : null,
     slide: structuredClone(src.slide),
-    prototypeClick: src.prototypeClick,
-    prototypeStart: src.prototypeStart,
-    prototypeRules: structuredClone(src.prototypeRules ?? []),
-    prototypeMotion: structuredClone(src.prototypeMotion),
-    prototypeOverlay: structuredClone(src.prototypeOverlay),
-    prototypeFixed: src.prototypeFixed,
-    prototypePosition: src.prototypePosition,
+    ...copyPrototype(src),
     connectorStart: src.connectorStart ? copyConnectorEndpoint(src.connectorStart) : null,
     connectorEnd: src.connectorEnd ? copyConnectorEndpoint(src.connectorEnd) : null,
     connectorControlPoints: structuredClone(src.connectorControlPoints),
     connectorCurveHandles: structuredClone(src.connectorCurveHandles),
     connectorLabelPosition: src.connectorLabelPosition ? { ...src.connectorLabelPosition } : null
+  }
+}
+
+function copyPrototype(src: SceneNode) {
+  return {
+    prototypeClick: src.prototypeClick,
+    prototypeStart: src.prototypeStart,
+    prototypeRules: structuredClone(Array.isArray(src.prototypeRules) ? src.prototypeRules : []),
+    prototypeMotion: structuredClone(src.prototypeMotion),
+    prototypeOverlay: structuredClone(src.prototypeOverlay),
+    prototypeFixed: src.prototypeFixed,
+    prototypeScroll: src.prototypeScroll ?? null,
+    prototypePosition: src.prototypePosition
   }
 }

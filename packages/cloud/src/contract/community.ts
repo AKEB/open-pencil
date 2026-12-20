@@ -17,6 +17,7 @@ export function communityThumbnailPath(documentId: string, revisionId: string): 
 
 /** A version of a community document someone named, such as the release it was published for. */
 export const communityVersionSchema = v.object({
+  publisher: v.optional(v.string()),
   id: v.pipe(v.string(), v.uuid()),
   name: v.string(),
   description: v.nullable(v.string()),
