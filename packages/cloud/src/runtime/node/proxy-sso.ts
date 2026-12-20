@@ -63,7 +63,9 @@ export function withProxySSO(
       headers.set('cookie', Array.from(cookies, ([key, value]) => key + '=' + value).join('; '))
     headers.delete('x-openpencil-sso-login')
     headers.delete('x-openpencil-sso-email')
-    const response = await fetch(new Request(request, { headers }))
+    // The Node adapter supplies a lazy request without Undici's internal slots.
+    // Only GET reaches this branch. Rebuild it from the URL and sanitized headers.
+    const response = await fetch(new Request(request.url, { headers, signal: request.signal }))
     const resultHeaders = new Headers(response.headers)
     for (const cookie of signedIn.headers.getSetCookie()) resultHeaders.append('Set-Cookie', cookie)
     resultHeaders.set('Cache-Control', 'private, no-store')
