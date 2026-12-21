@@ -69,7 +69,31 @@ async function checkout() {
   return order.id
 }
 
+// Keyboard.press has no Playwright action timeout. Allow the frame to finish
+// transferring focus before dispatching the next shortcut and bound the wait.
+async function shortcut(page, field, key) {
+  await field.press('Escape')
+  await expect(field).not.toBeFocused()
+  await field.evaluate(
+    () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => resolve(true))
+      })
+  )
+  let timer
+  try {
+    await Promise.race([
+      page.keyboard.press(key),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Player did not finish shortcut ' + key)), 20000)
+      })
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 async function check(label, page, root, restart) {
+  page.setDefaultTimeout(20000)
   for (const [key, outcome] of [
     ['b', 3],
     ['c', 4]
@@ -78,13 +102,11 @@ async function check(label, page, root, restart) {
     await expect(field(1)).toHaveValue('')
     await expect(root.getByRole('textbox')).toHaveCount(1)
     await field(1).fill('Visitor47')
-    await field(1).press('Escape')
-    await page.keyboard.press(key)
+    await shortcut(page, field(1), key)
     await expect(root.getByRole('textbox')).toHaveCount(2)
     await expect(field(1)).toHaveValue('Visitor47')
     await field(2).fill('Seat14')
-    await field(2).press('Escape')
-    await page.keyboard.press('d')
+    await shortcut(page, field(2), 'd')
     await expect(root.getByRole('textbox')).toHaveCount(outcome)
     await expect(field(1)).toHaveValue('Visitor47')
     await expect(field(2)).toHaveValue('Seat14')

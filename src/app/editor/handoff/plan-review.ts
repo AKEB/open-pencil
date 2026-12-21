@@ -2,7 +2,7 @@ import { compact } from 'es-toolkit'
 
 import type { SceneGraph } from '@open-pencil/scene-graph'
 
-/** Build an opt-in plain data preview. No linked assets, identifiers, comments or plugin state. */
+/** Build an opt-in plain data preview. No layer names, linked assets, identifiers, comments or plugin state. */
 export function captureScreen(graph: SceneGraph, page: string, selection: Iterable<string>) {
   const ids = [...selection]
   const root = graph.getNode(ids[0])
@@ -20,7 +20,6 @@ export function captureScreen(graph: SceneGraph, page: string, selection: Iterab
       type: n.type,
       layout: n.layoutMode,
       gap: n.layoutMode === 'NONE' ? undefined : n.itemSpacing,
-      name: label(n.name),
       text: n.type === 'TEXT' ? label(n.text) : undefined,
       bounds: [n.x, n.y, n.width, n.height].map(Math.round),
       children: compact(graph.getChildren(id).map((c) => visit(c.id, depth + 1)))

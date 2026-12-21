@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 
 import { chromium, webkit } from '@playwright/test'
 
+import { createEditor } from '@open-pencil/core'
 import { FigmaAPI } from '@open-pencil/core/figma-api'
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
 import { renderNodesToSVG } from '@open-pencil/core/io/formats/svg'
@@ -95,6 +96,28 @@ graph.createNode('RECTANGLE', area.id, {
   ]
 })
 
+const editor = createEditor()
+editor.replaceGraph(graph)
+const svg = () => renderNodesToSVG(graph, page.id, [frame.id], { xmlDeclaration: false })
+const baseline = svg()
+const offer = graph.getChildren(area.id).find((n) => n.name === 'Offer')
+assert.ok(offer)
+editor.updateNodeWithUndo(offer.id, { visible: false })
+assert.notEqual(svg(), baseline)
+editor.undo.undo()
+assert.equal(svg(), baseline)
+editor.updateNodeWithUndo(offer.id, { width: 94 })
+const resized = svg()
+assert.notEqual(resized, baseline)
+editor.undo.undo()
+assert.equal(svg(), baseline)
+editor.undo.redo()
+assert.equal(svg(), resized)
+const edited = await parseFigFile((await exportFigFile(graph)).slice().buffer)
+assert.equal(edited.getNode(offer.id).width, 94)
+assert.equal(edited.getNode(offer.id).visible, true)
+editor.undo.undo()
+assert.equal(svg(), baseline)
 const saved = await exportFigFile(graph)
 await writeFile(dir + '/order.fig', saved)
 const reopened = await parseFigFile(saved.slice().buffer)

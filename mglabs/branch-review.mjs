@@ -329,7 +329,6 @@ if (import.meta.main) {
     )
       throw new Error('Resolve conflicts and approve the field list')
     const exported = await mergeReviewed(bytes[1], result)
-    if (!same(hashes, (await read()).map(digest))) throw new Error('Inputs changed during review')
-    await recordMerge(output, bytes, decisions.choices, result, exported)
+    await recordMerge(output, bytes, decisions.choices, result, exported, read)
   }
 }

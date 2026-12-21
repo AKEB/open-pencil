@@ -142,8 +142,14 @@ test('the AI chat floats over the canvas alone', async () => {
   await expect(editor.page.getByTestId('floating-chat')).toHaveCount(0)
 })
 
-test('a team saves a custom colour, applies it to a different sticky and adds a code sample', async () => {
+test('a team saves a custom colour, applies it to a different sticky and adds a code sample', async ({
+  browserName
+}) => {
   const { page } = editor
+  if (browserName === 'chromium')
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
+      origin: new URL(page.url()).origin
+    })
   await sticky.add([
     { x: 300, y: 200, text: 'Owner' },
     { x: 650, y: 200, text: 'Reviewer' }
@@ -155,6 +161,21 @@ test('a team saves a custom colour, applies it to a different sticky and adds a 
   await tools.click()
   await openMenu().getByLabel('New colour').fill('#aabbee')
   await openMenu().getByRole('button', { name: 'Save colour' }).click()
+  const imported = openMenu().getByLabel('Colours from another board')
+  const add = openMenu().getByRole('button', { name: 'Add colours' })
+  await imported.fill('#112233, broken')
+  await add.click()
+  await expect(openMenu().getByRole('alert')).toBeVisible()
+  await expect(openMenu().getByRole('button', { name: 'Apply #112233' })).toHaveCount(0)
+  await imported.fill('#AABBEE, #112233 #112233')
+  await add.click()
+  await expect(openMenu().getByRole('button', { name: 'Apply #112233' })).toHaveCount(1)
+  await expect(imported).toHaveValue('')
+  await page.bringToFront()
+  await openMenu().getByRole('button', { name: 'Copy colours' }).click()
+  await expect(openMenu().getByRole('button', { name: 'Colours copied' })).toBeVisible()
+  await imported.press('ControlOrMeta+v')
+  await expect(imported).toHaveValue('#aabbee, #112233')
   await page.keyboard.press('Escape')
   await selectNoteAt(680, 220)
   await tools.click()
@@ -178,6 +199,7 @@ test('a team saves a custom colour, applies it to a different sticky and adds a 
   await openMenu().getByRole('button', { name: 'Update code' }).click()
   await tools.click()
   await expect(openMenu().getByLabel('Language')).toHaveValue('Python')
+  await page.bringToFront()
   await openMenu().getByRole('button', { name: 'Copy code' }).click()
   await expect(openMenu().getByRole('button', { name: 'Copied' })).toBeVisible()
   await openMenu().getByLabel('Source code').fill('')

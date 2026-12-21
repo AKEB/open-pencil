@@ -2,7 +2,7 @@
 import { useIntervalFn } from '@vueuse/core'
 import { ref, shallowRef, watch } from 'vue'
 
-import { resolveEditorProfile } from '@open-pencil/core'
+import { handoffProfile } from '@open-pencil/core'
 
 import { useEditorStore } from '@/app/editor/active-store'
 import { companyMappings, gitlabLibrary } from '@/app/editor/handoff/mapping'
@@ -77,8 +77,8 @@ async function read(remote: boolean, automatic = false) {
   }
 }
 function apply() {
-  const rights = resolveEditorProfile(store.state)
-  if (!preview.value || !rights.edits || rights.layerEdits !== 'all') return
+  const rights = handoffProfile(store.state)
+  if (!preview.value || !rights.annotate || rights.inspectDisabled || !rights.design) return
   const changes = preview.value.changes
   const graph = store.graph
   const prior: { id: string; key: 'mapping'; value: string | null }[] = []
@@ -93,11 +93,12 @@ function apply() {
   store.writeHandoff(changes)
   restore.value = () => {
     restore.value = undefined
-    const rights = resolveEditorProfile(store.state)
+    const rights = handoffProfile(store.state)
     if (
       graph !== store.graph ||
-      !rights.edits ||
-      rights.layerEdits !== 'all' ||
+      !rights.annotate ||
+      rights.inspectDisabled ||
+      !rights.design ||
       changes.some(({ id, value }) => {
         const node = graph.getNode(id)
         return !node || node.locked || field(node, 'mapping') !== value

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { cloudHandoff } from '@/app/cloud/integration'
 import { downloadBlob } from '@/app/document/io/browser'
 import { useEditorStore } from '@/app/editor/active-store'
+import { counters } from '@/app/editor/handoff/counters'
 import { offlineHTML } from '@/app/editor/handoff/offline'
 import { presentation } from '@/app/editor/handoff/presentation'
 
@@ -11,6 +12,17 @@ const { start: inputStart, ru: inputRu } = defineProps<{ start: string; ru: bool
 const store = useEditorStore()
 const remote = computed(() => cloudHandoff(store))
 const includeTables = ref(false)
+const counterLimits = ref<Record<string, string>>({})
+const available = computed(() => {
+  void store.state.sceneVersion
+  return counters(store.graph, store.state.currentPageId)
+})
+watch(
+  () => [inputStart, store.state.currentPageId],
+  () => {
+    counterLimits.value = {}
+  }
+)
 const includeMedia = ref(false)
 const hours = ref(24)
 const transfer = ref<AbortController>()
@@ -81,18 +93,56 @@ async function revoke() {
     status.value = inputRu ? 'Ссылка отозвана' : 'Link revoked'
   }
 }
+function exportLimits(html: boolean) {
+  const limits = new Map<string, number>()
+  const bounds: string[] = []
+  if (html)
+    for (const counter of available.value) {
+      const raw = counterLimits.value[counter.id]
+      if (!raw) continue
+      const value = Number(raw)
+      if (!Number.isSafeInteger(value) || value < counter.initial) {
+        status.value =
+          (inputRu ? 'Укажите целое число от ' : 'Enter a whole number of at least ') +
+          counter.initial
+        return
+      }
+      limits.set(counter.id, value)
+      bounds.push(counter.name + ' ≤ ' + value)
+    }
+
+  return { limits, bounds }
+}
+function playbackDetails(approximations: string[]) {
+  let summary = ''
+  if (approximations.length) {
+    summary += inputRu
+      ? '\nИзменения анимации при показе (instant — без движения, dissolve — затухание, duration — до 2 с)'
+      : '\nPlayback changes (instant, dissolve, or duration capped at 2 s)'
+    summary += '\n' + approximations.join('\n')
+  }
+  if (includeTables.value)
+    summary += inputRu
+      ? '\nПолучатель получит все строки таблиц.'
+      : '\nRecipients get all table rows.'
+  return summary
+}
 async function run(mode: 'html' | 'publish' | 'revoke') {
   busy.value = true
   status.value = ''
   const cloud = remote.value
   try {
     if (mode === 'revoke') return await revoke()
+    const options = exportLimits(mode === 'html')
+    if (!options) return
+    const { bounds, limits } = options
     const { slides, names, skipped, omissions, approximations } = await presentation(
       store,
       inputStart,
       mode === 'html',
       includeMedia.value,
-      includeTables.value
+      includeTables.value,
+      limits
     )
     function summaryText() {
       const explanations: Record<string, string> = inputRu
@@ -131,16 +181,8 @@ async function run(mode: 'html' | 'publish' | 'revoke') {
       )
     }
     let summary = summaryText()
-    if (approximations.length) {
-      summary += inputRu
-        ? '\nИзменения анимации при показе (instant — без движения, dissolve — затухание, duration — до 2 с)'
-        : '\nPlayback changes (instant, dissolve, or duration capped at 2 s)'
-      summary += '\n' + approximations.join('\n')
-    }
-    if (includeTables.value)
-      summary += inputRu
-        ? '\nПолучатель получит все строки таблиц.'
-        : '\nRecipients get all table rows.'
+    if (bounds.length) summary += '\n' + bounds.join('\n')
+    summary += playbackDetails(approximations)
     includeTables.value = false
     if (mode === 'html' && omissions.some((o) => o.reason === 'limit')) {
       status.value = inputRu
@@ -252,6 +294,24 @@ function handleFailure(mode: string, err: unknown) {
             : 'Include original media files in HTML. Recipients can extract them.'
         }}</label
       >
+      <label v-for="item of available" :key="item.id">
+        {{ ru ? 'Максимум в HTML' : 'HTML maximum' }} · {{ item.name }}
+        <input
+          data-test-id="offline-maximum"
+          type="number"
+          step="1"
+          :min="item.initial"
+          :disabled="busy"
+          :value="counterLimits[item.id] ?? ''"
+          @input="counterLimits[item.id] = ($event.target as HTMLInputElement).value"
+          :placeholder="ru ? 'Без ограничения' : 'Unbounded'"
+        />
+        <small>{{
+          ru
+            ? 'При достижении максимума кнопка добавления недоступна. Исходный макет не изменится.'
+            : 'At the limit the increment action is disabled. The source stays unchanged.'
+        }}</small>
+      </label>
       <button data-test-id="prototype-html" :disabled="busy" @click="run('html')">
         {{ ru ? 'Скачать HTML' : 'Download HTML' }}
       </button>

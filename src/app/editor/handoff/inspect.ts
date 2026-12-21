@@ -27,7 +27,9 @@ function typography(n: SceneNode) {
     'font-size': px(n.fontSize),
     'font-weight': String(n.fontWeight),
     'font-style': n.italic ? 'italic' : 'normal',
-    'line-height': n.lineHeight ? formatTextLength(n.lineHeight) : 'normal',
+    'line-height': n.lineHeight
+      ? formatTextLength({ ...n.lineHeight, value: Number(n.lineHeight.value.toFixed(4)) })
+      : 'normal',
     'letter-spacing':
       spacing.unit === 'PERCENT'
         ? Number((spacing.value / 100).toFixed(5)) + 'em'
@@ -125,13 +127,10 @@ export function inspectProperties(graph: SceneGraph, n: SceneNode) {
         ] as const) {
           if (tracks.length)
             layout['grid-template-' + key] = tracks
-              .map((t) =>
-                t.sizing === 'AUTO'
-                  ? 'auto'
-                  : (t.sizing === 'FR'
-                    ? Math.max(0, t.value) + 'fr'
-                    : px(t.value))
-              )
+              .map((t) => {
+                if (t.sizing === 'AUTO') return 'auto'
+                return t.sizing === 'FR' ? Math.max(0, t.value) + 'fr' : px(t.value)
+              })
               .join(' ')
         }
         layout.gap = px(n.gridRowGap) + ' ' + px(n.gridColumnGap)

@@ -9,6 +9,7 @@ on:
       - 'tools/release/release-packages/src/native/mglabs/**'
       - 'mglabs/verify-desktop.mjs'
       - 'mglabs/supply*.mjs'
+      - 'vite/mglabs-profile.ts'
       - 'tests/fixtures/handoff/offers.fig'
       - 'desktop/tauri.mglabs.conf.json'
       - 'tools/release/release-packages/src/native/sign-mglabs-macos.sh'
@@ -23,6 +24,7 @@ jobs:
     timeout-minutes: 35
     env:
       VITE_MGLABS_PROTOTYPE_EDIT: 'on'
+      VITE_MGLABS_REQUIRED: 'prototype,inspect,compare,play,assets'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,7 +44,7 @@ jobs:
       - name: Generate license notices for all six targets
         run: bash tools/release/release-packages/src/native/mglabs/notices.sh
       - name: Test installer integrity controls
-        run: bun test mglabs/supply.test.mjs
+        run: bun test mglabs/supply.test.mjs mglabs/supply-profile.test.mjs
       - name: Verify the authoring profile
         run: bun mglabs/supply.mjs
       - name: Build and archive the shared desktop frontend

@@ -20,8 +20,25 @@ const busy = ref(false),
   failed = ref(false),
   initial = ref(''),
   confirmed = ref(false)
+const restoring = ref<string>()
+watch(
+  [text, () => editable, current],
+  () => {
+    restoring.value = undefined
+  },
+  { flush: 'sync' }
+)
+function useDraft(id: string) {
+  if (!editable || busy.value || pending.value || id !== restoring.value) return
+  const entry = current.value?.history.find((item) => item.id === id)
+  if (!entry) return
+  confirmed.value = false
+  restoring.value = undefined
+  text.value = entry.text
+}
 let request = 0
 function clear() {
+  restoring.value = undefined
   request++
   busy.value = false
   failed.value = false
@@ -54,6 +71,7 @@ async function sync(save: boolean) {
   if (!client || busy.value) return
   const before = current.value
   if (save && (!editable || !before?.design || pending.value)) return
+  restoring.value = undefined
   const job = ++request
   const local = text.value
   busy.value = true
@@ -150,6 +168,24 @@ function merge() {
           {{ new Date(entry.createdAt).toLocaleString() }} · {{ entry.design.slice(0, 8) }}
         </summary>
         <p class="whitespace-pre-wrap break-words">{{ entry.text }}</p>
+        <template v-if="editable && !busy && entry.text !== text">
+          <template v-if="restoring === entry.id">
+            <p>
+              {{
+                ru
+                  ? 'Заменить черновик? Сохранение в Cloud создаст новую версию текста. Макет не изменится.'
+                  : 'Replace the draft? Saving to Cloud will create a new text revision and keep the current design.'
+              }}
+            </p>
+            <button @click="useDraft(entry.id)">
+              {{ ru ? 'Заменить черновик' : 'Replace draft' }}
+            </button>
+            <button @click="restoring = undefined">{{ ru ? 'Отмена' : 'Cancel' }}</button>
+          </template>
+          <button v-else @click="restoring = entry.id">
+            {{ ru ? 'Восстановить в черновик' : 'Restore to draft' }}
+          </button>
+        </template>
       </details>
     </template>
   </details>

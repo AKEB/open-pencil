@@ -7,6 +7,7 @@ import { chromium } from '@playwright/test'
 
 const port = Number(process.env.SOAK_PORT ?? 17979)
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid port')
+const origin = (process.env.SOAK_IPV4 === '1' ? 'http://127.0.0.1:' : 'http://localhost:') + port
 const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
 // Sample only this automation browser's processes. Summed RSS includes shared pages.
 const cdp = await browser.newBrowserCDPSession()
@@ -42,7 +43,7 @@ const page = await browser.newPage({
     cookies: [],
     origins: [
       {
-        origin: 'http://localhost:' + port,
+        origin,
         localStorage: [
           {
             name: 'open-pencil:preferences:v1',
@@ -68,23 +69,26 @@ async function open(bytes, name) {
   await page
     .locator('[data-test-id="canvas-element"]:visible,[data-test-id="recent-files-home"]:visible')
     .first()
-    .evaluate(
-      (el, { data, name }) => {
-        const dataTransfer = new DataTransfer()
-        dataTransfer.items.add(new File([new Uint8Array(data)], name))
-        for (const type of ['dragover', 'drop'])
-          el.dispatchEvent(
-            new DragEvent(type, {
-              bubbles: true,
-              cancelable: true,
-              clientX: 500,
-              clientY: 300,
-              dataTransfer
-            })
-          )
-      },
-      { data: Array.from(bytes), name }
-    )
+    .waitFor()
+  // The tab can detach while Playwright transfers a large file. The shell owns
+  // the window drop listener, independent of which canvas is mounted.
+  await page.evaluate(
+    ({ data, name }) => {
+      const dataTransfer = new DataTransfer()
+      dataTransfer.items.add(new File([new Uint8Array(data)], name))
+      for (const type of ['dragover', 'drop'])
+        window.dispatchEvent(
+          new DragEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            clientX: 500,
+            clientY: 300,
+            dataTransfer
+          })
+        )
+    },
+    { data: Array.from(bytes), name }
+  )
   await layer('Catalog').waitFor()
 }
 const start = Date.now()
@@ -95,7 +99,7 @@ try {
   await page.addInitScript(() => {
     window.showSaveFilePicker = undefined
   })
-  await page.goto('http://localhost:' + port + '/?test')
+  await page.goto(origin + '/?test')
   let iteration = 0
   do {
     const sizes = ['1000-100', '1000-1000', '10000-100', '10000-1000', '20000-100', '20000-1000']
@@ -157,6 +161,7 @@ try {
     await saved.delete()
     await id('tabbar-close').click()
     await layer('Catalog').waitFor({ state: 'hidden' })
+    await page.getByRole('tab', { name: /Catalog-|Reopened-/ }).waitFor({ state: 'detached' })
     await open(exported, 'Reopened-' + iteration + '.fig')
     await page.getByRole('tab', { name: /Reopened/, selected: true }).waitFor()
     await layer('Receipt').waitFor()
@@ -190,6 +195,7 @@ try {
     if (limit === 0) break
     await id('tabbar-close').click()
     await layer('Catalog').waitFor({ state: 'hidden' })
+    await page.getByRole('tab', { name: /Catalog-|Reopened-/ }).waitFor({ state: 'detached' })
   } while (iteration < 30 || Date.now() - start < limit * 1000)
   process.stdout.write(
     String(JSON.stringify({ iterations: iteration, p95: percentile(durations) })) + '\n'

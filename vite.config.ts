@@ -26,6 +26,7 @@ import { aiIconCollection } from './vite/icons'
 import { inlineScriptPlugin } from './vite/inline-script'
 import { mediaPolicyPlugin } from './vite/media-policy'
 import { metricsBrandPlugin } from './vite/metrics'
+import { profilePlugin } from './vite/mglabs-profile'
 import { chunkFileNames, openPencilPwaPlugin } from './vite/pwa'
 import { rawMarkdownPlugin } from './vite/raw-markdown'
 import { createDevServerOptions } from './vite/server'
@@ -47,7 +48,10 @@ export default defineConfig(async ({ command, mode }) => {
   // Agents automate the editor's own development server; a Cloud site, built or served, has none.
   const automation = !metrics && !cloudSite
   await ensureBrandAssets(['web'])
-  const outDir = metrics ? 'dist-metrics/admin' : cloudSite ? 'dist-cloud' : 'dist'
+  const studio = process.env.MGLABS_STUDIO_BUILD
+  const cloudOutput =
+    studio === 'fixture' ? 'dist-studio-qa' : studio === 'on' ? 'dist-studio' : 'dist-cloud'
+  const outDir = metrics ? 'dist-metrics/admin' : cloudSite ? cloudOutput : 'dist'
   return {
     resolve: {
       alias: createOpenPencilAliases(__dirname, { cloud })
@@ -72,6 +76,7 @@ export default defineConfig(async ({ command, mode }) => {
     // behind the campaigns, would make the optimizer reload the page mid-test or mid-story.
     optimizeDeps: { include: ['ai/test', 'semver'] },
     plugins: [
+      profilePlugin(env, cloudSite, packageJson.version),
       mediaPolicyPlugin(env.VITE_MGLABS_MEDIA_ORIGINS),
       rawMarkdownPlugin(),
       inlineScriptPlugin(),

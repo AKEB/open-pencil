@@ -93,6 +93,8 @@ export default defineConfig({
         '**/*.webkit.spec.ts',
         '**/editor/handoff.spec.ts',
         '**/editor/pilot.spec.ts',
+        '**/editor/pilot-media.spec.ts',
+        '**/canvas/board/chrome.spec.ts',
         '**/editor/delivery.spec.ts',
         '**/editor/input.spec.ts',
         '**/editor/controller.spec.ts',

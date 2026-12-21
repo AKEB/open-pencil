@@ -1,2 +1,6 @@
+- Reviewers can restore an earlier brief as a new draft. Deleted threads and replies disappear from the Dev Mode discussion and its AI review.
+- Reviewers select screenshot regions, compare later batches, and look for shifts of up to 16 pixels in Dev Mode.
+- Prototype authors set a guest limit for an offline booking. Board facilitators can copy and combine palettes.
+- Self-hosted teams can build a separate Studio profile, inspect its capabilities and publish or withdraw approved inspectors.
 - Designers wire and play prototypes, share offline journeys, and hand annotated screens to developers for inspection and version comparison.
 - Designers can preview and save a static Aurora fill when WebGPU is unavailable and remove a marked object from a photo or slide using a configured local model.

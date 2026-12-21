@@ -19,7 +19,9 @@ test('B146 · without network a linked demo reaches the receipt and returns to t
   ])
   const offline = await browser.newPage({ offline: true })
   try {
-    await offline.setContent(await readFile(await download.path(), 'utf8'))
+    const html = await readFile(await download.path(), 'utf8')
+    expect(html).not.toContain('Speaker confidential')
+    await offline.setContent(html)
     await offline.getByText('Run demo').click()
     const demo = offline.frameLocator('iframe')
     await demo.locator('main:visible button').first().click()
@@ -28,6 +30,14 @@ test('B146 · without network a linked demo reaches the receipt and returns to t
     await expect(offline.locator('output')).toHaveText('1 / 2')
     await offline.getByText('Next').click()
     await expect(offline.getByText('Run demo')).toBeHidden()
+    const reopened = await browser.newPage({ offline: true })
+    try {
+      await reopened.setContent(html)
+      await expect(reopened.locator('output')).toHaveText('1 / 2')
+      await expect(reopened.getByText('Run demo')).toBeVisible()
+    } finally {
+      await reopened.close()
+    }
   } finally {
     await offline.close()
   }

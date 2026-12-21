@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { useClipboard } from '@vueuse/core'
+import { useTimeoutFn } from '@vueuse/core'
+import { uniq } from 'es-toolkit'
 import { computed, ref, watch } from 'vue'
 
 import { useLocale } from '@open-pencil/vue/i18n'
@@ -7,6 +8,8 @@ import { useLocale } from '@open-pencil/vue/i18n'
 import { cellOffers, chooseCell } from '@/app/collab/cell-recovery'
 import { useEditorStore } from '@/app/editor/active-store'
 import { pigment } from '@/app/editor/handoff/palette'
+import { writeTauriClipboardText } from '@/app/tauri/clipboard'
+import { isTauri } from '@/app/tauri/env'
 
 import TableImport from './TableImport.vue'
 import ToolbarMenu from './ToolbarMenu.vue'
@@ -17,13 +20,44 @@ const ru = computed(() => locale.value === 'ru')
 const changes = computed(() => cellOffers(store))
 const open = ref(false)
 const newColor = ref('#aabbee')
+const incoming = ref('')
+const invalidColors = ref(false)
 const language = ref('JS')
 const source = ref('')
-const { copy, copied } = useClipboard({ legacy: true })
+const copiedKind = ref<'code' | 'palette' | 'manual'>()
+const copied = computed(() => copiedKind.value === 'code')
+const coloursCopied = computed(() => copiedKind.value === 'palette')
+const feedbackMs = 2200
+const { start: clearCopied } = useTimeoutFn(
+  () => {
+    copiedKind.value = undefined
+  },
+  feedbackMs,
+  { immediate: false }
+)
+const manualText = ref('')
+async function copy(value: string, kind: 'code' | 'palette') {
+  copiedKind.value = undefined
+  manualText.value = ''
+  try {
+    if (isTauri()) await writeTauriClipboardText(value)
+    else await navigator.clipboard.writeText(value)
+    copiedKind.value = kind
+    clearCopied()
+  } catch {
+    if (!open.value) return
+    manualText.value = value
+    copiedKind.value = 'manual'
+  }
+}
 const original = ref<{ id: string; text: string; language: string }>()
 const conflict = ref(false)
 watch(open, (visible) => {
   conflict.value = false
+  copiedKind.value = undefined
+  manualText.value = ''
+  incoming.value = ''
+  invalidColors.value = false
   if (!visible) {
     if (original.value) source.value = ''
     original.value = undefined
@@ -57,6 +91,17 @@ const palette = computed(() => {
   )?.value
   return [...new Set(raw?.split(',', 12).filter((c) => /^#[\da-f]{6}$/.test(c)))]
 })
+function importPalette() {
+  const merged = uniq([
+    ...palette.value,
+    ...incoming.value
+      .trim()
+      .toLowerCase()
+      .split(/[,\s]+/)
+  ])
+  invalidColors.value = merged.length === palette.value.length || !store.setBoardPalette(merged)
+  if (!invalidColors.value) incoming.value = ''
+}
 function selected() {
   return [...store.state.selectedIds].flatMap((id) => {
     const node = store.graph.getNode(id)
@@ -180,6 +225,41 @@ function place(stamp?: string) {
           {{ ru ? 'Сохранить цвет' : 'Save colour' }}
         </button>
       </div>
+      <div class="flex gap-2">
+        <button
+          type="button"
+          :disabled="!palette.length"
+          @click="copy(palette.join(', '), 'palette')"
+        >
+          {{
+            coloursCopied
+              ? ru
+                ? 'Цвета скопированы'
+                : 'Colours copied'
+              : ru
+                ? 'Копировать цвета'
+                : 'Copy colours'
+          }}
+        </button>
+        <input
+          v-model="incoming"
+          class="min-w-0 flex-1 border"
+          maxlength="256"
+          :aria-label="ru ? 'Цвета другой доски' : 'Colours from another board'"
+          placeholder="#aabbcc, #112233"
+          @input="invalidColors = false"
+        />
+        <button type="button" :disabled="!incoming.trim()" @click="importPalette">
+          {{ ru ? 'Добавить цвета' : 'Add colours' }}
+        </button>
+      </div>
+      <span v-if="invalidColors" role="alert">
+        {{
+          ru
+            ? 'Укажите новые цвета #RRGGBB. Максимум 12 цветов на доске.'
+            : 'Enter new #RRGGBB colours. Maximum 12 colours per board.'
+        }}
+      </span>
       <label class="flex items-center justify-between"
         >{{ ru ? 'Язык' : 'Language'
         }}<select v-model="language">
@@ -221,9 +301,21 @@ function place(stamp?: string) {
       >
         {{ original ? (ru ? 'Обновить код' : 'Update code') : ru ? 'Вставить код' : 'Insert code' }}
       </button>
-      <button type="button" :disabled="!source" @click="copy(source)">
+      <button type="button" :disabled="!source" @click="copy(source, 'code')">
         {{ copied ? (ru ? 'Скопировано' : 'Copied') : ru ? 'Скопировать код' : 'Copy code' }}
       </button>
+      <label v-if="manualText" role="alert">
+        {{
+          ru
+            ? 'Буфер обмена недоступен. Скопируйте вручную.'
+            : 'Clipboard unavailable. Copy manually.'
+        }}
+        <textarea
+          readonly
+          :value="manualText"
+          @focus="($event.target as HTMLTextAreaElement).select()"
+        />
+      </label>
       <span v-if="conflict" role="alert">{{
         ru
           ? 'Блок изменён. Скопируйте правки и откройте его заново.'

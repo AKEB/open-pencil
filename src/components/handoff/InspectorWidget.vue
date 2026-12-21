@@ -17,6 +17,7 @@ import {
   widgetFields
 } from '@/app/editor/handoff/inspector-widget'
 import {
+  approvedTeamWidget,
   verifiedCatalog,
   catalog,
   subscriptions,
@@ -120,7 +121,7 @@ const approved = computed(() => {
   }
 })
 function uninstall() {
-  if (active.value) manifest.value = dimensions
+  if (active.value) manifest.value = restricted ? '' : dimensions
   active.value = ''
 }
 watch(
@@ -154,6 +155,47 @@ watch(
   },
   { flush: 'sync' }
 )
+function confirmWidgetChange(name: string, manifest?: string) {
+  return window.confirm(
+    manifest
+      ? (ru ? 'Опубликовать подписанный инспектор? ' : 'Publish signed inspector? ') +
+          name +
+          ' · ' +
+          widgetFields(manifest)
+      : (ru ? 'Отозвать инспектор у команды? ' : 'Withdraw workspace inspector? ') + name
+  )
+}
+async function useApproved(
+  item: ReturnType<typeof catalog>[number],
+  action: 'publish' | 'withdraw' | 'install'
+) {
+  const api = cloud.value
+  if (!api || !item.revision || !allowed.value || !signer) return
+  const name = item.id + '@' + item.revision
+  try {
+    failed.value = false
+    const result = await api.templates('inspector')
+    if (api !== cloud.value || !allowed.value) return
+    const entry = result.items.find((t) => t.name === name)
+    if (action === 'publish') {
+      if (!result.manage || !confirmWidgetChange(name, item.manifest)) return
+      await api.templates('inspector', {
+        name,
+        content: item.manifest,
+        revision: entry?.revision ?? null
+      })
+      return
+    }
+    if (!entry || !approvedTeamWidget(items.value, entry))
+      throw new Error('No approved workspace revision')
+    if (action === 'install') return await installTeam(entry.content, entry.revision)
+    if (!result.manage || !confirmWidgetChange(name)) return
+    await api.templates('inspector', { name, revision: entry.revision, content: null })
+    if (api === cloud.value) await refresh()
+  } catch {
+    if (api === cloud.value) failed.value = true
+  }
+}
 async function installTeam(content: string, revision: string) {
   const api = cloud.value
   if (!api || !allowed.value) return
@@ -162,7 +204,12 @@ async function installTeam(content: string, revision: string) {
     if (
       api !== cloud.value ||
       !allowed.value ||
-      !latest?.items.some((item) => item.revision === revision && item.content === content)
+      !latest?.items.some(
+        (item) =>
+          item.revision === revision &&
+          item.content === content &&
+          (!restricted || approvedTeamWidget(items.value, item))
+      )
     )
       throw new Error('Withdrawn or modified inspector')
     const value = parseWidget(content)
@@ -200,7 +247,10 @@ async function verify() {
     const result = await cloudHandoff(store)?.templates('inspector')
     if (
       !result?.items.some(
-        (item) => item.revision === previous && parseWidget(item.content) === manifest.value
+        (item) =>
+          item.revision === previous &&
+          parseWidget(item.content) === manifest.value &&
+          (!restricted || approvedTeamWidget(items.value, item))
       )
     )
       throw new Error('Withdrawn')
@@ -224,7 +274,9 @@ const report = useSceneComputed(() => {
     !store.state.selectedIds.has(inputId) ||
     store.graph.pageOf(inputId) !== store.state.currentPageId ||
     (cloud.value && !active.value) ||
-    (restricted && !installed.value.some((item) => item.manifest === manifest.value))
+    (restricted &&
+      !cloud.value &&
+      !installed.value.some((item) => item.manifest === manifest.value))
   )
     return
   try {
@@ -340,6 +392,33 @@ async function save() {
             {{ ru ? 'Установить' : 'Install' }} {{ item.name }}
           </button>
         </div>
+      </section>
+      <section v-if="cloud && restricted" class="grid gap-2">
+        <p v-if="failed" role="alert">
+          {{
+            ru
+              ? 'Проверьте каталог и публикацию версии в команде'
+              : 'Check the catalog and workspace publication'
+          }}
+        </p>
+        <p v-if="!items.length || !signer">
+          {{ ru ? 'Нет разрешённых подписанных версий' : 'No approved signed versions' }}
+        </p>
+        <template v-if="signer">
+          <div v-for="item in items" :key="item.id" class="grid gap-1">
+            <strong>{{ item.name }} · {{ item.id }}@{{ item.revision }}</strong>
+            <small>{{ widgetFields(item.manifest) }}</small>
+            <button type="button" v-if="policy?.manage" @click="useApproved(item, 'publish')">
+              {{ ru ? 'Опубликовать в команде' : 'Publish to workspace' }}
+            </button>
+            <button type="button" v-if="policy?.manage" @click="useApproved(item, 'withdraw')">
+              {{ ru ? 'Отозвать у команды' : 'Withdraw from workspace' }}
+            </button>
+            <button type="button" @click="useApproved(item, 'install')">
+              {{ ru ? 'Установить и запустить' : 'Install and run' }}
+            </button>
+          </div>
+        </template>
       </section>
       <TeamTemplates
         v-if="!restricted"

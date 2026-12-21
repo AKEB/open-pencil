@@ -38,7 +38,7 @@ export function widgetForTask(input: string) {
         }))
       })
     )
-  const ratio = /aspect ratio|соотношение сторон/iu.test(input)
+  const ratio = /aspect ratio|(?:со)?отношение сторон/iu.test(input)
   const area = /area|площадь/iu.test(input)
   if (area || ratio)
     return parseWidget(

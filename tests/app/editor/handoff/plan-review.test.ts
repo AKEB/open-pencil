@@ -53,5 +53,6 @@ test('approved product components retain visible hierarchy and spacing without s
     children: [{ type: 'INSTANCE', children: [{ text: 'Coffee' }] }]
   })
   expect(json).not.toContain('wholesale')
+  expect(json).not.toContain('Card')
   expect(json).not.toContain(master.id)
 })

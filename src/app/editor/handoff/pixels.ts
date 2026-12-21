@@ -59,13 +59,49 @@ export function pixelDiff(
 function convincing(base: number, best: number, second: number) {
   return base >= 6 && best < base * 0.25 && best < second * 0.9
 }
+
+// A focused comparison uses the union of the selected layer bounds, including overlaps only once.
+export function focusRegions(
+  design: Uint8ClampedArray,
+  shot: Uint8ClampedArray,
+  width: number,
+  regions: Region[]
+) {
+  const pixels = width > 0 ? design.length / 4 : 0
+  if (!Number.isInteger(width) || !pixels || pixels % width !== 0 || design.length !== shot.length)
+    throw new Error('Invalid frame')
+  const height = pixels / width
+  const mask = new Uint8Array(pixels)
+  let remaining = 12000000
+  for (const region of regions) {
+    const left = Math.max(0, Math.floor(region.x)),
+      right = Math.min(width, Math.ceil(region.x + region.width))
+    const top = Math.max(0, Math.floor(region.y)),
+      bottom = Math.min(height, Math.ceil(region.y + region.height))
+    if (right <= left || bottom <= top) continue
+    remaining -= (right - left) * (bottom - top)
+    if (remaining < 0) throw new Error('Selection too large')
+    for (let y = top; y < bottom; y++) mask.fill(1, y * width + left, y * width + right)
+  }
+  const data = design.slice()
+  let compared = 0
+  for (let i = 0; i < pixels; i++) {
+    if (!mask[i]) continue
+    compared++
+    const j = i * 4
+    for (let c = 0; c < 4; c++) data[j + c] = shot[j + c]
+  }
+  return { data, compared }
+}
+
 type Region = { name: string; x: number; y: number; width: number; height: number }
 export function compareRegions(
   design: Uint8ClampedArray,
   shot: Uint8ClampedArray,
   width: number,
   tolerance: number,
-  regions: Region[]
+  regions: Region[],
+  range: 8 | 16 = 8
 ) {
   const height = design.length / 4 / width
   function differs(x: number, y: number, dx: number, dy: number) {
@@ -129,9 +165,10 @@ export function compareRegions(
     let best = base,
       second = Infinity,
       offset
-    // One guard pixel prevents a 9px miss from being reported as an 8px shift.
-    for (let dy = -9; dy <= 9; dy++)
-      for (let dx = -9; dx <= 9; dx++) {
+    // Include a guard pixel so an out-of-range shift isn't pinned to the limit.
+    const guard = range + 1
+    for (let dy = -guard; dy <= guard; dy++)
+      for (let dx = -guard; dx <= guard; dx++) {
         if (!dx && !dy) continue
         const error = score(dx, dy)
         if (error < best) {
@@ -141,7 +178,7 @@ export function compareRegions(
         } else second = Math.min(error, second)
       }
     if (offset && convincing(base, best, second)) {
-      if (offset.some((d) => Math.abs(d) > 8)) item.outOfRange = true
+      if (offset.some((d) => Math.abs(d) > range)) item.outOfRange = true
       else item.offset = offset
     }
   }

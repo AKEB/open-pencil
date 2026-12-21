@@ -44,6 +44,20 @@ export function catalog(raw: string = builtIn) {
   }))
 }
 type Catalog = ReturnType<typeof catalog>
+/** The workspace revision grants access. The operator separately approves the code and revision. */
+export function approvedTeamWidget(items: Catalog, team: { name: string; content: string }) {
+  try {
+    const value = parseWidget(team.content)
+    return items.some(
+      (item) =>
+        item.revision !== undefined &&
+        item.id + '@' + item.revision === team.name &&
+        item.manifest === value
+    )
+  } catch {
+    return false
+  }
+}
 export function subscriptions(items: Catalog, stored: string | null) {
   const consent = v.strictObject({
     id: idSchema,

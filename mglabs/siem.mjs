@@ -1,56 +1,26 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile, rename } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 
-export async function deliver(cursor, load, send, commit) {
-  const page = await load(cursor)
-  if (
-    !Array.isArray(page?.items) ||
-    page.items.length > 100 ||
-    typeof page.more !== 'boolean' ||
-    (page.more && !page.items.length)
-  )
-    throw new Error('Invalid audit page')
-  const events = page.items.map(
-    ({ id, action, actorUserId, subjectId, subjectType, createdAt, deliveryOrder, active }, i) => {
-      if (
-        deliveryOrder !== cursor + i + 1 ||
-        typeof id !== 'string' ||
-        !id ||
-        typeof action !== 'string'
-      )
-        throw new Error('Missing audit record')
-      return {
-        id,
-        action,
-        actorUserId,
-        subjectId,
-        subjectType,
-        createdAt,
-        deliveryOrder,
-        ...(typeof active === 'boolean' ? { active } : {})
-      }
-    }
-  )
-  if (String(cursor + events.length) !== page.next) throw new Error('Invalid next cursor')
-  for (const event of events) {
-    await send(event, event.id)
-    await commit(event.deliveryOrder)
-  }
-  return { next: cursor + events.length, more: page.more }
-}
+import { archiveEvent, deliver } from './audit-inbox.mjs'
+export { deliver }
 
 if (import.meta.main) {
   const [source, target, position, reader, writer] = process.argv.slice(2)
   const feed = new URL('/api/v1/audit', source)
+  const local = target?.startsWith('file:')
   const sink = new URL(target)
   if (
     !position ||
     !reader ||
-    !writer ||
+    (!local && !writer) ||
+    (local && (writer || sink.host || sink.search || sink.hash)) ||
     reader === writer ||
-    [feed, sink].some((u) => u.protocol !== 'https:' || u.username || u.password)
+    (local ? [feed] : [feed, sink]).some((u) => u.protocol !== 'https:' || u.username || u.password)
   )
-    throw new Error('Expected HTTPS endpoints, cursor path and two credential files')
+    throw new Error(
+      'Expected HTTPS feed, HTTPS sink or private file directory, cursor and matching credentials'
+    )
   async function request(url, file, options = {}) {
     const key = (await readFile(file, 'utf8')).trim()
     if (!key) throw new Error('Missing credential')
@@ -78,6 +48,7 @@ if (import.meta.main) {
         return (await request(feed, reader)).json()
       },
       async (event, key) => {
+        if (local) return archiveEvent(fileURLToPath(sink), event)
         const ack = await request(sink, writer, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },

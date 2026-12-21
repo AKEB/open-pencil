@@ -5,6 +5,7 @@ import { canPlayVideo } from '@/app/document/io/browser'
 import type { EditorStore } from '@/app/editor/active-store'
 
 import { videoLevels, type Levels } from './branches'
+import { counterId } from './counters'
 import { formRegions, type FormRegion } from './fields'
 import { executeLogic } from './logic'
 import { field } from './measure'
@@ -69,7 +70,8 @@ export async function presentation(
   start: string,
   offline = false,
   includeMedia = false,
-  includeTables = false
+  includeTables = false,
+  limits: ReadonlyMap<string, number> = new Map()
 ) {
   const g = store.graph,
     page = store.state.currentPageId,
@@ -151,6 +153,15 @@ export async function presentation(
       issue.reason = 'logic'
       try {
         const result = resolveActions(node, actions)
+        const key = offline && limits.size ? counterId(actions) : undefined
+        const limit = key ? limits.get(key) : undefined
+        if (key && limit !== undefined) {
+          const quantity = result.next.resolveVariableForNode(node.id, key)
+          if (typeof quantity === 'number' && quantity > limit) {
+            omissions.pop()
+            return
+          }
+        }
         const target = destination(result, issue, node, actions)
         if (!target) return
         const link: Slide['links'][number] = { ...target, x, y, w, h }

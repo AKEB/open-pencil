@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, link, unlink, rmdir } from 'node:fs/promises'
 
 import * as v from 'valibot'
 
@@ -29,8 +29,8 @@ const receipt = v.strictObject({
   changes: v.array(field),
   result: hash
 })
-const exclusive = { flag: 'wx', mode: 0o600 }
-export async function recordMerge(output, inputs, selected, review, bytes) {
+const exclusive = { flag: 'wx', mode: 0o600, flush: true }
+export async function recordMerge(output, inputs, selected, review, bytes, readLatest) {
   if (!output.endsWith('.fig') || review.conflicts.length) throw new Error('Unresolved review')
   const path = output + '.history/'
   const data = v.parse(receipt, {
@@ -42,9 +42,35 @@ export async function recordMerge(output, inputs, selected, review, bytes) {
     result: digest(bytes)
   })
   await mkdir(path, { mode: 0o700 })
-  await writeFile(path + 'before.fig', inputs[1], exclusive)
-  await writeFile(path + 'review.json', JSON.stringify(data, null, 2), exclusive)
-  await writeFile(output, bytes, exclusive)
+  // The exclusive history directory serializes reviewers targeting this output.
+  const pending = path + 'pending.fig'
+  let published = false
+  try {
+    await writeFile(path + 'before.fig', inputs[1], exclusive)
+    await writeFile(path + 'review.json', JSON.stringify(data, null, 2), exclusive)
+    await writeFile(pending, bytes, exclusive)
+    if (readLatest) {
+      const latest = (await readLatest()).map(digest)
+      if (latest.length !== 3 || latest.some((h, i) => h !== data.hashes[i]))
+        throw new Error('Inputs changed during review')
+    }
+    await link(pending, output)
+    published = true
+  } finally {
+    const remove = async (name) => {
+      try {
+        await unlink(name)
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error
+      }
+    }
+    await remove(pending)
+    if (!published) {
+      await remove(path + 'before.fig')
+      await remove(path + 'review.json')
+      await rmdir(path)
+    }
+  }
 }
 async function checked(file) {
   if (!file.endsWith('.fig')) throw new Error('Expected reviewed .fig')

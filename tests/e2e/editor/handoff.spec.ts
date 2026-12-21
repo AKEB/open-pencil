@@ -144,7 +144,11 @@ test('a viewer can inspect across pages, navigate children and export without ed
   await byId('mode-inspect').click()
   await byId('handoff-child').selectOption(instance)
   await byId('handoff-main').click()
-  await expect(byId('dev-inspect').getByText('Primary button', { exact: true })).toBeVisible()
+  await expect(
+    byId('dev-inspect')
+      .getByRole('strong')
+      .filter({ hasText: /^Primary button$/ })
+  ).toBeVisible()
   await byId('dev-inspect')
     .getByRole('button', { name: /Return/ })
     .click()

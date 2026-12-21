@@ -14,7 +14,7 @@ import DiscussionReview from './DiscussionReview.vue'
 const { id, ru } = defineProps<{ ru: boolean; id?: string }>()
 const store = useEditorStore()
 const comments = useComments()
-const threads = computed(() => comments.threads.value.filter((t) => t.nodeId === id))
+const threads = computed(() => comments.threads.value.filter((t) => !t.deleted && t.nodeId === id))
 const canWrite = computed(() => handoffProfile(store.state).annotate)
 const groups = computed(() => {
   void store.state.sceneVersion
@@ -291,7 +291,7 @@ function post() {
           @click="comments.focusThread(thread.id)"
         >
           {{ thread.resolved ? '✓ ' : '' }}{{ thread.author }} · {{ thread.text }} ({{
-            thread.replies.length
+            thread.replies.filter((reply) => !reply.deleted).length
           }})
         </button>
         <DiscussionReview

@@ -36,12 +36,15 @@ function attributes(style: string) {
   return { weight: style.startsWith('Bold') ? 700 : 400, italic: style.endsWith('Italic'), style }
 }
 let ready: Promise<HostFontFamily[]> | undefined
+let revision = 0
 
 /** The authenticated same-origin service is opt-in. Never persist a font or a credential here. */
-export function teamFonts(): Promise<HostFontFamily[]> {
-  if (ready) return ready
+export function teamFonts(refresh = false): Promise<HostFontFamily[]> {
+  if (ready && !refresh) return ready
+  const request = ++revision
   ready = catalog()
     .then((entries) => {
+      if (request !== revision) return []
       const families = new Set(entries.map((entry) => entry.family))
       const result = [...families].map((family) => ({
         family,
@@ -52,7 +55,10 @@ export function teamFonts(): Promise<HostFontFamily[]> {
       fontManager.setHostFontCatalog(result)
       return result
     })
-    .catch(() => [])
+    .catch(() => {
+      if (request === revision) fontManager.setHostFontCatalog([])
+      return []
+    })
   fontManager.setHostFontLoader(async (family, style = 'Regular') => {
     if (!family.startsWith('Team · ')) return null
     // Recheck membership before each new face, even if the picker was opened earlier.
@@ -73,10 +79,12 @@ export function teamFonts(): Promise<HostFontFamily[]> {
     const hash = bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
     if (hash !== entry.id) return null
     const face = attributes(style)
+    if (request !== revision) return null
     const loaded = await new FontFace(family, bytes, {
       weight: String(face.weight),
       style: face.italic ? 'italic' : 'normal'
     }).load()
+    if (request !== revision) return null
     document.fonts.add(loaded)
     return bytes
   })

@@ -7,11 +7,7 @@ import { encode, toUint8Array } from 'js-base64'
 import { repoPath } from '@open-pencil/test-support/paths'
 
 import { expect, test } from '#tests/e2e/fixtures'
-import { consultation } from '#tests/helpers/consultation'
-import { showExternalVideo } from '#tests/helpers/external-video'
 import { setupHandoff } from '#tests/helpers/handoff'
-import { demoDeck } from '#tests/helpers/slide-demo'
-import { slidePhoto } from '#tests/helpers/slide-photo'
 
 const { editor, id, drop, inspect } = setupHandoff()
 
@@ -100,6 +96,13 @@ test('B11 and B14 · move a note, compare a clean export and a changed screen', 
   })
   await expect(output).toContainText('100.00%')
   await expect(id('layer-difference').filter({ hasText: 'Continue' })).toBeVisible()
+  await page.getByText(/Choose areas|Выбрать области/).click()
+  await id('diff-find').fill('Continue')
+  await id('diff-area').first().check()
+  await id('diff-run').click()
+  await expect(output).toContainText(/Areas|Области/)
+  await expect(id('layer-difference')).toHaveCount(1)
+  await expect(id('layer-difference')).toContainText('Continue')
 })
 test('B11 · reviewer can overlay two synchronized views and vary opacity', async () => {
   await id('mode-inspect').click()
@@ -243,6 +246,12 @@ test('B21 · offline booking changes rooms at three guests and restart resets th
     .locator('summary')
     .filter({ hasText: /Share flow|Передать сценарий/ })
     .click()
+  await id('offline-maximum').fill('1')
+  await id('prototype-html').click()
+  await expect(
+    page.getByText(/Enter a whole number of at least 2|Укажите целое число от 2/)
+  ).toBeVisible()
+  await id('offline-maximum').fill('3')
   page.once('dialog', (d) => d.accept())
   const [file] = await Promise.all([page.waitForEvent('download'), id('prototype-html').click()])
   const viewer = await browser.newPage({ offline: true })
@@ -263,6 +272,8 @@ test('B21 · offline booking changes rooms at three guests and restart resets th
   await tap(310, 250)
   const three = await src()
   expect(three === start).toBe(false)
+  await tap(310, 250)
+  expect((await src()) === three).toBe(true)
   await tap(160, 460)
   expect([start, three, small].includes(await src())).toBe(false)
   await tap(160, 460)
@@ -569,32 +580,3 @@ test('B101 · before travelling a speaker saves a deck, disconnects and presents
     await offline.close()
   }
 })
-
-test('B114 · a speaker demonstrates a linked checkout and returns to the same slide before going forward', async () => {
-  await drop(await demoDeck(), 'Demo.fig')
-  const deck = id('deck')
-  await deck.getByText('Speaker notes', { exact: true }).click()
-  await deck.getByLabel('Linked flow').selectOption({ label: 'Checkout' })
-  await deck.getByText('Present slides').click()
-  const audience = id('audience')
-  await audience.getByText('Run demo').click()
-  const player = id('prototype-player')
-  await expect(player.locator('header strong')).toHaveText('Customer')
-  await player.locator('img:visible').first().click()
-  await expect(player.locator('header strong')).toHaveText('Receipt')
-  await player.getByRole('button', { name: /Close/ }).click()
-  await expect(audience.getByText('1 / 2')).toBeVisible()
-  await audience.getByText('Next').click()
-  await expect(audience.getByText('2 / 2')).toBeVisible()
-  await expect(audience.getByText('Run demo')).toHaveCount(0)
-})
-
-test('B107 · a presenter opts into one external video, pauses it and returns to slides offline', async () => {
-  await showExternalVideo({ editor, id, drop })
-})
-
-test('B109 · a presenter removes the colour on only one copy of a photo in exported slide PNGs', async () => {
-  await slidePhoto({ editor, id, drop })
-})
-
-test('B039 · correct a booking date and confirm once', () => consultation(editor.page))

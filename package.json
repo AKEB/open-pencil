@@ -1,6 +1,6 @@
 {
   "name": "open-pencil-app",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "private": true,
   "license": "MIT",
   "workspaces": [
@@ -79,6 +79,7 @@
     "cloud:dev:down": "bun tools/dev/cloud/src/index.ts down",
     "build": "bun run build:packages && bun run lint && vite build",
     "build:cloud": "vite build --mode cloud",
+    "build:mglabs-studio": "bun mglabs/studio.mjs",
     "build:mglabs-cloud": "bun mglabs/supply.mjs && bun test packages/cloud/tests/runtime/node/proxy-landing.test.ts && bun run build:cloud",
     "build:metrics": "vite build --mode metrics",
     "preview": "vite preview",

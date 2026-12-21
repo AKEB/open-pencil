@@ -226,7 +226,16 @@ test('two page owners resolve a common component, inspect the decision and resto
   try {
     const file = join(dir, 'accepted.fig')
     const saved = join(dir, 'restored.fig')
-    await recordMerge(file, [base, main, branch], choices, result, merged)
+    const submit = (latest) =>
+      recordMerge(file, [base, main, branch], choices, result, merged, async () => [
+        base,
+        latest,
+        branch
+      ])
+    await expect(submit(branch)).rejects.toThrow('Inputs changed')
+    await expect(readFile(file)).rejects.toThrow()
+    const attempts = await Promise.allSettled([submit(main), submit(main)])
+    expect(attempts.filter((a) => a.status === 'fulfilled')).toHaveLength(1)
     const report = await inspectMerge(file)
     expect(report.choices).toEqual(choices)
     expect(report.changes).toContainEqual({ id: second.id, field: 'name' })

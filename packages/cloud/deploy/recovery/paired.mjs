@@ -33,13 +33,17 @@ const db = (name, user = 'postgres', password = read('pw')) =>
   })
 const credentials = { accessKeyId: 'drill', secretAccessKey: read('s3pw') }
 const endpoint = 'http://127.0.0.1:8395'
-const s3 = new S3Client({
-  endpoint,
-  credentials,
-  forcePathStyle: true,
-  region: 'us-east-1',
-  requestChecksumCalculation: 'WHEN_REQUIRED'
-})
+const secondary = 'http://127.0.0.1:8396'
+const connectStore = (address) =>
+  new S3Client({
+    endpoint: address,
+    credentials,
+    forcePathStyle: true,
+    region: 'us-east-1',
+    requestChecksumCalculation: 'WHEN_REQUIRED'
+  })
+const origin = connectStore(endpoint)
+const s3 = connectStore(secondary)
 const source = db('drill78')
 const target = db('restored')
 const owner = 'drill-owner',
@@ -53,7 +57,7 @@ function service(database, bucket) {
   return createDocumentService(
     database,
     createS3ObjectStore({
-      s3Endpoint: endpoint,
+      s3Endpoint: bucket === copy ? secondary : endpoint,
       s3Region: 'us-east-1',
       s3ForcePathStyle: true,
       s3Bucket: bucket,
@@ -92,7 +96,7 @@ async function* listKeys() {
 }
 async function get(Bucket, Key) {
   try {
-    const result = await s3.send(new GetObjectCommand({ Bucket, Key }))
+    const result = await (Bucket === copy ? s3 : origin).send(new GetObjectCommand({ Bucket, Key }))
     return await result.Body.transformToByteArray()
   } catch (error) {
     if (error.name === 'NoSuchKey') return undefined
@@ -226,6 +230,23 @@ async function drill(fd) {
   const archived = await archiveToDisk(rows, fd)
   const expected = (await api.download(owner, doc.id)).checksum
   await source.destroy()
+  const fixture = process.argv[5]
+  assert.match(fixture, /^[a-f0-9]{64}$/)
+  assert.equal(
+    execFileSync('podman', [
+      'inspect',
+      '--format',
+      '{{index .Config.Labels "mglabs.fixture"}}',
+      fixture
+    ])
+      .toString()
+      .trim(),
+    'source150'
+  )
+  execFileSync('podman', ['stop', '-t', '1', fixture])
+  const offlineTimeoutMs = 3000
+  await assert.rejects(fetch(endpoint, { signal: AbortSignal.timeout(offlineTimeoutMs) }))
+  log({ sourceOffline: true })
   const started = Date.now()
   run('createdb', '-U', 'postgres', 'restored')
   run('pg_restore', '--exit-on-error', '-U', 'postgres', '-d', 'restored', '/tmp/paired.dump')
@@ -289,7 +310,8 @@ try {
   if (mode === 'init') {
     await migrateCloudDatabase(source)
     await migrateServicesDatabase(source)
-    for (const Bucket of [original, copy]) await s3.send(new CreateBucketCommand({ Bucket }))
+    await origin.send(new CreateBucketCommand({ Bucket: original }))
+    await s3.send(new CreateBucketCommand({ Bucket: copy }))
     log({ ready: true })
   } else if (mode === 'restore') {
     const path = join(dir, 'objects-' + randomUUID())
@@ -302,6 +324,7 @@ try {
     }
   } else throw new Error('Use paired.sh')
 } finally {
+  origin.destroy()
   s3.destroy()
   await source.destroy()
   await target.destroy()

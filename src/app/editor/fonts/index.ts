@@ -138,6 +138,7 @@ function watchInstalledFonts() {
   }
   if (!IS_BROWSER) return
   useEventListener(window, 'focus', () => {
+    if (teamEnabled) void teamFonts(true).then(installedFontsChanged)
     if (fontManager.localAccessState() !== 'granted') return
     void fontManager.refreshLocalFonts().then((changed) => {
       if (changed) installedFontsChanged()

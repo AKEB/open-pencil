@@ -1,4 +1,5 @@
 // Explicit conversion only. Refuse to write lossy conversions without acknowledgement.
+import { createHash } from 'node:crypto'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate'
@@ -503,17 +504,29 @@ if (import.meta.main) {
     check(!metrics, 'Unknown option')
     result = exporting ? penpotExport(await parseFigFile(bytes.buffer), 'Design') : read(bytes)
   }
+  const approval = createHash('sha256')
+    .update(bytes)
+    .update(JSON.stringify([source, out, metrics, result.warnings]))
+    .digest('hex')
   process.stdout.write(
     String(
       JSON.stringify({
+        approval,
         scope:
           'Geometry and solid fills. XD imports artboards, translated groups, simple shapes and editable text. Single-line XD metrics can use local Chromium fonts with --measure-text. Sketch supports local PNG and JPEG bitmaps. Penpot supports bundled libraries and local linked components, PNG/JPEG and basic text. Sketch supports nested local symbols, clipping masks and text overrides. Other features may be lost.',
         warnings: result.warnings
       })
     ) + '\n'
   )
-  check(allow === '--geometry-only', 'Review limitations and opt in with --geometry-only')
-  await writeFile(out, exporting ? result.bytes : await exportFigFile(result.graph), { flag: 'wx' })
+  if (allow !== '--preview') {
+    check(
+      allow === '--geometry-only' || allow === '--accept=' + approval,
+      'Review this conversion with --preview and use --accept=<approval> or explicitly allow --geometry-only'
+    )
+    await writeFile(out, exporting ? result.bytes : await exportFigFile(result.graph), {
+      flag: 'wx'
+    })
+  }
 }
 
 // Text attributes follow @sketch-hq/sketch-file-format-ts 6.5.0, StringAttribute.

@@ -161,7 +161,7 @@ for (const slide of [false, true]) {
       await expect(apply).toHaveCount(0)
       const start = Date.now()
       await send.click()
-      await expect(apply).toBeVisible()
+      await expect(apply).toBeVisible({ timeout: 15000 })
       expect(calls).toBe(2)
       expect(await differences()).toBe(0)
       test

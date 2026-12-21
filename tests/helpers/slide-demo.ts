@@ -4,7 +4,8 @@ export async function demoDeck(brokenLink = true) {
   const { initCodec } = await import('@open-pencil/kiwi/fig/codec')
   await initCodec()
   const bytes = await editableDeck(
-    ['Demo', 'Discussion'].map((after) => ({ before: after, after, id: after }))
+    ['Demo', 'Discussion'].map((after) => ({ before: after, after, id: after })),
+    { notes: ['Speaker confidential 124', 'Speaker confidential 258'] }
   )
   const graph = await parseFigFile(bytes.slice().buffer)
   const page = graph.getPages()[0].id

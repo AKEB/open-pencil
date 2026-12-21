@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { testApp } from './revision-context'
+import { alice, testApp } from './revision-context'
 
 test('two windows cannot silently overwrite a brief or attach it to a newer design than the one reviewed', async () => {
   const c = await testApp()
@@ -39,6 +39,64 @@ test('two windows cannot silently overwrite a brief or attach it to a newer desi
       history: []
     })
     expect((await save('  ', history[0].id, latest)).status).toBe(400)
+  } finally {
+    await c.runtime.close()
+  }
+})
+
+test('163 | restore the approved brief without rolling back the design or restoring a revoked reviewer', async () => {
+  const reviewer = { userId: 'dev', email: 'dev@example.org', name: 'Developer' }
+  let acting = alice
+  const c = await testApp({ actor: () => acting })
+  try {
+    const { documentId } = c
+    const endpoint = '/api/v1/documents/' + documentId + '/requirements?layer=1%3A9'
+    const save = (text: string, base: string | null, design: string) =>
+      c.app.request(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text, base, design })
+      })
+    const before = await c.save()
+    const approved = 'Delivery is free'
+    const next = 'Delivery costs 10'
+    const first = await save(approved, null, before)
+    expect(first.status).toBe(200)
+    const original = (await first.json()).history[0]
+    const design = await c.save()
+    const second = await save(next, original.id, design)
+    expect(second.status).toBe(200)
+    const latest = (await second.json()).history[0]
+    await c.runtime.database
+      .insertInto('documentGrant')
+      .values({
+        id: crypto.randomUUID(),
+        documentId,
+        userId: reviewer.userId,
+        permission: 'view',
+        createdBy: alice.userId
+      })
+      .execute()
+    acting = reviewer
+    expect((await c.app.request(endpoint)).status).toBe(200)
+    expect((await save(approved, latest.id, design)).status).toBe(403)
+    acting = alice
+    expect((await save(approved, original.id, design)).status).toBe(409)
+    expect((await save(approved, latest.id, before)).status).toBe(409)
+    const restored = await save(original.text, latest.id, design)
+    expect(restored.status).toBe(200)
+    acting = reviewer
+    const result = await (await c.app.request(endpoint)).json()
+    expect(result.design).toBe(design)
+    expect(result.history).toHaveLength(3)
+    expect(result.history[0]).toMatchObject({ text: approved, design })
+    expect(result.history[0].id).not.toBe(original.id)
+    expect(result.history.slice(1)).toEqual([latest, original])
+    acting = alice
+    await c.api.sharing.revokeGrant({ params: { documentId, userId: reviewer.userId } })
+    acting = reviewer
+    expect((await c.app.request(endpoint)).status).toBe(404)
+    expect((await save(next, result.history[0].id, design)).status).toBe(404)
   } finally {
     await c.runtime.close()
   }

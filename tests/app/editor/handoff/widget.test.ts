@@ -8,6 +8,7 @@ import { widgetForTask } from '@/app/editor/handoff/custom-widget'
 import { inspectWidget, dimensions } from '@/app/editor/handoff/inspector-widget'
 import {
   verifiedCatalog,
+  approvedTeamWidget,
   updateSubscription,
   subscriptions
 } from '@/app/editor/handoff/widget-catalog'
@@ -52,11 +53,19 @@ test('a publisher upgrades a signed inspector, requires fresh consent, and revok
   }
   const v1 = await publish(1)
   const before = await verifiedCatalog(v1, key, '[]')
+  const team = { name: 'area@1', content: JSON.stringify(manifest) }
+  expect(approvedTeamWidget(before, team)).toBe(true)
+  expect(approvedTeamWidget(before, { ...team, name: 'area@2' })).toBe(false)
+  expect(
+    approvedTeamWidget(before, { ...team, content: widgetForTask('Покажи отношение сторон') })
+  ).toBe(false)
+  expect(approvedTeamWidget(before, { ...team, content: 'bad' })).toBe(false)
   const approved = updateSubscription(before, null, 'area', true)
   expect(subscriptions(before, approved)).toHaveLength(1)
   const next = await verifiedCatalog(await publish(2), key, '["area@1"]')
   expect(subscriptions(next, approved)).toHaveLength(0)
   const denied = await verifiedCatalog(v1, key, '["area@1"]')
+  expect(approvedTeamWidget(denied, team)).toBe(false)
   expect(() => updateSubscription(denied, approved, 'area', true)).toThrow()
   await expect(verifiedCatalog(v1.replace('Area', 'Other'), key, '[]')).rejects.toThrow()
   const graph = new SceneGraph()
