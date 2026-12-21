@@ -28,7 +28,7 @@ const patchSchema = v.pipe(
       v.array(
         v.strictObject({
           op: v.pipe(v.string(), v.toLowerCase()),
-          path: v.string(),
+          path: v.optional(v.string()),
           value: v.optional(v.unknown())
         })
       ),
@@ -48,17 +48,24 @@ function result(data: unknown) {
     headers: { 'Content-Type': media, 'Cache-Control': 'no-store' }
   })
 }
+const replacementsSchema = v.strictObject({
+  active: v.optional(v.boolean()),
+  roles: v.optional(v.pipe(v.array(v.strictObject({ value: v.string() })), v.maxLength(100)))
+})
 function userUpdate(input: v.InferOutput<typeof patchSchema>) {
   const update: { active?: boolean; roles?: string[] } = {}
   for (const { op, path, value } of input.Operations) {
     if (op !== 'replace') throw new InvalidChangeError()
-    if (path === 'active' && update.active === undefined)
-      update.active = v.parse(v.boolean(), value)
-    else if (path === 'roles' && !update.roles)
-      update.roles = v
-        .parse(v.pipe(v.array(v.strictObject({ value: v.string() })), v.maxLength(100)), value)
-        .map((item) => item.value)
-    else throw new InvalidChangeError()
+    const next = v.parse(replacementsSchema, path === undefined ? value : { [path]: value })
+    if (!Object.keys(next).length || value === undefined) throw new InvalidChangeError()
+    if (next.active !== undefined) {
+      if (update.active !== undefined) throw new InvalidChangeError()
+      update.active = next.active
+    }
+    if (next.roles) {
+      if (update.roles) throw new InvalidChangeError()
+      update.roles = next.roles.map((item) => item.value)
+    }
   }
   return update
 }
@@ -76,7 +83,7 @@ export function scimDirectory(
     const status = await checkOperatorKey(readSecret, c.req.header('authorization'))
     if (status !== 200) return errorResponse(status)
     if (
-      c.req.method === 'PATCH' &&
+      (c.req.method === 'PATCH' || (c.req.method === 'POST' && c.req.path.endsWith('/Users'))) &&
       !/^application\/(scim\+)?json(?:;|$)/i.test(c.req.header('content-type') ?? '')
     )
       return errorResponse(415)
@@ -103,11 +110,31 @@ export function scimDirectory(
       )
     )
   })
+  app.post('/Users', async (c) => {
+    const user = await directory.create(await c.req.json().catch(() => null))
+    return new Response(JSON.stringify(user), {
+      status: 201,
+      headers: {
+        'Content-Type': media,
+        'Cache-Control': 'no-store',
+        Location: '/scim/v2/Users/' + user.id
+      }
+    })
+  })
   app.get('/Users', async (c) => {
     const login = /^userName eq "([a-z0-9][a-z0-9_.@-]{0,127})"$/i
       .exec(c.req.query('filter') ?? '')?.[1]
       ?.toLowerCase()
     if (!login) return errorResponse(400)
+    const startIndex = Number(c.req.query('startIndex') ?? 1)
+    const count = Number(c.req.query('count') ?? 1)
+    if (
+      !Number.isSafeInteger(startIndex) ||
+      startIndex < 1 ||
+      !Number.isSafeInteger(count) ||
+      count < 0
+    )
+      return errorResponse(400)
     const resources = []
     try {
       resources.push(await directory.read({ login }))
@@ -117,14 +144,40 @@ export function scimDirectory(
     return result({
       schemas: [messages + 'ListResponse'],
       totalResults: resources.length,
-      startIndex: 1,
-      itemsPerPage: resources.length,
-      Resources: resources
+      startIndex,
+      itemsPerPage: startIndex === 1 && count > 0 ? resources.length : 0,
+      Resources: startIndex === 1 && count > 0 ? resources : []
     })
   })
   app.get('/Users/:id', async (c) =>
     result(await directory.read({ id: v.parse(uuidSchema, c.req.param('id')) }))
   )
+  app.get('/Groups', async (c) => {
+    const filter = c.req.query('filter')
+    const name = /^displayName eq "([^"]{1,128})"$/i.exec(filter ?? '')?.[1]
+    if (filter !== undefined && !name) return errorResponse(400)
+    const startIndex = Number(c.req.query('startIndex') ?? 1)
+    const count = Number(c.req.query('count') ?? 20)
+    if (
+      !Number.isSafeInteger(startIndex) ||
+      startIndex < 1 ||
+      !Number.isSafeInteger(count) ||
+      count < 0 ||
+      count > 100
+    )
+      return errorResponse(400)
+    const matches = rules.filter((rule) => !name || rule.value === name)
+    const resources = []
+    for (const rule of matches.slice(startIndex - 1, startIndex - 1 + count))
+      resources.push(await directory.group(rule.workspaceId))
+    return result({
+      schemas: [messages + 'ListResponse'],
+      totalResults: matches.length,
+      startIndex,
+      itemsPerPage: resources.length,
+      Resources: resources
+    })
+  })
   app.get('/Groups/:id', async (c) =>
     result(await directory.group(v.parse(uuidSchema, c.req.param('id'))))
   )
@@ -142,6 +195,7 @@ export function scimDirectory(
     if (Operations.length !== 1 || !operation || !['add', 'remove'].includes(operation.op))
       return errorResponse(400)
     const { op, path, value } = operation
+    if (!path) return errorResponse(400)
     const member =
       op === 'remove' && value === undefined
         ? /^members\[value eq "([^"]+)"\]$/i.exec(path)?.[1]

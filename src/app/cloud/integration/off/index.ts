@@ -6,6 +6,7 @@ import type { CloudServicesClient } from '@open-pencil/cloud/client'
 import type { CloudAIWorkspace } from '@/app/cloud/ai/access'
 import type { HomeCloudWorkspace } from '@/app/cloud/home'
 import type { CloudAccount } from '@/app/cloud/servers/store'
+import type { cloudHandoff as enabledHandoff } from '@/app/cloud/versions/handoff'
 import type { EditorStore } from '@/app/editor/session'
 import type { SaveDestination, SaveFailure } from '@/app/storage/save-to/model'
 
@@ -121,8 +122,6 @@ export function useHomeCloud() {
   }
 }
 
-export function cloudHandoff(
-  _store: EditorStore
-): ReturnType<typeof import('@/app/cloud/versions/handoff').cloudHandoff> {
+export function cloudHandoff(_store: EditorStore): ReturnType<typeof enabledHandoff> {
   return null
 }

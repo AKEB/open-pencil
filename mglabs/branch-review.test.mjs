@@ -9,6 +9,31 @@ import { SceneGraph } from '@open-pencil/scene-graph'
 
 import { review, mergeReviewed } from './branch-review.mjs'
 import { recordMerge, restoreMerge, inspectMerge } from './merge-history.mjs'
+test('moving an offer keeps the other author’s price and rejects a stale destination', async () => {
+  await initCodec()
+  const graph = new SceneGraph()
+  const page = graph.getPages()[0]
+  const left = graph.createNode('FRAME', page.id, { name: 'Draft' })
+  const right = graph.createNode('FRAME', page.id, { name: 'Published' })
+  const price = graph.createNode('TEXT', left.id, { text: '10' })
+  const bytes = await exportFigFile(graph)
+  const [base, main, branch] = await Promise.all(
+    [1, 2, 3].map(() => parseFigFile(bytes.slice().buffer))
+  )
+  main.updateNode(price.id, { text: '12' })
+  branch.insertChildAt(price.id, right.id, 0)
+  branch.updateNode(price.id, { x: 15 })
+  const pick = review(base, main, branch)
+  expect(pick.conflicts).toEqual([])
+  const fresh = await parseFigFile(
+    (await mergeReviewed(await exportFigFile(main), pick)).slice().buffer
+  )
+  expect(fresh.getNode(price.id)).toMatchObject({ text: '12', parentId: right.id, x: 15 })
+  expect(fresh.getChildren(left.id)).toHaveLength(0)
+  main.createNode('TEXT', right.id, { text: 'sold' })
+  expect(review(base, main, branch).conflicts.length).toBeGreaterThan(0)
+  await expect(mergeReviewed(await exportFigFile(main), pick)).rejects.toThrow('Stale')
+})
 test('a reviewer keeps one author’s colour and another’s size, and must explicitly resolve a conflicting width or deletion', async () => {
   await initCodec()
   const graph = new SceneGraph()

@@ -32,6 +32,7 @@ import type { Kysely, Transaction } from 'kysely'
 
 import { announceVersions, keepRevision } from './checkpoint'
 import { historyStart } from './history'
+import { saveCheckpoint } from './name-version'
 
 const DEFAULT_PAGE_SIZE = 50
 const MAXIMUM_PAGE_SIZE = 100
@@ -325,26 +326,7 @@ export function createDocumentVersionService(
       const { document } = await openHistory(userId, documentId, true)
       const revisionId = document.currentRevisionId
       if (!revisionId) throw new DocumentNotFoundError()
-      const description = input.description || null
-      await database
-        .insertInto('documentVersion')
-        .values({
-          id: crypto.randomUUID(),
-          documentId,
-          revisionId,
-          kind: 'named',
-          name: input.name,
-          publishedBy: userId,
-          description,
-          createdBy: userId,
-          restoredFromVersionId: null
-        })
-        .onConflict((conflict) =>
-          conflict
-            .column('revisionId')
-            .doUpdateSet({ kind: 'named', name: input.name, description, publishedBy: userId })
-        )
-        .execute()
+      await saveCheckpoint(database, userId, documentId, revisionId, input)
       announceVersions(options.onVersionsChanged, documentId)
       const row = await versions()
         .where('documentVersion.revisionId', '=', revisionId)

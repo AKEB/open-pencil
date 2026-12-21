@@ -3,6 +3,8 @@ import { describe, expect, test } from 'bun:test'
 import { imageCommitBatches, uploadCloudImages } from '#cloud/client'
 import { CLOUD_API_MAX_BODY_BYTES, CLOUD_MAX_DOCUMENT_IMAGES } from '#cloud/contract'
 
+import { expectDefined } from '@open-pencil/test-support/assert'
+
 describe('image commit batches', () => {
   test('keep every commit under the server’s body limit, in order', () => {
     // The most a save may add: every image a multipart upload with long ETags.
@@ -42,7 +44,7 @@ test('a large save commits each image batch before asking for the next one', asy
   let requested = 0
   await uploadCloudImages({
     documentId: 'doc',
-    images: [...images, images[0]!],
+    images: [...images, expectDefined(images[0])],
     objectFetch: async () => new Response(null),
     cloud: {
       async requestImageUploads(_, input) {
@@ -62,7 +64,7 @@ test('a large save commits each image batch before asking for the next one', asy
         }))
       },
       async commitImageUploads(_, uploads) {
-        committed.push(...uploads.map((upload) => upload.checksum))
+        for (const upload of uploads) committed.push(upload.checksum)
       }
     }
   })

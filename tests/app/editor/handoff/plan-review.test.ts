@@ -35,3 +35,23 @@ test('a product manager reviews a booking brief, corrects a date field and cance
   expect(() => reviewPlan(draft.replace('Day', '<script>'), validate)).toThrow()
   expect(graph.getChildren(page).map((n) => n.id)).toEqual(before)
 })
+
+test('approved product components retain visible hierarchy and spacing without sharing master metadata or hidden options', () => {
+  const { graph, state } = createEditor()
+  const root = graph.createNode('FRAME', state.currentPageId, {
+    layoutMode: 'VERTICAL',
+    itemSpacing: 16
+  })
+  const master = graph.createNode('COMPONENT', state.currentPageId, { name: 'Card' })
+  graph.createNode('TEXT', master.id, { text: 'Coffee' })
+  graph.createNode('TEXT', master.id, { text: 'wholesale', visible: false })
+  graph.createInstance(master.id, root.id)
+  const json = captureScreen(graph, state.currentPageId, [root.id])
+  expect(JSON.parse(json)).toMatchObject({
+    layout: 'VERTICAL',
+    gap: 16,
+    children: [{ type: 'INSTANCE', children: [{ text: 'Coffee' }] }]
+  })
+  expect(json).not.toContain('wholesale')
+  expect(json).not.toContain(master.id)
+})

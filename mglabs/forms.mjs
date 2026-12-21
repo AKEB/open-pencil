@@ -8,8 +8,10 @@ import * as v from 'valibot'
 import { calendarDay, parseOrder } from '../src/app/editor/handoff/order-form.ts'
 import { deckTheme } from '../src/app/editor/handoff/palette.ts'
 import { formCredential } from './credentials.mjs'
+import { catalogRoute, validCart } from './forms/catalog.mjs'
 import { authorizeForm, issueFormProof, proofField } from './forms/proof.mjs'
 import { hosting } from './hosting.mjs'
+import { lifetimeGate } from './link-policy.mjs'
 
 const id = v.pipe(v.string(), v.regex(/^[a-z0-9-]{1,48}$/))
 export const settings = v.strictObject({
@@ -18,6 +20,7 @@ export const settings = v.strictObject({
   release: id,
   enabled: v.boolean(),
   acceptOrders: v.boolean(),
+  publishedAt: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
   expiresAt: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
   payload: v.optional(id),
   theme: v.optional(
@@ -131,6 +134,12 @@ export function forms(file, read, credential, origin) {
   }
   token()
   const db = new Database(file)
+  const policyPath =
+    credential && typeof credential === 'object'
+      ? credential.env.MGLABS_LINK_POLICY_TOML
+      : process.env.MGLABS_LINK_POLICY_TOML
+  const eligible = lifetimeGate(db, policyPath)
+
   db.run('CREATE TABLE IF NOT EXISTS releases(scope TEXT PRIMARY KEY, blueprint TEXT NOT NULL)')
   db.run(
     'CREATE TABLE IF NOT EXISTS orders(scope TEXT NOT NULL, submitted TEXT NOT NULL, data TEXT NOT NULL)'
@@ -183,6 +192,7 @@ export function forms(file, read, credential, origin) {
     const state = v.parse(settings, config)
     if (!live(state) || identity !== state.project + '/' + state.mode) return response(404)
     const scope = identity + '/' + state.release
+    if (!eligible(scope, state.publishedAt !== undefined, state.publishedAt)) return response(404)
     const spec = parseOrder(plan)
     if (!publish(scope, JSON.stringify(state.theme ? { spec, theme: state.theme } : spec)))
       return response(409, 'Release changed')
@@ -190,6 +200,10 @@ export function forms(file, read, credential, origin) {
     const url = new URL(request.url)
     if (url.origin !== origin) return response(403)
     const action = '/orders/' + state.release
+    const shop =
+      method === 'GET' && spec.products ? catalogRoute(url, spec, state.release) : undefined
+    if (shop === null) return response(404)
+    if (shop?.html) return page(shop.html, state.theme)
     const fields = spec.fields
       .map(
         (label, i) =>
@@ -197,12 +211,14 @@ export function forms(file, read, credential, origin) {
           label.replaceAll('&', '&amp;') +
           ' <input name="f' +
           i +
-          (spec.dateField === label
-            ? '" type="date" max="9999-12-31" required></label></p>'
-            : '" maxlength="200" required></label></p>')
+          (i === 0 && shop?.checkout
+            ? '" readonly value="' + escapeHTML(shop.checkout) + '"></label></p>'
+            : (spec.dateField === label
+              ? '" type="date" max="9999-12-31" required></label></p>'
+              : '" maxlength="200" required></label></p>'))
       )
       .join('')
-    if (method === 'GET' && url.pathname === '/') {
+    if (method === 'GET' && (url.pathname === '/' || shop?.checkout)) {
       const submission = crypto.randomUUID()
       const { header, proof } = issueFormProof(request, token(), scope, submission)
       const html =
@@ -253,6 +269,7 @@ export function forms(file, read, credential, origin) {
     const values = spec.fields.map((_, i) => body.get('f' + i)?.trim())
     if (body.size !== values.length || !values.every((value) => value && value.length <= 200))
       return response(400)
+    if (spec.products && !validCart(spec.products, values[0])) return response(400)
     if (spec.dateField && !calendarDay(values[spec.fields.indexOf(spec.dateField)]))
       return response(400)
     return finalize({ state, spec, scope, submission, confirmation, values, secret, browserProof })
@@ -272,6 +289,7 @@ export function forms(file, read, credential, origin) {
       return response(409, 'Release changed')
     const current = v.parse(settings, fresh.config)
     if (
+      !eligible(scope) ||
       !live(current) ||
       !current.acceptOrders ||
       current.project + '/' + current.mode + '/' + current.release !== scope

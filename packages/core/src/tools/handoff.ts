@@ -1,16 +1,17 @@
 import * as v from 'valibot'
 
+import type { SceneNode } from '@open-pencil/scene-graph'
 import { prototypeActions } from '@open-pencil/scene-graph/transfer'
 
 import { graphOf } from '#core/figma-api/graph'
 import { defineTool } from '#core/tools/schema'
 
-const annotation = v.pipe(
+const annotationSchema = v.pipe(
   v.string(),
   v.parseJson(),
   v.object({ text: v.string(), category: v.string(), pins: v.array(v.string()) })
 )
-const native = v.object({ label: v.optional(v.string()), labelV2: v.optional(v.string()) })
+const nativeSchema = v.object({ label: v.optional(v.string()), labelV2: v.optional(v.string()) })
 export const handoffReport = defineTool({
   name: 'handoff_report',
   description:
@@ -27,8 +28,7 @@ export const handoffReport = defineTool({
       page = figma.currentPage.id
     const rows: { id: string; name: string; type: string; value: string }[] = []
     let seen = 0
-    for (const n of g.getAllNodes()) {
-      if ((layerId && n.id !== layerId) || n.internalOnly || g.pageOf(n.id) !== page) continue
+    function visit(n: SceneNode) {
       function add(type: string, value: string) {
         if (kind && kind !== type) return
         if (seen++ >= offset && rows.length < limit)
@@ -52,15 +52,19 @@ export const handoffReport = defineTool({
       for (const action of prototypeActions(n.prototypeRules)) link(action.kind, action.target)
       for (const p of n.pluginData) {
         if (p.pluginId !== 'mglabs-handoff' || !p.key.startsWith('note:')) continue
-        const parsed = v.safeParse(annotation, p.value)
+        const parsed = v.safeParse(annotationSchema, p.value)
         if (parsed.success) add('note', parsed.output.text + ' ' + parsed.output.pins.join(', '))
       }
       const raw = n.source.fig.rawNodeFields.annotations
       if (Array.isArray(raw))
         for (const entry of raw) {
-          const parsed = v.safeParse(native, entry)
+          const parsed = v.safeParse(nativeSchema, entry)
           if (parsed.success) add('note', parsed.output.labelV2 ?? parsed.output.label ?? '')
         }
+    }
+    for (const n of g.getAllNodes()) {
+      if ((layerId && n.id !== layerId) || n.internalOnly || g.pageOf(n.id) !== page) continue
+      visit(n)
       if (seen > offset + limit) break
     }
     return { rows, nextOffset: seen > offset + limit ? offset + limit : null }

@@ -32,14 +32,32 @@ export async function offlineDeck(
   ids: string[],
   render: (id: string) => Promise<string>,
   current: () => boolean,
-  ru = false
+  ru = false,
+  demos: ReadonlyMap<string, string> = new Map()
 ) {
   if (ids.length === 0 || ids.length > 200) throw new Error('Expected 1–200 slides')
   const parts: string[] = []
+  const embeds: string[] = []
   let size = 0
   for (const id of ids) {
     if (!current()) throw new Error('Slides changed')
     const data = await render(id)
+    const demo = demos.get(id)
+    if (demo) {
+      const safe = demo
+        .replaceAll('&', '&amp;')
+        .replaceAll('"', '&quot;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+      embeds.push(
+        '<template id="flow-' +
+          parts.length +
+          '"><iframe sandbox="allow-scripts" title="Demo" srcdoc="' +
+          safe +
+          '"></iframe></template>'
+      )
+      size += safe.length
+    }
     size += data.length
     if (
       !current() ||
@@ -57,11 +75,16 @@ export async function offlineDeck(
         '">'
     )
   }
-  return `<!doctype html><html lang="${ru ? 'ru' : 'en'}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src data:;style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none';form-action 'none'"><title>${ru ? 'Презентация' : 'Presentation'}</title><style>body{background:#111;color:white;margin:0;text-align:center;font:16px system-ui}img{width:100%;height:calc(100dvh - 70px);object-fit:contain}button{font:inherit;margin:10px;padding:8px 12px}</style><main>${parts.join('')}</main><nav><button>${ru ? 'Назад' : 'Previous'}</button><output></output><button>${ru ? 'Далее' : 'Next'}</button></nav><script>
+  return `<!doctype html><html lang="${ru ? 'ru' : 'en'}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none';frame-src 'self';img-src data:;style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none';form-action 'none'"><title>${ru ? 'Презентация' : 'Presentation'}</title><style>body{background:#111;color:white;margin:0;text-align:center;font:16px system-ui}img{width:100%;height:calc(100dvh - 70px);object-fit:contain}button{font:inherit;margin:10px;padding:8px 12px}dialog{background:#111;border:0;padding:0}iframe{display:block;width:90vw;height:80vh;border:0}</style><main>${parts.join('')}</main><nav><button>${ru ? 'Назад' : 'Previous'}</button><output></output><button>${ru ? 'Далее' : 'Next'}</button><button id="openDemo" hidden>${ru ? 'Открыть демо' : 'Run demo'}</button></nav>${embeds.join('')}<dialog><button id="closeDemo">${ru ? 'Вернуться' : 'Return'}</button></dialog><script>
 const slides=document.images,[back,next]=document.querySelectorAll('button')
+const openDemo=document.getElementById('openDemo'),modal=document.querySelector('dialog')
+openDemo.onclick=()=>{const source=document.getElementById('flow-'+i);if(source){modal.append(source.content.cloneNode(true));modal.showModal()}}
+document.getElementById('closeDemo').onclick=()=>modal.close()
+modal.onclose=()=>{modal.querySelector('iframe')?.remove();openDemo.focus()}
 let i=0
 function show(n){
- if(!slides[n])return
+ if(modal.open||!slides[n])return
+ openDemo.hidden=!document.getElementById('flow-'+n)
  slides[i].hidden=true
  i=n
  slides[i].hidden=false

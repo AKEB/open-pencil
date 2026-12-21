@@ -110,3 +110,34 @@ test('a proxy streaming an oversized GitLab library cannot replace a reviewed ma
   expect(cancelled).toBe(true)
   expect(requests).toBe(1)
 })
+
+test('a repository disappears during a successful download, the unapproved bytes cannot be previewed and a second organization still serves the same repo name', async () => {
+  const active = new Set(['design', 'mobile'])
+  const client = personalLibraries(async (url, init) => {
+    const org = new Headers(init.headers).get('authorization')?.endsWith('d') ? 'design' : 'mobile'
+    const target = new URL(url)
+    if (target.pathname === '/user/repos')
+      return Response.json(
+        active.has(org)
+          ? [
+              {
+                name: 'ui',
+                owner: { login: org, type: 'Organization' },
+                permissions: { pull: true }
+              }
+            ]
+          : []
+      )
+    expect(target.pathname).toBe('/repos/' + org + '/ui/contents/kit.json')
+    if (org === 'design') active.delete(org)
+    return Response.json({ source: org })
+  })
+  for (const [org, c] of [
+    ['design', 'd'],
+    ['mobile', 'm']
+  ])
+    client.connect(org, 'github_pat_' + c.repeat(32))
+  const preview = (org: string) => client.read(org, 'ui', 1, 'a'.repeat(40), 'kit.json')
+  await expect(preview('design')).rejects.toThrow()
+  expect(JSON.parse(await preview('mobile'))).toEqual({ source: 'mobile' })
+})

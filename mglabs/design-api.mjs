@@ -43,7 +43,7 @@ function details(graph, node, maps) {
     }))
   }
 }
-function view(graph, kind, query) {
+function view(graph, kind, query, visibleOnly = false) {
   const limit = query.get('limit') ?? '50',
     after = query.get('after') ?? '0'
   if (
@@ -60,6 +60,7 @@ function view(graph, kind, query) {
     const node = pending.pop()
     if (seen.has(node.id)) throw new Error('Duplicate node')
     seen.add(node.id)
+    if (visibleOnly && (!node.visible || node.internalOnly || node.opacity === 0)) continue
     all.push(node)
     if (all.length > Number(after) + Number(limit)) break
     for (let i = node.childIds.length - 1; i >= 0; i--) {
@@ -149,17 +150,26 @@ async function update(req, dir, version, data) {
   return json({ version: version + 1 }, tag(version + 1, bytes), 201)
 }
 
-export function designAPI(dir, slug, origin, readKey, writeKey, perMinute = 60) {
+export function designAPI(
+  dir,
+  slug,
+  origin,
+  readKey,
+  writeKey,
+  perMinute = 60,
+  previewKey = undefined
+) {
   if (!/^[a-z0-9-]{1,64}$/.test(slug)) throw new Error('Invalid design name')
   const usage = new Map()
   const base = '/api/v1/designs/' + slug + '/'
-  async function route(req, url, publish) {
+  async function route(req, url, publish, preview) {
     const path = url.pathname.slice(base.length)
     const write = path === 'variables' && req.method === 'POST'
     if (write && !publish) return deny(403)
     if (!write && req.method !== 'GET') return deny(405)
     const match = /^versions\/([1-9]\d{0,8})\/(file|tree|handoff|variables|components)$/.exec(path)
     if (!match && !write && path !== 'versions') return deny(404)
+    if (preview && path !== 'versions' && match?.[2] !== 'tree') return deny(403)
     const versions = (await readdir(dir))
       .filter((n) => /^[1-9]\d{0,8}\.fig$/.test(n))
       .map((n) => Number.parseInt(n, 10))
@@ -180,12 +190,21 @@ export function designAPI(dir, slug, origin, readKey, writeKey, perMinute = 60) 
           'Content-Type': 'application/octet-stream'
         }
       })
+    return content(req, url, etag, data, version, kind, preview)
+  }
+  async function content(req, url, etag, data, version, kind, preview) {
     const required = req.headers.get('if-match')
     if (required !== null && required !== etag) return deny(412)
     const graph = await parse(data)
     if (kind === 'components') return componentList(graph, url.searchParams, etag, headers)
-    const result = kind === 'variables' ? themeData(graph) : view(graph, kind, url.searchParams)
+    const result =
+      kind === 'variables' ? themeData(graph) : view(graph, kind, url.searchParams, preview)
     return result ? json({ version, ...result }, etag) : deny(400)
+  }
+  function validKeys(keys) {
+    return (
+      new Set(keys).size === keys.length && keys.every((key) => /^[\w-]{32,128}$/.test(key ?? ''))
+    )
   }
   let busy = 0
   return async (req) => {
@@ -193,23 +212,25 @@ export function designAPI(dir, slug, origin, readKey, writeKey, perMinute = 60) 
       const url = new URL(req.url)
       if (url.origin !== origin || !url.pathname.startsWith(base)) return deny(404)
       const reader = readKey(),
-        writer = writeKey?.()
-      if (
-        reader === writer ||
-        ![reader, ...(writeKey ? [writer] : [])].every((key) => /^[\w-]{32,128}$/.test(key ?? ''))
-      )
-        return deny(503)
+        writer = writeKey?.(),
+        viewer = previewKey?.()
+      const keys = [reader, ...(writeKey ? [writer] : []), ...(previewKey ? [viewer] : [])]
+      if (!validKeys(keys)) return deny(503)
       const credential = hash(req.headers.get('authorization') ?? '')
       const publish = writer && timingSafeEqual(credential, hash('Bearer ' + writer))
-      if (!publish && !timingSafeEqual(credential, hash('Bearer ' + reader))) return deny(401)
-      const role = publish ? 'publisher' : 'reader'
+      const preview = viewer && timingSafeEqual(credential, hash('Bearer ' + viewer))
+      if (!preview && !publish && !timingSafeEqual(credential, hash('Bearer ' + reader)))
+        return deny(401)
+      let role = 'reader'
+      if (publish) role = 'publisher'
+      if (preview) role = 'preview'
       const now = Date.now()
       const hits = (usage.get(role) ?? []).filter((t) => now - t < 60000)
       if (hits.length >= perMinute || busy >= 4) return deny(429)
       usage.set(role, [...hits, now])
       busy++
       try {
-        return await route(req, url, publish)
+        return await route(req, url, publish, preview)
       } finally {
         busy--
       }
@@ -226,6 +247,16 @@ if (import.meta.main) {
   Bun.serve({
     ...server,
     maxRequestBodySize: 262144,
-    fetch: designAPI(dir, slug, origin, key(reader), writer ? key(writer) : undefined)
+    fetch: designAPI(
+      dir,
+      slug,
+      origin,
+      key(reader),
+      writer ? key(writer) : undefined,
+      60,
+      process.env.MGLABS_VISIBLE_TREE_KEY_FILE
+        ? key(process.env.MGLABS_VISIBLE_TREE_KEY_FILE)
+        : undefined
+    )
   })
 }

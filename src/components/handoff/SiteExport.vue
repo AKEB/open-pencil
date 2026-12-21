@@ -14,6 +14,7 @@ const store = useEditorStore()
 const list = ref<
   { slug: string; title: string; description: string; include: boolean; mobile: string }[]
 >([])
+const catalog = ref(false)
 const busy = ref(false),
   failed = ref(false)
 const endpoint = import.meta.env.VITE_MGLABS_SITE_ORIGIN as string | undefined
@@ -83,6 +84,7 @@ function refresh() {
   failed.value = false
   published.value = ''
   if (token.value) token.value.value = ''
+  catalog.value = false
   list.value = []
   revision = store.state.sceneVersion
   try {
@@ -120,7 +122,8 @@ async function build(online: boolean) {
         if (!result || !fresh()) throw new Error('Unable to complete Site Export operation')
         return result
       },
-      new Map(list.value.filter((p) => p.include).map((p) => [p.slug, p.description]))
+      new Map(list.value.filter((p) => p.include).map((p) => [p.slug, p.description])),
+      catalog.value
     )
     const zip = zipSync(files, { level: 0 })
     if (!fresh() || lifecycle.signal.aborted || !handoff.assets)
@@ -143,6 +146,14 @@ async function build(online: boolean) {
     </p>
     <fieldset class="grid min-w-0 gap-2 px-2" :disabled="busy">
       <button @click="refresh">{{ ru ? 'Обновить' : 'Refresh' }}</button>
+      <label
+        ><input v-model="catalog" type="checkbox" />
+        {{
+          ru
+            ? 'Каталог с поиском на главной странице. Каждая выбранная страница станет карточкой.'
+            : 'Add search to the home page and a card for each selected page.'
+        }}</label
+      >
       <div v-for="p in list" :key="p.slug">
         <label class="flex min-h-6 items-center gap-2"
           ><input v-model="p.include" type="checkbox" class="size-4 shrink-0" /> {{ p.slug }}

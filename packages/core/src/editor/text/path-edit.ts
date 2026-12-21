@@ -5,7 +5,7 @@ import type { DerivedTextGlyph, SceneNode, TextPathData } from '@open-pencil/sce
 import { faceStyleKey } from '@open-pencil/scene-graph/font-style'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 import { rangeFontStyle } from '@open-pencil/scene-graph/shared-styles'
-import { textLengthPixels } from '@open-pencil/scene-graph/text'
+import { styleRunPieces, textLengthPixels } from '@open-pencil/scene-graph/text'
 
 import { getGlyphOutlineMetricsSync } from '#core/text/font/glyphs'
 import {
@@ -20,6 +20,7 @@ import {
 /** The fields path text is laid out from; a change to any of them lays it out again. */
 const PATH_TEXT_LAYOUT_FIELDS = [
   'text',
+  'styleRuns',
   'fontFamily',
   'fontWeight',
   'italic',
@@ -30,6 +31,28 @@ const PATH_TEXT_LAYOUT_FIELDS = [
 ] as const
 
 type PathTextType = Pick<SceneNode, (typeof PATH_TEXT_LAYOUT_FIELDS)[number]>
+
+function shapeRuns(type: PathTextType) {
+  const metrics = []
+  const boundary = (n: number) => (n > 0 && /[\uDC00-\uDFFF]/.test(type.text.charAt(n)) ? n + 1 : n)
+  for (const { start, end, style } of styleRunPieces(type.styleRuns, type.text.length, boundary)) {
+    const face = style ? { ...type, ...style, fontStyle: rangeFontStyle(type, style) } : type
+    const size = face.fontSize
+    if (!(size > 0)) return null
+    const glyphs = getGlyphOutlineMetricsSync(
+      face.fontFamily,
+      faceStyleKey(face),
+      type.text.slice(start, end),
+      size
+    )
+    if (!glyphs) return null
+    const spacing = textLengthPixels(face.letterSpacing, size)
+    for (const glyph of glyphs)
+      metrics.push({ ...glyph, fontSize: size, spacing, cluster: start + glyph.cluster })
+  }
+  return metrics
+}
+type Advance = { advance: number; spacing: number }
 
 /**
  * Glyphs for `type` laid out along the path mapped into `box` from the local font: aligned from
@@ -42,39 +65,23 @@ function layOutPathText(
   type: PathTextType,
   layout: PathTextLayout
 ): DerivedTextGlyph[] | null {
-  const { fontSize } = type
-  const letterSpacing = textLengthPixels(type.letterSpacing, fontSize)
-  const metrics = getGlyphOutlineMetricsSync(
-    type.fontFamily,
-    faceStyleKey(type),
-    type.text,
-    fontSize
-  )
+  const metrics = shapeRuns(type)
   if (!metrics) return null
-  const run = alignedRun(
-    node,
-    data,
-    box,
-    type.textAlignHorizontal,
-    layout.anchor,
-    metrics,
-    letterSpacing
-  )
-  return layoutPathTextFromAdvances(
+  const run = alignedRun(node, data, box, type.textAlignHorizontal, layout.anchor, metrics)
+  const placed = layoutPathTextFromAdvances(
     data,
     box,
     run.anchor,
     mean(layout.offsets),
     metrics.slice(0, run.count).map((m) => ({
-      commandsBlob: encodePathCommandsBlob(m.commands, fontSize),
-      fontSize,
-      // Pen walk expects em advances (it multiplies by fontSize); metrics and
-      // letterSpacing are px. Folding letterSpacing in here (rather than
-      // threading it through layoutPathTextFromAdvances) keeps that function's
-      // em-advance contract unchanged for its one caller.
-      advance: (m.advance + letterSpacing) / fontSize
+      commandsBlob: encodePathCommandsBlob(m.commands, m.fontSize),
+      fontSize: m.fontSize,
+      advance: (m.advance + m.spacing) / m.fontSize
     }))
   )
+  if (placed)
+    for (const [index, glyph] of placed.entries()) glyph.firstCharacter = metrics[index].cluster
+  return placed
 }
 
 /**
@@ -109,6 +116,7 @@ export function pathTextEditChanges(
     node.textPathBox,
     {
       text,
+      styleRuns: changes.styleRuns ?? node.styleRuns,
       fontFamily: changes.fontFamily ?? node.fontFamily,
       fontWeight: changes.fontWeight ?? node.fontWeight,
       italic: changes.italic ?? node.italic,
@@ -150,8 +158,8 @@ function alignmentShift(align: SceneNode['textAlignHorizontal'], before: number,
 }
 
 /** A run's width by its glyphs: as Figma measures it, without the spacing after the last. */
-const runWidth = (run: Array<{ advance: number }>, spacing: number) =>
-  run.reduce((sum, glyph) => sum + glyph.advance + spacing, 0) - (run.length > 0 ? spacing : 0)
+const runWidth = (run: Advance[]) =>
+  run.reduce((sum, g) => sum + g.advance + g.spacing, 0) - (run.at(-1)?.spacing ?? 0)
 
 /**
  * The part of the path aligned text may use, in px from the text path start along the direction
@@ -183,12 +191,12 @@ function alignmentWindow(
 }
 
 /** How many leading glyphs fit in `room` px; the first always stays. */
-function fittingGlyphCount(run: Array<{ advance: number }>, spacing: number, room: number) {
+function fittingGlyphCount(run: Advance[], room: number) {
   let width = 0
   for (const [index, glyph] of run.entries()) {
-    width += glyph.advance + spacing
+    width += glyph.advance + glyph.spacing
     // A glyph fits when it does, without the spacing after it, as Figma fits path text.
-    if (index > 0 && width - spacing > room + 1e-6) return index
+    if (index > 0 && width - glyph.spacing > room + 1e-6) return index
   }
   return run.length
 }
@@ -213,8 +221,7 @@ function alignedRun(
   box: Rect,
   align: SceneNode['textAlignHorizontal'],
   anchor: number,
-  metrics: Array<{ advance: number }>,
-  letterSpacing: number
+  metrics: Advance[]
 ): { anchor: number; count: number } {
   const all = { anchor, count: metrics.length }
   const path = sampleTextPath(data, box)
@@ -224,8 +231,8 @@ function alignedRun(
   const start = data.startSegment === undefined ? null : textPathStartDistance(data, path)
   if (start !== null) {
     const [from, to] = alignmentWindow(align, start, path.length, path.closed, data.forward)
-    const count = fittingGlyphCount(metrics, letterSpacing, to - from)
-    const width = runWidth(metrics.slice(0, count), letterSpacing)
+    const count = fittingGlyphCount(metrics, to - from)
+    const width = runWidth(metrics.slice(0, count))
     let offset = from
     if (width <= to - from) {
       if (align === 'CENTER') offset = (from + to - width) / 2
@@ -235,17 +242,8 @@ function alignedRun(
   }
 
   if (align !== 'CENTER' && align !== 'RIGHT') return all
-  const old = getGlyphOutlineMetricsSync(
-    node.fontFamily,
-    faceStyleKey(node),
-    node.text,
-    node.fontSize
-  )
+  const old = shapeRuns(node)
   if (!old) return all
-  const shift = alignmentShift(
-    align,
-    runWidth(old, textLengthPixels(node.letterSpacing, node.fontSize)),
-    runWidth(metrics, letterSpacing)
-  )
+  const shift = alignmentShift(align, runWidth(old), runWidth(metrics))
   return { anchor: anchor + (direction * shift) / path.length, count: metrics.length }
 }

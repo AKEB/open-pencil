@@ -112,8 +112,8 @@ async function run() {
   >
     <summary class="cursor-pointer">Frame program · Design JSX</summary>
     <p class="my-2">
-      Review before running. Run replaces this frame and its children. Source is shared with anyone
-      who can read the file. Never store secrets.
+      Review before running. Run replaces this frame and its children. Multiple frames share one
+      editable container. Source is shared with anyone who can read the file. Never store secrets.
     </p>
     <textarea
       v-model="draft"

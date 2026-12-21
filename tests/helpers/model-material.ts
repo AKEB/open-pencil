@@ -31,10 +31,40 @@ export async function approveMaterials(page: Page, vision: boolean) {
     return
   }
   const calls: string[] = []
-  const answer = { title: 'Tickets', fields: ['Guest'], button: 'Book' }
+  const card = async (color: string) =>
+    Buffer.from(
+      toUint8Array(
+        await page.evaluate((fill) => {
+          const canvas = document.createElement('canvas')
+          canvas.width = 48
+          canvas.height = 24
+          const ctx = canvas.getContext('2d')
+          if (!ctx) throw new Error('No canvas')
+          ctx.fillStyle = fill
+          ctx.fillRect(0, 0, 48, 24)
+          return canvas.toDataURL().split(',')[1]
+        }, color)
+      )
+    )
   await page.route('http://127.0.0.1:29102/**', async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204 })
-    calls.push(route.request().postData() ?? '')
+    const data = route.request().postData() ?? ''
+    calls.push(data)
+    const picture = data.match(/data:image\/png;base64,[\w+/=]+/)?.[0]
+    if (!picture) return route.abort()
+    const delivery = await page.evaluate(async (url) => {
+      const img = new Image()
+      img.src = url
+      await img.decode()
+      const ctx = document.createElement('canvas').getContext('2d')
+      if (!ctx) throw new Error('No canvas')
+      ctx.drawImage(img, 0, 0)
+      const [r, , b] = ctx.getImageData(24, 12, 1, 1).data
+      return r > b
+    }, picture)
+    const answer = delivery
+      ? { title: 'Delivery', fields: ['Guest', 'Address'], button: 'Send' }
+      : { title: 'Tickets', fields: ['Guest'], button: 'Book' }
     return route.fulfill({
       json: {
         id: 'local',
@@ -60,16 +90,12 @@ export async function approveMaterials(page: Page, vision: boolean) {
   const image = {
     name: 'private.png',
     mimeType: 'image/png',
-    buffer: Buffer.from(
-      toUint8Array(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='
-      )
-    )
+    buffer: await card('blue')
   }
   const review = panel.getByText('Review structure before generation')
   const submit = panel.getByText('Confirm and generate plan')
   const attach = async () => {
-    await panel.getByPlaceholder('Local model request').fill('Ticket order')
+    await panel.getByPlaceholder('Local model request').fill('Use card and table')
     await files.setInputFiles([sheet, image])
     await expect(panel.getByText(/Guest,text/)).toBeVisible()
     await expect(panel.getByAltText('Image for model')).toBeVisible()
@@ -100,4 +126,11 @@ export async function approveMaterials(page: Page, vision: boolean) {
   await expect(panel.getByLabel('Title', { exact: true })).toHaveValue('Tickets')
   await expect(panel.getByLabel('Fields, one per line')).toHaveValue('Guest')
   await expect(panel.getByAltText('Image for model')).toHaveCount(0)
+  image.buffer = await card('red')
+  await attach()
+  await submit.click()
+  await panel.getByText('Replace draft').click()
+  expect(calls).toHaveLength(2)
+  await expect(panel.getByLabel('Title', { exact: true })).toHaveValue('Delivery')
+  await expect(panel.getByLabel('Fields, one per line')).toHaveValue('Guest\nAddress')
 }

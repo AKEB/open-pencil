@@ -2,6 +2,15 @@ import type { PrototypeAction } from '@open-pencil/scene-graph'
 
 import { curveProgress } from './timeline'
 type Settings = Pick<PrototypeAction, 'duration' | 'easing' | 'easingFunction'>
+export function transitionFallback(
+  step: Pick<PrototypeAction, 'motion' | 'duration'>,
+  offline: boolean
+) {
+  if (!step.motion || step.motion === 'INSTANT_TRANSITION' || !step.duration) return undefined
+  if (!offline) return 'instant'
+  if (step.motion === 'SMART_ANIMATE') return 'dissolve'
+  return step.duration > 2000 ? 'duration' : undefined
+}
 export const handles = {
   CUSTOM_CUBIC: [
     ['X1', 0, 1, 0.25],

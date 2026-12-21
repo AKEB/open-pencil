@@ -56,6 +56,66 @@ test('a password is mandatory for a guest prototype, including direct slide URLs
   }
 }, 30000)
 
+test('removing one reviewer blocks their active pass and direct URL without interrupting another reviewer', async () => {
+  const ctx = await testApp(actor, true, true)
+  try {
+    const { document } = await ctx.api.documents.create({
+      params: { workspaceId: ctx.workspaceId },
+      body: { name: 'Two approvals' }
+    })
+    const path = '/api/presentations/manage/' + document.id
+    const post = (url: string, data: unknown) =>
+      ctx.app.request(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(data)
+      })
+    const { token } = v.parse(
+      v.object({ token: v.string() }),
+      await (
+        await post(path, [{ image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', links: [] }])
+      ).json()
+    )
+    const guests = ['design', 'dev']
+    const invite = (guestId: string[], previousGuestIds: string[], password?: string) =>
+      post(path + '/guest', { guestId, previousGuestIds, password, token })
+    const base = '/api/presentations/' + token + '/'
+    const pass = 'Two reviewers 206'
+    expect((await invite(guests, [])).status).toBe(403)
+    expect((await invite(['dev', 'dev'], [], pass)).status).toBe(400)
+    expect((await invite(['dev,design'], [], pass)).status).toBe(400)
+    expect((await invite(guests, [], pass)).status).toBe(200)
+    const login = (userId: string) =>
+      ctx.setActor({ userId, email: userId + '@example.com', name: userId })
+    const grants = new Map<string, string>()
+    for (const id of guests) {
+      login(id)
+      const unlock = await post(base + 'unlock', { password: pass })
+      expect(unlock.status).toBe(204)
+      const cookie = (unlock.headers.get('set-cookie') ?? '').split(';')[0]
+      if (!cookie) throw new Error('Missing pass for invited guest')
+      grants.set(id, cookie)
+    }
+    ctx.setActor(actor)
+    expect((await invite(['dev'], guests)).status).toBe(200)
+    expect((await invite(['design'], guests)).status).toBe(404)
+    expect((await invite(guests, ['dev'])).status).toBe(403)
+    for (const id of [...guests, 'de']) {
+      login(id)
+      const request = (suffix: string) =>
+        ctx.app.request(base + suffix, { headers: { cookie: grants.get(id) ?? '' } })
+      expect((await request('play?check=1')).status).toBe(id === 'dev' ? 204 : 404)
+      expect((await request('0')).status).toBe(id === 'dev' ? 200 : 404)
+      if (id !== 'dev') expect((await post(base + 'unlock', { password: pass })).status).toBe(404)
+      expect(
+        await outcome(ctx.api.documents.download({ params: { documentId: document.id } }))
+      ).toMatchObject({ status: 404 })
+    }
+  } finally {
+    await ctx.runtime.close()
+  }
+}, 30000)
+
 test('the public Cloud contract requires a password before metadata, image links and room tickets, including older clients', async () => {
   const ctx = await testApp(actor, true, true)
   try {

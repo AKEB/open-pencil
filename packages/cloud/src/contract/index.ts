@@ -1,3 +1,4 @@
+export { campaignSchema } from './campaign'
 export { widgetSchema } from './inspector'
 export * from './account'
 export * from './locale'

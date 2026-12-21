@@ -23,6 +23,35 @@ export function widgetForTask(input: string) {
     /https?:|script|fetch|network|write|delete|отправ|удали|сеть|запиш/iu.test(input)
   )
     throw new Error('Unsupported instruction')
+  const target = input.match(/(?:touch target|область нажатия)\s+(\d{1,3})(?:px)?$/iu)
+  if (target && Number(target[1]) > 0)
+    return parseWidget(
+      JSON.stringify({
+        version: 1,
+        permission: 'inspect.selection',
+        fields: ['width', 'height'],
+        checks: ['width', 'height'].map((field) => ({
+          field,
+          label: 'Minimum ' + field,
+          comparison: 'minimum',
+          threshold: Number(target[1])
+        }))
+      })
+    )
+  const ratio = /aspect ratio|соотношение сторон/iu.test(input)
+  const area = /area|площадь/iu.test(input)
+  if (area || ratio)
+    return parseWidget(
+      JSON.stringify({
+        version: 1,
+        permission: 'inspect.selection',
+        fields: ['width', 'height'],
+        program: {
+          label: area ? 'Area' : 'Ratio',
+          operations: ['width', 'height', area ? 'multiply' : 'divide']
+        }
+      })
+    )
   const fields = new Set<string>()
   for (const [rule, keys] of taskRules)
     if (rule.test(input)) for (const key of keys) fields.add(key)

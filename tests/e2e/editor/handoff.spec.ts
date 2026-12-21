@@ -1,3 +1,8 @@
+declare global {
+  interface Window {
+    pendingPilotTimers?: Set<number>
+  }
+}
 import { expect, test, useEditorSetup } from '#tests/e2e/fixtures'
 
 const editor = useEditorSetup()
@@ -5,7 +10,7 @@ test('inspect, wire two screens and play a return journey', async () => {
   const { page } = editor
   const { target, offset } = await page.evaluate(() => {
     const store = window.openPencil?.getStore?.()
-    if (!store) throw Error('Editor missing')
+    if (!store) throw new Error('Editor missing')
     const pageId = store.state.currentPageId
     const first = store.graph.createNode('FRAME', pageId, {
       name: 'Welcome',
@@ -46,7 +51,7 @@ test('inspect, wire two screens and play a return journey', async () => {
   await byId('prototype-name').press('Enter')
   const handle = byId('prototype-handle')
   const rect = await handle.boundingBox()
-  if (!rect) throw Error('Missing handle')
+  if (!rect) throw new Error('Missing handle')
   await page.mouse.move(rect.x + 6, rect.y + 6)
   await page.mouse.down()
   await page.mouse.move(rect.x + rect.width / 2 + offset, rect.y + 6, { steps: 8 })
@@ -55,7 +60,9 @@ test('inspect, wire two screens and play a return journey', async () => {
   const link = byId('prototype-link')
   const middle = await link.evaluate((el) => {
     const path = el as SVGPathElement
-    const p = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM()!)
+    const matrix = path.getScreenCTM()
+    if (!matrix) throw new Error('Missing screen transform')
+    const p = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(matrix)
     return { x: p.x, y: p.y }
   })
   await page.mouse.click(middle.x, middle.y)
@@ -101,7 +108,7 @@ test('a viewer can inspect across pages, navigate children and export without ed
   const { child, first, instance } = await page.evaluate(() => {
     window.showSaveFilePicker = undefined
     const store = window.openPencil?.getStore?.()
-    if (!store) throw Error('Editor missing')
+    if (!store) throw new Error('Editor missing')
     const g = store.graph
     const first = g.createNode('FRAME', store.state.currentPageId, {
       name: 'Start',
@@ -128,7 +135,7 @@ test('a viewer can inspect across pages, navigate children and export without ed
       height: 40
     })
     const instance = g.createInstance(master.id, first.id)
-    if (!instance) throw Error('Instance missing')
+    if (!instance) throw new Error('Instance missing')
     store.select([first.id])
     store.setReadOnly(true)
     return { child: child.id, first: first.id, instance: instance.id }
@@ -183,7 +190,8 @@ test('nested overlays, swap, keys, timers and viewport stay local to the player'
   await page.reload()
   await editor.canvas.waitForInit()
   const ids = await page.evaluate(() => {
-    const s = window.openPencil!.getStore!()
+    const s = window.openPencil?.getStore?.()
+    if (!s) throw new Error('Editor missing')
     const make = (name: string, i: number) =>
       s.graph.createNode('FRAME', s.state.currentPageId, {
         name,
@@ -220,7 +228,7 @@ test('nested overlays, swap, keys, timers and viewport stay local to the player'
   await byId('prototype-link').focus()
   await page.keyboard.press('Delete')
   await expect(byId('prototype-destination')).toHaveCount(0)
-  await page.evaluate(() => window.openPencil!.getStore!().undo.undo())
+  await page.evaluate(() => window.openPencil?.getStore?.().undo.undo())
   await expect(byId('prototype-motion')).toHaveValue('DISSOLVE')
   await byId('prototype-play').click()
   const player = byId('prototype-player')
@@ -237,7 +245,7 @@ test('nested overlays, swap, keys, timers and viewport stay local to the player'
   await page.keyboard.press('Escape')
   await expect(player).toHaveCount(0)
   await expect(byId('prototype-motion')).toHaveValue('DISSOLVE')
-  await page.evaluate(() => window.openPencil!.getStore!().undo.undo())
+  await page.evaluate(() => window.openPencil?.getStore?.().undo.undo())
   await expect(byId('prototype-motion')).toHaveValue('INSTANT_TRANSITION')
 })
 
@@ -246,7 +254,8 @@ test('author a counter, reject invalid input and reset the conditional journey',
   await page.reload()
   await editor.canvas.waitForInit()
   const key = await page.evaluate(() => {
-    const s = window.openPencil!.getStore!()
+    const s = window.openPencil?.getStore?.()
+    if (!s) throw new Error('Editor missing')
     const g = s.graph
     const root = g.createNode('FRAME', s.state.currentPageId, {
       name: 'Count up',
@@ -291,7 +300,7 @@ test('author a counter, reject invalid input and reset the conditional journey',
   await expect(start).toBeVisible()
   await page.keyboard.press('Escape')
   expect(
-    await page.evaluate((v) => window.openPencil!.getStore!().graph.resolveVariable(v), key)
+    await page.evaluate((v) => window.openPencil?.getStore?.().graph.resolveVariable(v), key)
   ).toBe(0)
 })
 
@@ -300,7 +309,8 @@ test('page warnings and twenty player sessions leave no changes or pending delay
   await page.reload()
   await editor.canvas.waitForInit()
   const initial = await page.evaluate(() => {
-    const s = window.openPencil!.getStore!()
+    const s = window.openPencil?.getStore?.()
+    if (!s) throw new Error('Editor missing')
     const a = s.graph.createNode('FRAME', s.state.currentPageId, {
       width: 240,
       height: 120,
@@ -333,11 +343,7 @@ test('page warnings and twenty player sessions leave no changes or pending delay
   await id('mode-prototype').click()
   await id('prototype-audit').click()
   await expect(id('prototype-audit')).toContainText('1')
-  const timers = () =>
-    page.evaluate(
-      () =>
-        (window as unknown as Window & { pendingPilotTimers: Set<number> }).pendingPilotTimers.size
-    )
+  const timers = () => page.evaluate(() => window.pendingPilotTimers?.size)
   for (let i = 0; i < 20; i++) {
     await id('prototype-play').click()
     await expect(id('prototype-player').getByRole('img', { name: 'Pilot' })).toBeVisible()
@@ -348,7 +354,8 @@ test('page warnings and twenty player sessions leave no changes or pending delay
   }
   expect(
     await page.evaluate(() => {
-      const s = window.openPencil!.getStore!()
+      const s = window.openPencil?.getStore?.()
+      if (!s) throw new Error('Editor missing')
       return { id: [...s.state.selectedIds][0], version: s.state.sceneVersion }
     })
   ).toEqual(initial)
@@ -360,7 +367,8 @@ test('author pins a gap and compares a changed screen at synchronized zoom', asy
   await editor.canvas.waitForInit()
   const id = (s: string) => page.getByTestId(s)
   const ids = await page.evaluate(() => {
-    const e = window.openPencil!.getStore!()
+    const e = window.openPencil?.getStore?.()
+    if (!e) throw new Error('Editor missing')
     const root = e.graph.createNode('FRAME', e.state.currentPageId, {
       width: 360,
       height: 400,
@@ -387,13 +395,14 @@ test('author pins a gap and compares a changed screen at synchronized zoom', asy
   await id('mode-inspect').click()
   await id('pin-x').click()
   await expect(id('dev-dimensions')).toContainText('60')
-  await page.evaluate((ids) => window.openPencil!.getStore!().select([ids[0]]), ids)
+  await page.evaluate((ids) => window.openPencil?.getStore?.().select([ids[0]]), ids)
   await id('baseline-author').fill('Pilot')
   await id('baseline-save').click()
   await expect(id('compare-open')).toBeVisible()
   await id('mode-design').click()
   await page.evaluate((ids) => {
-    const e = window.openPencil!.getStore!()
+    const e = window.openPencil?.getStore?.()
+    if (!e) throw new Error('Editor missing')
     e.updateNodeWithUndo(ids[1], { x: 40 })
     e.graph.deleteNode(ids[2])
     e.select([ids[0]])
@@ -430,7 +439,8 @@ test('compares a saved file in isolation and refuses an unrelated screen', async
   await editor.canvas.waitForInit()
   const id = (testId: string) => page.getByTestId(testId)
   const prior = await page.evaluate(async () => {
-    const store = window.openPencil!.getStore!()
+    const store = window.openPencil?.getStore?.()
+    if (!store) throw new Error('Editor missing')
     const frame = store.graph.createNode('FRAME', store.state.currentPageId, {
       name: 'Release',
       width: 320,
@@ -460,13 +470,14 @@ test('compares a saved file in isolation and refuses an unrelated screen', async
   await page.keyboard.press('Escape')
   await id('mode-design').click()
   await page.evaluate((id) => {
-    const store = window.openPencil!.getStore!()
+    const store = window.openPencil?.getStore?.()
+    if (!store) throw new Error('Editor missing')
     const frame = store.graph.createNode('FRAME', store.state.currentPageId, {
       name: 'Release',
       width: 320,
       height: 200
     })
-    if (store.graph.getNode(id)?.width !== 400) throw Error('Document changed')
+    if (store.graph.getNode(id)?.width !== 400) throw new Error('Document changed')
     store.select([frame.id])
   }, prior.frame)
   await id('mode-inspect').click()
@@ -478,7 +489,8 @@ test('compares a saved file in isolation and refuses an unrelated screen', async
 test('layer notes, property pins, categories and threaded discussion in Inspect', async () => {
   const { page } = editor
   const layer = await page.evaluate(() => {
-    const e = window.openPencil!.getStore!()
+    const e = window.openPencil?.getStore?.()
+    if (!e) throw new Error('Editor missing')
     const frame = e.graph.createNode('FRAME', e.state.currentPageId, { width: 400, height: 400 })
     const node = e.graph.createNode('RECTANGLE', frame.id, { name: 'Icon', width: 86, height: 40 })
     e.select([node.id])
@@ -513,8 +525,11 @@ test('layer notes, property pins, categories and threaded discussion in Inspect'
   await id('note-post').click()
   await expect(id('note-thread')).toContainText('Can this grow?')
   await page.evaluate((layer) => {
-    const e = window.openPencil!.getStore!()
-    e.select([e.graph.getNode(layer)!.parentId!])
+    const e = window.openPencil?.getStore?.()
+    if (!e) throw new Error('Editor missing')
+    const parent = e.graph.getNode(layer)?.parentId
+    if (!parent) throw new Error('Missing parent')
+    e.select([parent])
   }, layer)
   await expect(id('note-thread')).toHaveCount(0)
 })

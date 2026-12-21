@@ -2,6 +2,8 @@ import { test, expect } from 'bun:test'
 
 import { expectDefined } from '@open-pencil/test-support/assert'
 
+import { cellOffers, chooseCell } from '@/app/collab/cell-recovery'
+
 import { settleGraphSync, withSyncedStores } from '#tests/helpers/collab/synced-stores'
 import { connectYDocs } from '#tests/helpers/yjs'
 
@@ -43,6 +45,53 @@ test('an offline buyer and warehouse clerk update different cells of the same or
     { bindGraphEvents: true }
   )
 })
+test('buyers can recover an overwritten quantity, never overwrite a later correction, and undo the choice', async () => {
+  await withSyncedStores(
+    async ({ hostStore, peerStore, hostSync, disconnectYDocs, hostDoc, peerDoc }) => {
+      hostStore.state.documentKind = 'board'
+      const table = expectDefined(await hostStore.pasteText('Item\tQuantity\nShoes\t2', 100, 100))
+      hostSync.syncAllNodesToYjs()
+      await settleGraphSync()
+      const row = hostStore.graph.getChildren(table)[1]
+      const id = hostStore.graph.getChildren(row.id)[1].id
+      expectDefined(disconnectYDocs)()
+      // The headless peer has no canvas to finish asynchronous page preparation.
+      // Both people are editing the visible order, not the peer's initial empty page.
+      expect(peerStore.graph.pageOf(id)).toBe(hostStore.state.currentPageId)
+      peerStore.state.currentPageId=hostStore.state.currentPageId
+      hostStore.updateNodeWithUndo(id, { text: '4' }, 'Buyer')
+      peerStore.updateNodeWithUndo(id, { text: '6' }, 'Clerk')
+      await settleGraphSync()
+      const stop = connectYDocs(hostDoc, peerDoc)
+      try {
+        await settleGraphSync()
+        const stores = [hostStore, peerStore]
+        expect(new Set(stores.map((s) => s.graph.getNode(id)?.text)).size).toBe(1)
+        expect(stores.flatMap(cellOffers)).toHaveLength(1)
+        const author = expectDefined(stores.find((s) => cellOffers(s).length))
+        const other = expectDefined(stores.find((s) => s !== author))
+        const [offer] = cellOffers(author)
+        expect([offer.local, offer.current].sort()).toEqual(['4', '6'])
+        other.updateNodeWithUndo(id, { text: '8' }, 'New order')
+        await settleGraphSync()
+        expect(chooseCell(author, offer, true)).toBe(false)
+        const [next] = cellOffers(author)
+        expect(next.current).toBe('8')
+        expect(chooseCell(author, next, true)).toBe(true)
+        await settleGraphSync()
+        expect(stores.map((s) => s.graph.getNode(id)?.text)).toEqual([offer.local, offer.local])
+        expect(cellOffers(author)).toHaveLength(0)
+        author.undo.undo()
+        await settleGraphSync()
+        expect(stores.map((s) => s.graph.getNode(id)?.text)).toEqual(['8', '8'])
+      } finally {
+        stop()
+      }
+    },
+    { bindGraphEvents: true }
+  )
+})
+
 test('two speakers can edit their notes while disconnected and keep both scripts after reconnecting', async () => {
   const { createSlideGrid, createSlideRow, createSlide } =
     await import('@open-pencil/scene-graph/slides')

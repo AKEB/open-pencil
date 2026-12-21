@@ -7,6 +7,7 @@ import { Hono } from 'hono'
 import type { Kysely } from 'kysely'
 import * as v from 'valibot'
 
+import { validCampaign } from './campaign-proof'
 import { inspectorAllowed, usageRoutes } from './inspector-usage'
 const connectorSchema = v.pipe(
   v.string(),
@@ -154,18 +155,17 @@ export function teamTemplates(db: Kysely<CloudDatabase>) {
   return app
 }
 function invalidTemplate(kind: string, input: v.InferOutput<typeof changeSchema> | undefined) {
-  if (kind === 'connector' && input?.content && !v.is(connectorSchema, input.content))
-    return 'Invalid connector'
-  if (kind === 'inspector' && input?.content && !v.is(widgetSchema, input.content))
+  if (!input?.content) return null
+  if (kind === 'campaignLayout') return validCampaign(input.content) ? null : 'Invalid campaign'
+  if (kind === 'connector' && !v.is(connectorSchema, input.content)) return 'Invalid connector'
+  if (kind === 'inspector' && !v.is(widgetSchema, input.content))
     return 'Expected a selection-only manifest'
   if (
-    input?.content &&
     (kind === 'formPrompt' || kind === 'connector') &&
     [input.name, input.content].some(sensitiveInstruction)
   )
     return 'Remove sensitive data before publishing'
   if (
-    input?.content &&
     input.content.length > 500 &&
     !['board', 'inspector', 'motionRules', 'campaignCopy', 'brandLayout'].includes(kind)
   )

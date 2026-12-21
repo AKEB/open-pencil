@@ -28,6 +28,7 @@ import LocalAssistant from './handoff/LocalAssistant.vue'
 import PenTip from './handoff/PenTip.vue'
 import PrototypePanel from './handoff/PrototypePanel.vue'
 import ReviewCard from './handoff/ReviewCard.vue'
+import RoomMerge from './handoff/RoomMerge.vue'
 
 const propertiesTabs = tv(propertiesTabsTheme)
 
@@ -221,6 +222,10 @@ const problemCount = computed(() => {
           />
           <PenTip
             v-if="designFile && resolveEditorProfile(store.state).edits"
+            :ru="locale === 'ru'"
+          />
+          <RoomMerge
+            v-if="cloud && designFile && handoff.edit && resolveEditorProfile(store.state).edits"
             :ru="locale === 'ru'"
           />
           <ReviewCard

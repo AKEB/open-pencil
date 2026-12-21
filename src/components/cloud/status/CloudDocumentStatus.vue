@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { compact } from 'es-toolkit'
 import { PopoverContent, PopoverPortal, PopoverTrigger } from 'reka-ui'
 import { tv } from 'tailwind-variants'
 import { computed, ref } from 'vue'
@@ -92,13 +93,11 @@ const summary = computed(() => {
     conflict: { label: m.statusConflict, detail: m.statusConflictDetail },
     error: {
       label: m.saveFailedHeading,
-      detail: [
+      detail: compact([
         errorStatus === '413' ? m.saveTooLargeHeading : null,
         errorStatus ? `HTTP ${errorStatus}` : null,
         m.statusErrorDetail
-      ]
-        .filter(Boolean)
-        .join(' · ')
+      ]).join(' · ')
     }
   }
   return summaries[state]

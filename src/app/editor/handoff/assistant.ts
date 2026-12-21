@@ -4,7 +4,7 @@ import { resolveEditorProfile, type createEditor } from '@open-pencil/core'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { stickySublayers } from '@open-pencil/scene-graph/generated'
 export type Task = 'name' | 'copy' | 'slides'
-export type Draft = { id: string; before: string; after: string }
+export type Draft = { id: string; before: string; after: string; choices?: Record<number, number> }
 const link = /(?:[a-z][\w+.-]*:)?\/\/|(?:mailto|file|data|javascript):|www\.|[\w.-]+\.[a-z]{2,}\b/i
 function* targets(graph: SceneGraph, selection: Iterable<string>, task: Task) {
   const seen = new Set<string>()
@@ -50,7 +50,12 @@ export function collect(graph: SceneGraph, page: string, selection: Iterable<str
     const node = graph.getNode(id)
     const n =
       task === 'slides' && node?.type === 'STICKY' ? stickySublayers(graph, node)?.body : node
-    if (!n || (task !== 'name' && (n.type !== 'TEXT' || n.styleRuns.length > 0))) continue
+    if (
+      !n ||
+      (task !== 'name' &&
+        (n.type !== 'TEXT' || n.textPathData || (task === 'slides' && n.styleRuns.length)))
+    )
+      continue
     if (!available(graph, page, n)) continue
     const before = task === 'name' ? n.name : n.text
     if (!before.trim() || before.length > 500 || link.test(before)) continue
@@ -179,6 +184,47 @@ type Editor = Pick<
   ReturnType<typeof createEditor>,
   'graph' | 'state' | 'undo' | 'updateNodeWithUndo'
 >
+// A styled phrase must remain identifiable after a rewrite. Do not transfer
+// emphasis or a link to an unrelated word if the model rewrote that phrase.
+
+function occurrences(text: string, label: string) {
+  const result: number[] = []
+  if (label)
+    for (let i = text.indexOf(label); i >= 0; i = text.indexOf(label, i + 1)) result.push(i)
+  return result
+}
+export function styleChoices(node: SceneNode | undefined, draft: Draft) {
+  if (!node || node.text !== draft.before || draft.before === draft.after) return []
+  return node.styleRuns.flatMap((run) => {
+    const label = node.text.slice(run.start, run.start + run.length)
+    const positions = occurrences(draft.after, label)
+    if (!positions.length || positions.length === occurrences(node.text, label).length) return []
+    return [{ start: run.start, label, positions }]
+  })
+}
+function remapStyles(node: SceneNode, after: string, choices?: Record<number, number>) {
+  const runs = []
+  let end = 0
+  for (const run of node.styleRuns) {
+    if (
+      run.start === 0 &&
+      run.length === node.text.length &&
+      node.styleRuns.length === 1 &&
+      !run.style.hyperlink
+    )
+      return [{ ...run, length: after.length }]
+    const label = node.text.slice(run.start, run.start + run.length)
+    const original = occurrences(node.text, label),
+      possible = occurrences(after, label)
+    const index = original.indexOf(run.start)
+    const start = original.length === possible.length ? possible[index] : choices?.[run.start]
+    if (index === -1 || start === undefined || !possible.includes(start) || start < end) return null
+    runs.push({ ...run, start })
+    end = start + run.length
+  }
+  return runs
+}
+
 export function applyReviewed(editor: Editor, draft: Draft[], task: 'copy' | 'name') {
   const { state, graph } = editor
   if (!resolveEditorProfile(state).edits) throw new Error('Read only')
@@ -187,15 +233,21 @@ export function applyReviewed(editor: Editor, draft: Draft[], task: 'copy' | 'na
   let changed = 0,
     skipped = 0
   editor.undo.runBatch('Edit selection', () => {
-    for (const { id, before, after } of checked) {
+    for (const { id, before, after, choices } of checked) {
       if (before === after) continue
       if (!fresh.some((item) => item.id === id && item.before === before)) {
         skipped++
         continue
       }
+      const node = graph.getNode(id)
+      const styleRuns = task === 'copy' && node ? remapStyles(node, after, choices) : []
+      if (!styleRuns) {
+        skipped++
+        continue
+      }
       editor.updateNodeWithUndo(
         id,
-        task === 'name' ? { name: after } : { text: after, derivedTextGlyphs: null }
+        task === 'name' ? { name: after } : { text: after, styleRuns, derivedTextGlyphs: null }
       )
       changed++
     }

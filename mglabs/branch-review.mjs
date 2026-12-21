@@ -151,6 +151,64 @@ function readField(node, field) {
   if (field.startsWith('specification:')) return specs(node).get(field) ?? null
   return field === 'richText' ? richText(node) : node?.[field]
 }
+// Move existing layers only when neither container has been structurally
+// edited on main. Leave additions, deletion and competing moves for review.
+function movedNodes(base, branch, ids) {
+  const moved = []
+  for (const id of ids) {
+    const original = base.getNode(id),
+      copy = branch.getNode(id)
+    if (original && copy && original.parentId !== copy.parentId) moved.push(id)
+  }
+  return moved
+}
+function reviewedMove(base, main, branch, ids) {
+  const moved = movedNodes(base, branch, ids)
+  if (moved.length !== 1) return
+  const [id] = moved
+  const before = base.getNode(id),
+    current = main.getNode(id),
+    after = branch.getNode(id)
+  if (
+    !current ||
+    current.parentId !== before.parentId ||
+    current.type !== after.type ||
+    current.type !== before.type ||
+    !['TEXT', 'RECTANGLE', 'ELLIPSE', 'VECTOR', 'LINE'].includes(after.type)
+  )
+    return
+  const from = before.parentId,
+    to = after.parentId
+  for (const container of [from, to]) {
+    const a = base.getNode(container),
+      b = main.getNode(container),
+      c = branch.getNode(container)
+    if (
+      !a ||
+      !b ||
+      !c ||
+      [a, b, c].some((n) => n.type !== 'FRAME' || n.layoutMode !== 'NONE') ||
+      !same(a.childIds, b.childIds) ||
+      a.parentId !== b.parentId ||
+      a.parentId !== c.parentId ||
+      !same(
+        a.childIds.filter((child) => child !== id),
+        c.childIds.filter((child) => child !== id)
+      )
+    )
+      return
+  }
+  if (before.x !== current.x || before.y !== current.y) return
+  return {
+    id,
+    from,
+    to,
+    index: branch.getNode(to).childIds.indexOf(id),
+    source: [...main.getNode(from).childIds],
+    destination: [...main.getNode(to).childIds]
+  }
+}
+
 export function review(base, main, branch, choices = {}) {
   if (!choices || typeof choices !== 'object' || Array.isArray(choices))
     throw new Error('Invalid decisions')
@@ -160,6 +218,8 @@ export function review(base, main, branch, choices = {}) {
   )
   const changes = [],
     conflicts = []
+  const move = reviewedMove(base, main, branch, ids)
+  if (move) changes.push({ id: move.id, field: 'parentId', value: move.to, move })
   for (const id of ids) {
     const a = base.getNode(id),
       b = main.getNode(id),
@@ -172,6 +232,19 @@ export function review(base, main, branch, choices = {}) {
     }
     if (id === base.rootId) reviewSpecs({ a, b, c, id, choices, unused, changes, conflicts })
     if (!changed(a, c)) continue
+    if (move && [move.from, move.to, move.id].includes(id)) {
+      reviewFields({
+        id,
+        a,
+        b,
+        c: { ...c, childIds: a.childIds },
+        unused,
+        choices,
+        conflicts,
+        changes
+      })
+      continue
+    }
     if (
       !sameChildren(a, c) ||
       !sameChildren(a, b) ||
@@ -188,8 +261,17 @@ export function review(base, main, branch, choices = {}) {
 export async function mergeReviewed(mainBytes, result) {
   if (result.conflicts.length) throw new Error('Unresolved conflicts')
   const b = await parseFigFile(Uint8Array.from(mainBytes).buffer)
-  for (const { id, field, value } of result.changes)
-    if (field.startsWith('specification:')) applySpec(b, id, field, value)
+  for (const { id, field, value, move } of result.changes)
+    if (field === 'parentId') {
+      if (
+        !move ||
+        b.getNode(id)?.parentId !== move.from ||
+        !same(b.getNode(move.from)?.childIds, move.source) ||
+        !same(b.getNode(value)?.childIds, move.destination)
+      )
+        throw new Error('Stale containers')
+      b.insertChildAt(id, value, move.index)
+    } else if (field.startsWith('specification:')) applySpec(b, id, field, value)
     else if (field === 'childIds') {
       const parent = b.getNode(id)
       if (!parent || !sameChildren(parent, { childIds: value })) throw new Error('Stale children')

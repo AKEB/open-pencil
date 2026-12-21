@@ -74,6 +74,12 @@ export default defineConfig({
     {
       ...appDefaults,
       name: 'openpencil',
+      // The macOS headless shell lacks some clipboard and audio services. Keep the
+      // default install for CI and opt into the full browser for device checks.
+      use: {
+        ...appDefaults.use,
+        ...(process.env.OPENPENCIL_TEST_CHROME === '1' ? { channel: 'chrome' } : {})
+      },
       testDir: './tests/e2e',
       testIgnore: ['**/native/**', '**/storybook/**'],
       fullyParallel: false

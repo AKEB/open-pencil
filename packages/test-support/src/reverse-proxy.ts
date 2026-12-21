@@ -2,6 +2,9 @@ import { mkdtemp, writeFile, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+// A failed localhost probe should leave time to retry while Apache starts.
+const PROBE_TIMEOUT_MS = 800
+
 /** Optional macOS integration test. Both listeners are private to the machine. */
 export async function proxyThroughApache(
   handler: (request: Request) => Response | Promise<Response>
@@ -12,8 +15,21 @@ export async function proxyThroughApache(
   const port = probe.port
   probe.stop(true)
   const url = 'http://127.0.0.1:' + port
-  const modules = ['mpm_event', 'unixd', 'authz_core', 'proxy', 'proxy_http', 'rewrite']
+  const modules = [
+    'mpm_event',
+    'unixd',
+    'authz_core',
+    'proxy',
+    'proxy_http',
+    'rewrite',
+    'log_config'
+  ]
   const config = join(dir, 'httpd.conf')
+  const access = join(dir, 'access.log')
+  const logs = async () => ({
+    access: await readFile(access, 'utf8'),
+    error: await readFile(log, 'utf8')
+  })
   const log = join(dir, 'httpd.log')
   let child: ReturnType<typeof Bun.spawn> | undefined
   async function close() {
@@ -38,6 +54,7 @@ export async function proxyThroughApache(
         ...modules.map(
           (name) => 'LoadModule ' + name + '_module /usr/libexec/apache2/mod_' + name + '.so'
         ),
+        'CustomLog "' + access + '" "%m %>s"',
         'ProxyRequests Off',
         'LimitRequestBody 1048576',
         // mod_proxy can stream a request without invoking the core input filter.
@@ -61,11 +78,11 @@ export async function proxyThroughApache(
       if (child.exitCode !== null) break
       try {
         const response = await fetch(url + '/api/presentations/unavailable/0', {
-          signal: AbortSignal.timeout(800)
+          signal: AbortSignal.timeout(PROBE_TIMEOUT_MS)
         })
         status = response.status
         await response.body?.cancel()
-        if (response.status === 404) return { url, close }
+        if (response.status === 404) return { url, close, logs }
       } catch {
         if (child.exitCode !== null) break
       }

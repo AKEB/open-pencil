@@ -76,7 +76,7 @@ export function syncEncodedNodeToYMap(
   // The tree's fields live beside the layer's own, so fields the layer lacks are left alone.
   const fields = omit(encodeNodeForYjs(node), omitted)
   if (!omitted.includes('prototypeRules')) {
-    writeRules(ynode, node.prototypeRules ?? [])
+    writeRules(ynode, node.prototypeRules)
     fields.prototypeRules = []
   }
   // Baselines, measurements and documentation have independent writers.
@@ -118,7 +118,7 @@ export function decodeNodeFromYjs(ynode: YjsNodeLike): Partial<SceneNode> {
     const value = props['handoff:' + key]
     if (typeof value === 'string' && Array.isArray(props.pluginData))
       props.pluginData.push({ pluginId: HANDOFF_PLUGIN, key, value })
-    delete props['handoff:' + key]
+    Reflect.deleteProperty(props, 'handoff:' + key)
   }
   const rules = readRules(ynode.entries())
   if (rules.length) props.prototypeRules = rules.map((item) => item.rule)

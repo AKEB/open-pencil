@@ -12,10 +12,10 @@ function update(readFile, requested, write) {
     typeof version !== 'string' ||
     !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-beta\.[1-9]\d{0,3})?$/.test(version)
   )
-    throw Error('Expected X.Y.Z or X.Y.Z-beta.N, got ' + version)
+    throw new Error('Expected X.Y.Z or X.Y.Z-beta.N, got ' + version)
 
   if (!write && version !== root.version)
-    throw Error(
+    throw new Error(
       `Tag v${version} does not match package.json (${root.version}) in the tagged commit`
     )
 
@@ -23,7 +23,7 @@ function update(readFile, requested, write) {
   function replace(path, pattern, field = path) {
     const text = changes.get(path) ?? readFile(path)
     const match = pattern.exec(text)
-    if (!match) throw Error('Missing version in ' + field)
+    if (!match) throw new Error('Missing version in ' + field)
     if (match[2] !== version)
       changes.set(
         path,
@@ -34,7 +34,7 @@ function update(readFile, requested, write) {
   const packages = root.workspaces.filter(
     (path) => path.startsWith('packages/') && path !== 'packages/docs'
   )
-  if (!packages.includes('packages/core')) throw Error('Missing packages/core workspace')
+  if (!packages.includes('packages/core')) throw new Error('Missing packages/core workspace')
   for (const path of [
     'package.json',
     'desktop/tauri.conf.json',
@@ -42,11 +42,11 @@ function update(readFile, requested, write) {
     ...packages.map((dir) => dir + '/package.json')
   ]) {
     const manifest = JSON.parse(readFile(path))
-    if (typeof manifest.version !== 'string') throw Error('Missing version in ' + path)
+    if (typeof manifest.version !== 'string') throw new Error('Missing version in ' + path)
     replace(path, /^(  "version":\s*")([^"]*)/m)
   }
   for (const dir of packages) {
-    if (!/^packages\/[a-z0-9-]+$/.test(dir)) throw Error('Unexpected workspace ' + dir)
+    if (!/^packages\/[a-z0-9-]+$/.test(dir)) throw new Error('Unexpected workspace ' + dir)
     const pattern = new RegExp(
       '^(    "' + dir + '": \\{\\s*"name": "[^"]+",\\s*"version": ")([^"]*)',
       'm'
@@ -57,7 +57,7 @@ function update(readFile, requested, write) {
   replace('Cargo.lock', /^(\[\[package\]\]\s*name = "open_pencil"\s*version = ")([^"]*)/m)
 
   if (!write && changes.size)
-    throw Error(
+    throw new Error(
       'Expected ' +
         version +
         ' in ' +
@@ -65,12 +65,12 @@ function update(readFile, requested, write) {
         '. Run bun run version:sync and commit the result.'
     )
   for (const [path, text] of changes) writeFileSync(path, text)
-  console.log('OpenPencil ' + version + ' OK (' + packages.length + ' workspaces)')
+  process.stdout.write('OpenPencil ' + version + ' OK (' + packages.length + ' workspaces)\n')
 }
 
 function checkTag(tag, oid) {
   if (!tag?.startsWith('v') || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid))
-    throw Error('Expected v* tag and Git object ID')
+    throw new Error('Expected v* tag and Git object ID')
   const files = new Map()
   update(
     (path) => {
@@ -122,7 +122,7 @@ function main([command, arg, oid]) {
       git('config', '--local', 'hook.openpencil-version.event', 'pre-push')
       return
     default:
-      throw Error('Expected sync, check, check-tag, pre-push or install-hooks')
+      throw new Error('Expected sync, check, check-tag, pre-push or install-hooks')
   }
 }
 

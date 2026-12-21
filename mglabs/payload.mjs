@@ -62,11 +62,7 @@ async function confirmed(status, send, url, authorization, job) {
     JSON.stringify(stored.answers) === JSON.stringify(JSON.parse(job.answers))
   )
 }
-export async function flushOrder(file, config, env, send = fetch) {
-  const state = v.parse(settings, config)
-  if (!live(state) || !state.acceptOrders || state.mode !== 'published' || !state.payload)
-    return 'disabled'
-  const scope = state.project + '/published/' + state.release
+function approvedRoute(env, scope, state) {
   const {
     MGLABS_PAYLOAD_ORIGIN: target,
     MGLABS_PAYLOAD_SCOPE: approved,
@@ -81,9 +77,25 @@ export async function flushOrder(file, config, env, send = fetch) {
     scope + '/' + state.payload !== approved
   )
     throw new Error('Unapproved Payload route')
+  const allow = env.MGLABS_PAYLOAD_ALLOWED_ORIGINS
+  if (allow !== undefined) {
+    const list = v.parse(
+      v.pipe(v.string(), v.parseJson(), v.array(v.string()), v.maxLength(32)),
+      allow
+    )
+    if (!list.includes(target)) throw new Error('Unapproved Payload origin')
+  }
   const origin = new URL(target)
   if (origin.protocol !== 'https:' || origin.origin !== target)
     throw new Error('Expected an HTTPS origin')
+  return { key, auth, target, allow, origin }
+}
+export async function flushOrder(file, config, env, send = fetch) {
+  const state = v.parse(settings, config)
+  if (!live(state) || !state.acceptOrders || state.mode !== 'published' || !state.payload)
+    return 'disabled'
+  const scope = state.project + '/published/' + state.release
+  const { key, auth, target, allow, origin } = approvedRoute(env, scope, state)
   const db = new Database(file, { create: false })
   const owner = crypto.randomUUID()
   let active
@@ -112,6 +124,13 @@ export async function flushOrder(file, config, env, send = fetch) {
       }
     })
     await result.body?.cancel()
+    if (
+      payloadCredential(env) !== key ||
+      env.MGLABS_PAYLOAD_ALLOWED_ORIGINS !== allow ||
+      env.MGLABS_PAYLOAD_ORIGIN !== target ||
+      !live(state)
+    )
+      return 'pending'
     if (!(await confirmed(result.status, send, url, authorization, job))) return 'pending'
     const { changes } = db
       .query(

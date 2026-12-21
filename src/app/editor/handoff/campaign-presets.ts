@@ -1,5 +1,7 @@
+import { toUint8Array, fromUint8Array } from 'js-base64'
 import * as v from 'valibot'
 
+import { campaignSchema } from '@open-pencil/cloud/contract'
 import { resolveEditorProfile, type createEditor } from '@open-pencil/core'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
@@ -8,20 +10,6 @@ import { computeImageHash, imageHeader } from '@open-pencil/scene-graph/images'
 import { copySlots, photoSlots } from './brand'
 import { pigment } from './palette'
 
-const label = (length: number) =>
-  v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(length), v.regex(/^[^\p{Cc}]+$/u))
-const kitSchema = v.pipe(
-  v.string(),
-  v.maxLength(2048),
-  v.parseJson(),
-  v.strictObject({
-    version: v.literal(1),
-    style: v.picklist(['night', 'paper', 'leaf']),
-    brand: label(19),
-    title: label(28),
-    action: label(19)
-  })
-)
 export const campaignKits = [
   { version: 1, style: 'night', brand: 'STUDIO 24', title: 'After hours', action: 'Get tickets' },
   { version: 1, style: 'paper', brand: 'THE PRESS', title: 'New edition', action: 'Read more' },
@@ -33,7 +21,19 @@ const colors = {
   leaf: ['#0c382d', '#ffffff', '#d6f576']
 }
 export function readKit(text: string) {
-  return v.parse(kitSchema, text)
+  const kit = v.parse(campaignSchema, text)
+  if (kit.artwork) {
+    const data = toUint8Array(kit.artwork)
+    const info = imageHeader(data)
+    if (
+      !info ||
+      !['image/png', 'image/jpeg'].includes(info.type) ||
+      info.width * info.height > 16000000 ||
+      fromUint8Array(data) !== kit.artwork
+    )
+      throw new Error('Invalid template artwork')
+  }
+  return kit
 }
 function fill(hex: string) {
   return [{ type: 'SOLID' as const, color: pigment(hex), visible: true, opacity: 1 }]
@@ -50,6 +50,8 @@ export function insertKit(editor: Editor, payload: string, photo?: Uint8Array) {
   const page = state.currentPageId
   const [bg, fg, accent] = colors[kit.style]
   let hash = ''
+  if (kit.lockPhoto && photo) throw new Error('Protected photo')
+  if (!photo && kit.artwork) photo = toUint8Array(kit.artwork)
   if (photo) {
     const info = imageHeader(photo)
     if (
@@ -65,13 +67,18 @@ export function insertKit(editor: Editor, payload: string, photo?: Uint8Array) {
   let left = graph.getChildren(page).reduce((right, n) => Math.max(right, n.x + n.width + 48), 0)
   const ids: string[] = []
   editor.undo.runBatch('Create campaign formats', () => {
-    for (const w of [768, 1440]) {
-      const h = w === 768 ? 432 : 640
+    for (const { width: w, height: h, margin } of kit.format
+      ? [kit.format]
+      : [
+          { width: 768, height: 432, margin: 48 },
+          { width: 1440, height: 640, margin: 90 }
+        ]) {
+      const scale = Math.min(w, h * 2.25)
       const id = editor.createShape('FRAME', left, 0, w, h, page, kit.title + ' · ' + w)
       editor.updateNode(id, { fills: fill(bg), clipsContent: true })
       left += w + 48
       ids.push(id)
-      const margin = w / 16
+      const insetLimit = Math.min(w * 0.36, h - 2 * margin)
       const split = w * 0.56
       const artWidth = w - margin - split
       const artHeight = h - 2 * margin
@@ -100,6 +107,7 @@ export function insertKit(editor: Editor, payload: string, photo?: Uint8Array) {
         editor.updateNode(node, {
           text,
           fontSize: size,
+          ...(kit.font ? { fontFamily: kit.font } : {}),
           fontWeight: 700,
           fills: fill(color),
           locked
@@ -110,7 +118,7 @@ export function insertKit(editor: Editor, payload: string, photo?: Uint8Array) {
       if (hash)
         editor.updateNode(art, {
           name: '@photo/product',
-          locked: false,
+          locked: kit.lockPhoto ?? false,
           fills: [
             {
               type: 'IMAGE',
@@ -125,7 +133,7 @@ export function insertKit(editor: Editor, payload: string, photo?: Uint8Array) {
       else {
         const radius = kit.style === 'leaf' ? artWidth / 2 : round
         for (let i = 0; i < 3; i++) {
-          const inset = (i + 1) * artWidth * 0.105
+          const inset = (i + 1) * Math.min(artWidth, insetLimit) * 0.105
           rect(
             'Motif',
             split + inset,
@@ -137,12 +145,12 @@ export function insertKit(editor: Editor, payload: string, photo?: Uint8Array) {
           )
         }
       }
-      label('Wordmark', kit.brand, margin, Math.round(w / 52), fg, true)
+      label('Wordmark', kit.brand, margin, Math.round(scale / 52), fg, true)
       const textWidth = split - 2 * margin
-      const font = Math.min(w / 17, textWidth / Math.max(1, Array.from(kit.title).length))
-      label('@slot/title', kit.title, h * 0.4, font, fg)
+      const font = Math.min(scale / 17, textWidth / Math.max(1, Array.from(kit.title).length))
+      label('@slot/title', kit.title, h * 0.4, font, fg, kit.lockTitle)
       rect('Accent', margin, h * 0.66, textWidth * 0.2, 5, accent, 3)
-      label('@slot/action', kit.action, h - margin - w / 29, w / 52, fg)
+      label('@slot/action', kit.action, h - margin - scale / 29, scale / 52, fg, kit.lockAction)
     }
   })
   return ids

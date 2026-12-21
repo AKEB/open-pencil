@@ -33,6 +33,26 @@ test('a facilitator groups reviewed headlines, drafts speaker notes, and never o
   expect(() => readBrief(cards, JSON.stringify({ ...result, command: 'publish' }), {})).toThrow()
 })
 
+test('rotated cards in one nested frame keep their tilt, stay clear of each other and undo together', () => {
+  const editor = createEditor()
+  const { graph, state } = editor
+  const parent = graph.createNode('FRAME', state.currentPageId, {
+    x: 330,
+    y: 200,
+    clipsContent: false
+  })
+  const cards = [90, -90].map((rotation, i) =>
+    graph.createNode('STICKY', parent.id, { rotation, x: 10 + i * 25, width: 200, height: 80 })
+  )
+  const groups = [{ label: 'Offers', ids: cards.map((n) => n.id) }]
+  arrangeStickies(editor, groups)
+  expect(cards[1].y - cards[0].y).toBeCloseTo(224)
+  expect(cards.map((n) => n.rotation)).toEqual([90, -90])
+  editor.undo.undo()
+  expect(cards.map((n) => n.x)).toEqual([10, 35])
+  graph.updateNode(parent.id, { locked: true })
+  expect(() => arrangeStickies(editor, groups)).toThrow()
+})
 test('the facilitator can separate themes on a busy board without moving bystanders, then undo the whole arrangement', () => {
   const editor = createEditor()
   const page = editor.state.currentPageId

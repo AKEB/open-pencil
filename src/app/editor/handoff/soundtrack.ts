@@ -78,3 +78,48 @@ export function cueWindow(
   if (end <= start) return null
   return { delay: Math.max(offset - position, 0), start, length: end - start }
 }
+
+/** Mix aligned canonical PCM16 WAV inputs once, so preview, sharing and both encoders hear the same samples. */
+export function mixTracks(inputs: ArrayBuffer[]) {
+  if (
+    inputs.length < 2 ||
+    inputs.length > 8 ||
+    inputs.reduce((sum, data) => sum + data.byteLength, 0) > 16777216
+  )
+    throw new Error('Choose 2–8 WAV tracks up to 16 MiB total')
+  const tracks = inputs.map((buffer) => {
+    const view = new DataView(buffer)
+    checkPCM(view)
+    const channels = view.getUint16(22, true)
+    const rate = view.getUint32(24, true)
+    if (
+      ![1, 2].includes(channels) ||
+      !rate ||
+      rate > 192000 ||
+      view.getUint32(12, true) !== 0x20746d66 ||
+      view.getUint32(16, true) !== 16 ||
+      view.getUint16(34, true) !== 16 ||
+      view.getUint32(36) !== 0x64617461 ||
+      view.getUint32(40, true) !== buffer.byteLength - 44 ||
+      buffer.byteLength === 44 ||
+      (buffer.byteLength - 44) % (2 * channels)
+    )
+      throw new Error('Expected PCM16 WAV with a standard header')
+    return { view, channels, rate }
+  })
+  const first = tracks[0]
+  if (tracks.some((t) => t.rate !== first.rate || t.channels !== first.channels))
+    throw new Error('Match sample rates and channels')
+  const size = tracks.reduce((max, t) => Math.max(max, t.view.byteLength), 0)
+  const output = new Uint8Array(size)
+  output.set(new Uint8Array(inputs[0], 0, 44))
+  const view = new DataView(output.buffer)
+  view.setUint32(4, size - 8, true)
+  view.setUint32(40, size - 44, true)
+  for (let i = 44; i < size; i += 2) {
+    let total = 0
+    for (const track of tracks) if (i < track.view.byteLength) total += track.view.getInt16(i, true)
+    view.setInt16(i, Math.round(total / tracks.length), true)
+  }
+  return output
+}

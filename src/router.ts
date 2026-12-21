@@ -2,13 +2,15 @@ import { createRouter, createWebHistory } from 'vue-router'
 
 import { homeLocation } from '@/app/home/location'
 
+import type * as EditorModule from './views/editor'
+
 /**
  * The editor and its workspace load with the first address that needs them, so a page that is
  * not the editor, such as an embed, never loads the editor's services, dialogs, or panels. Every
  * editor address shares one workspace component, which moving between them keeps.
  */
 // WebKitGTK may expose an incomplete module when both matched routes import it concurrently.
-let editorViews: Promise<typeof import('./views/editor')> | undefined
+let editorViews: Promise<typeof EditorModule> | undefined
 function loadEditorViews() {
   return (editorViews ??= import('./views/editor').catch((error: unknown) => {
     editorViews = undefined

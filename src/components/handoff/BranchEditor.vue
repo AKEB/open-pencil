@@ -92,7 +92,14 @@ function append() {
   t.output = t.nodes.length
 }
 const channels = ['exposure', 'contrast', 'saturation'] as const
-const labels = { exposure: 'Экспозиция', contrast: 'Контраст', saturation: 'Насыщенность' }
+const operations = [...channels, 'monochrome', 'reset'] as const
+const labels = {
+  monochrome: 'Обесцветить',
+  reset: 'К оригиналу',
+  exposure: 'Экспозиция',
+  contrast: 'Контраст',
+  saturation: 'Насыщенность'
+}
 </script>
 <template>
   <details data-test-id="media-branches" @toggle="show">
@@ -119,19 +126,25 @@ const labels = { exposure: 'Экспозиция', contrast: 'Контраст',
             <option v-for="n in i + 1" :key="n" :value="n - 1">{{ n - 1 }}</option>
           </select></label
         >
-        <select v-model="item.channel" :aria-label="(ru ? 'Канал ' : 'Channel ') + (i + 1)">
-          <option v-for="key in channels" :key="key" :value="key">
+        <select
+          v-model="item.channel"
+          @change="
+            item.amount = item.channel === 'monochrome' ? Math.max(0, item.amount) : item.amount
+          "
+          :aria-label="(ru ? 'Канал ' : 'Channel ') + (i + 1)"
+        >
+          <option v-for="key in operations" :key="key" :value="key">
             {{ ru ? labels[key] : key }}
           </option>
         </select>
-        <label
+        <label v-if="item.channel !== 'reset'"
           >{{ item.amount
           }}<input
             v-model.number="item.amount"
             :aria-label="(ru ? 'Сила ' : 'Amount ') + (i + 1)"
             class="w-full"
             type="range"
-            min="-1"
+            :min="item.channel === 'monochrome' ? 0 : -1"
             max="1"
             step="0.05"
         /></label>

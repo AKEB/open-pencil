@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 
 import type { createEditor } from '@open-pencil/core'
+import { generateId, type PrototypeAction } from '@open-pencil/scene-graph'
 import { computeImageHash } from '@open-pencil/scene-graph/images'
 
 import { readComponents } from './design-kit'
@@ -16,8 +17,25 @@ const labelSchema = v.pipe(
   v.maxLength(60),
   v.regex(/^[^<>\r\n]+$/)
 )
+export const catalogExample = JSON.stringify({
+  title: 'Shop',
+  fields: ['Items', 'Name'],
+  button: 'Order',
+  products: ['Coffee', 'Tea'],
+  confirmation: { title: 'Review', button: 'Confirm', receipt: 'Thank you' }
+})
 const formSchema = v.strictObject({
   title: labelSchema,
+  products: v.optional(
+    v.pipe(
+      v.array(labelSchema),
+      v.minLength(1),
+      v.maxLength(24),
+      v.check(
+        (items) => new Set(items).size === items.length && items.every((s) => !s.includes(' | '))
+      )
+    )
+  ),
   fields: v.pipe(
     v.array(labelSchema),
     v.minLength(1),
@@ -35,6 +53,8 @@ export function parseOrder(value: unknown) {
   const parsed = v.parse(formSchema, value)
   if (parsed.dateField && !parsed.fields.includes(parsed.dateField))
     throw new Error('Unknown date field')
+  if (parsed.products && parsed.dateField === parsed.fields[0])
+    throw new Error('Cart needs a text field')
   return parsed
 }
 // A calendar day has no time zone. Reject rollover dates such as February 31.
@@ -45,8 +65,49 @@ export function calendarDay(value: string) {
 }
 type Editor = Pick<
   ReturnType<typeof createEditor>,
-  'createShape' | 'updateNode' | 'state' | 'graph' | 'undo'
+  'addCollection' | 'addVariable' | 'createShape' | 'updateNode' | 'state' | 'graph' | 'undo'
 >
+function cartState(editor: Editor, title: string) {
+  const id = generateId(),
+    mode = generateId(),
+    variableId = generateId()
+  editor.addCollection({
+    id,
+    name: title + ' · Cart',
+    defaultModeId: mode,
+    modes: [{ name: 'Default', modeId: mode }],
+    variableIds: []
+  })
+  editor.addVariable({
+    id: variableId,
+    collectionId: id,
+    name: 'Items',
+    type: 'STRING',
+    valuesByMode: { [mode]: '' },
+    description: '',
+    hiddenFromPublishing: true,
+    codeSyntax: {}
+  })
+  return variableId
+}
+function changeCart(variableId: string, target: string, product?: string) {
+  const items = { aliasId: variableId }
+  const assign = (value: PrototypeAction['value']): PrototypeAction => ({
+    kind: 'SET_VARIABLE',
+    variableId,
+    value
+  })
+  const change: PrototypeAction = product
+    ? {
+        kind: 'CONDITIONAL',
+        branches: [
+          { condition: { operator: 'equal', operands: [items, ''] }, actions: [assign(product)] },
+          { actions: [assign({ operator: 'add', operands: [items, ' | ' + product] })] }
+        ]
+      }
+    : assign('')
+  return [{ trigger: 'ON_CLICK', actions: [change, { kind: 'NAVIGATE', target }] }]
+}
 export function insertOrder(
   editor: Editor,
   input: OrderForm,
@@ -69,12 +130,71 @@ export function insertOrder(
   const offset = banner ? 112 : 0
   const page = editor.state.currentPageId
   let frame = ''
-  const x = editor.graph
+  let items: string | undefined
+  const left = editor.graph
     .getChildren(page)
     .reduce((right, n) => Math.max(right, n.x + n.width + 48), 0)
+  const x = left + (plan.products ? 816 : 0)
   editor.undo.runBatch('Insert order form', () => {
     const height = 144 + offset + plan.fields.length * (second ? 88 : 64)
     frame = editor.createShape('FRAME', x, 0, 360, height, page, plan.title)
+    if (plan.products) {
+      const cartId = cartState(editor, plan.title)
+      items = cartId
+      const pitch = components?.card?.variant === 'compact' ? 64 : 80
+      const home = editor.createShape(
+        'FRAME',
+        left,
+        0,
+        360,
+        128 + pitch * plan.products.length,
+        page,
+        plan.title + ' · Catalog'
+      )
+      const cart = editor.createShape('FRAME', left + 408, 0, 360, 376, page, 'Cart')
+      editor.updateNode(home, { prototypeStart: plan.title })
+      label(home, plan.title, 24, 16)
+      label(home, 'Catalog', 24, 64)
+      label(cart, 'Cart', 24, 16)
+      editor.updateNode(label(cart, 'Items', 24, 56), { boundVariables: { text: cartId } })
+      const row = (
+        parent: string,
+        name: string,
+        top: number,
+        target: string,
+        action?: 'add' | 'clear'
+      ) => {
+        const card = editor.createShape(
+          componentButtons ? 'COMPONENT' : 'FRAME',
+          24,
+          top,
+          312,
+          pitch - 16,
+          parent,
+          name
+        )
+        editor.updateNode(card, {
+          ...(action
+            ? { prototypeRules: changeCart(cartId, target, action === 'add' ? name : undefined) }
+            : { prototypeClick: target }),
+          cornerRadius: components?.card?.radius ?? 8,
+          fills: [
+            {
+              type: 'SOLID',
+              visible: true,
+              opacity: 1,
+              color: pigment(colors?.accent ?? '#4455cc')
+            }
+          ]
+        })
+        label(card, name, 12, 12, true)
+      }
+      row(cart, plan.button, 112, frame)
+      row(cart, 'Catalog', 192, home)
+      row(cart, 'Clear', 272, home, 'clear')
+      for (const [index, product] of plan.products.entries())
+        row(home, product, 112 + index * pitch, cart, 'add')
+    }
     if (!second) {
       build(frame, plan)
       return
@@ -88,7 +208,7 @@ export function insertOrder(
       page,
       second.title
     )
-    editor.updateNode(frame, { prototypeStart: plan.title })
+    if (!plan.products) editor.updateNode(frame, { prototypeStart: plan.title })
     build(frame, plan, review)
     build(review, second, frame)
     if (plan.confirmation) {
@@ -149,6 +269,7 @@ export function insertOrder(
         }
       ]
     })
+    return id
   }
   function build(root: string, screen: OrderForm, go?: string) {
     if (colors)
@@ -199,11 +320,19 @@ export function insertOrder(
         ]
       })
     }
+    function renderCartItems(index: number, caption: string, top: number) {
+      if (index !== 0 || !items) return false
+      if (go) text(root, 'Label', caption, 24, top)
+      const value = label(root, caption, 24, top + (go ? 28 : 0))
+      editor.updateNode(value, { boundVariables: { text: items } })
+      return true
+    }
     text(root, 'Heading', screen.title, 24, 20 + offset)
     const buttonColor = colors ? pigment(colors.accent) : { r: 0.12, g: 0.22, b: 0.66, a: 1 }
     for (const [i, caption] of [...screen.fields, screen.button].entries()) {
       const submit = i === plan.fields.length
       const top = 64 + offset + i * (go ? 88 : 64)
+      if (renderCartItems(i, caption, top)) continue
       if (go && !submit) {
         text(root, 'Label', caption, 24, top)
         const id = editor.createShape(

@@ -9,6 +9,10 @@ import { chromium } from '@playwright/test'
 import { zipSync, strToU8 } from 'fflate'
 import { toUint8Array } from 'js-base64'
 
+import { createEditor } from '@open-pencil/core'
+
+import { buildSite } from '@/app/editor/handoff/site'
+
 import { sites } from '../site.mjs'
 
 // An isolated virtual host. The single temporary key is pinned only in this
@@ -113,7 +117,50 @@ try {
   await page.keyboard.press('Enter')
   await page.waitForURL('**/terms.html')
   assert.equal(await page.title(), 'Terms')
+  const { graph, state } = createEditor()
+  const captions = new Map([
+    ['index', 'Каталог'],
+    ['tea', 'Чай'],
+    ['coffee', 'Кофе']
+  ])
+  for (const slug of captions.keys())
+    graph.createNode('FRAME', state.currentPageId, {
+      name: '@site/' + slug + '/desktop',
+      width: 320,
+      height: 190
+    })
+  const files = await buildSite(
+    graph,
+    state.currentPageId,
+    captions,
+    async () => png,
+    new Map([
+      ['tea', 'Зелёный чай'],
+      ['coffee', 'Арабика']
+    ]),
+    true
+  )
+  const catalog = await service.publish(zipSync(files, { level: 0 }))
+  await page.goto(url)
+  assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'Каталог')
+  assert.equal(await page.locator('nav [aria-current=page]').count(), 1)
+  for (const key of ['Tab', 'Enter', 'Tab']) await page.keyboard.press(key)
+  await page.waitForSelector('input[type=search]:focus')
+  await page.keyboard.insertText('коФЕ')
+  await page.waitForSelector('article:not([hidden]) a:text-is("Кофе")')
+  assert.equal(await page.locator('article:visible').count(), 1)
+  assert.equal(await page.getByRole('status').innerText(), '1')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await page.waitForURL('**/coffee.html')
+  assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'Кофе')
+  const asset = url + 'v/' + catalog + '/coffee-desktop.png'
+  assert.equal((await page.goto(asset)).status(), 200)
+  service.activate(first)
+  assert.equal((await page.goto(asset)).status(), 404)
+  service.activate(catalog)
   service.revoke()
+  assert.equal((await page.goto(asset)).status(), 404)
   assert.equal((await page.goto(url)).status(), 404)
   console.warn(
     'PASS: HTTPS virtual host, RU text, mobile, desktop, keyboard, rollback and revocation'

@@ -68,3 +68,23 @@ test('a presenter must decide when wording conflicts and cannot silently truncat
   expect(mergeNotes('a\nb', 'x\na\nb', 'a\nb\ny')).toBe('x\na\nb\ny')
   expect(mergeNotes('a\nb', 'x'.repeat(1400) + '\nb', 'a\n' + 'y'.repeat(1400))).toBeNull()
 })
+
+test('an offline deck includes only the chosen audience demo, isolates it and keeps slide navigation separate', async () => {
+  const { offlineDeck } = await import('@/app/editor/handoff/deck')
+  const demos = new Map([
+    ['a', '<button onclick="next()">Pay</button>'],
+    ['hidden', 'Internal pricing']
+  ])
+  const html = await offlineDeck(
+    ['a', 'b'],
+    async () => 'data:image/png;base64,AAAA',
+    () => true,
+    false,
+    demos
+  )
+  expect(html).toContain('id="flow-0"')
+  expect(html).toContain('sandbox="allow-scripts"')
+  expect(html).toContain('&lt;button')
+  expect(html).not.toContain('allow-same-origin')
+  expect(html).not.toContain('Internal pricing')
+})

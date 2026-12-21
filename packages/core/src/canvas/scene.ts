@@ -8,7 +8,11 @@ import { clipsChildren, isLayerContainer } from '@open-pencil/scene-graph/node-d
 
 import { drawIndividualSideStrokes } from '#core/canvas/strokes/sides'
 import { nodeOrientationMatrix, projectedNode } from '#core/geometry'
-import { drawnLayerBlurReach, hasFiniteGeometry, mapVisualBounds } from '#core/geometry/render-bounds'
+import {
+  drawnLayerBlurReach,
+  hasFiniteGeometry,
+  mapVisualBounds
+} from '#core/geometry/render-bounds'
 import { fontManager } from '#core/text/font/manager'
 
 import { needsIsolatedBlendLayer, setPaintBlendMode } from './blend/modes'
@@ -19,6 +23,7 @@ import { drawVectorMultiStyleFills, paintFills } from './fills/paint'
 import { drawLayoutGrids } from './layout-grids'
 import { renderMaskedChildIds } from './masks'
 import { withNoiseEffects } from './noise/render'
+import { perspectiveMatrix } from './perspective'
 import { drawShapeThroughNodePicture } from './renderer/node-pictures'
 import type { SkiaRenderer, RenderOverlays } from './renderer/skia'
 import {
@@ -126,8 +131,10 @@ function isCulled(
 
 function applyNodeTransforms(canvas: Canvas, node: SceneNode, overlays: RenderOverlays): void {
   // Most layers are neither rotated nor flipped: their orientation is the identity, not a call.
-  if (!hasNodeTransform(projectedNode(node, overlays.rotationPreview))) return
-  canvas.concat(nodeOrientationMatrix(node, overlays.rotationPreview))
+  if (hasNodeTransform(projectedNode(node, overlays.rotationPreview)))
+    canvas.concat(nodeOrientationMatrix(node, overlays.rotationPreview))
+  const matrix = perspectiveMatrix(node)
+  if (matrix) canvas.concat(matrix)
 }
 function renderNodeContent(
   r: SkiaRenderer,

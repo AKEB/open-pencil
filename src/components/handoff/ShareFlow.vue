@@ -18,16 +18,21 @@ const link = ref(''),
   password = ref(''),
   guest = ref(''),
   result = ref('')
-async function changeGuest(remove: boolean) {
+const roster = ref<string[]>([])
+async function changeGuest(remove: boolean, drop?: string) {
   const client = remote.value
   if (!client || busy.value || !link.value) return
   busy.value = true
   try {
+    const ids = remove
+      ? roster.value.filter((id) => drop && id !== drop)
+      : guest.value.split(',').map((id) => id.trim())
     const credential = remove ? undefined : password.value || undefined
     password.value = ''
-    await client.setGuest(link.value, remove ? null : guest.value.trim(), credential)
+    await client.setGuest(link.value, ids.join(',') || null, credential, roster.value)
+    roster.value = ids
     result.value = inputRu ? 'Настройки обновлены' : 'Settings updated'
-    guest.value = ''
+    guest.value = ids.join(', ')
   } catch {
     result.value = inputRu
       ? 'Проверьте права, политику гостей и срок ссылки.'
@@ -52,7 +57,8 @@ async function current() {
       return
     }
     link.value = active.link
-    guest.value = active.guestId ?? ''
+    roster.value = active.guestId?.split(',') ?? []
+    guest.value = roster.value.join(', ')
     status.value = active.link
     result.value =
       (inputRu ? 'Действует до ' : 'Expires ') +
@@ -81,7 +87,7 @@ async function run(mode: 'html' | 'publish' | 'revoke') {
   const cloud = remote.value
   try {
     if (mode === 'revoke') return await revoke()
-    const { slides, names, skipped, omissions } = await presentation(
+    const { slides, names, skipped, omissions, approximations } = await presentation(
       store,
       inputStart,
       mode === 'html',
@@ -125,11 +131,23 @@ async function run(mode: 'html' | 'publish' | 'revoke') {
       )
     }
     let summary = summaryText()
+    if (approximations.length) {
+      summary += inputRu
+        ? '\nИзменения анимации при показе (instant — без движения, dissolve — затухание, duration — до 2 с)'
+        : '\nPlayback changes (instant, dissolve, or duration capped at 2 s)'
+      summary += '\n' + approximations.join('\n')
+    }
     if (includeTables.value)
       summary += inputRu
         ? '\nПолучатель получит все строки таблиц.'
         : '\nRecipients get all table rows.'
     includeTables.value = false
+    if (mode === 'html' && omissions.some((o) => o.reason === 'limit')) {
+      status.value = inputRu
+        ? 'Не все состояния поместились. Сократите сценарий перед выгрузкой.'
+        : 'Too many states. Shorten the flow before exporting.'
+      return
+    }
     if (mode === 'publish' && omissions.some((o) => o.reason === 'limit')) {
       status.value = inputRu
         ? 'Больше 100 состояний. Сократите сценарий перед публикацией.'
@@ -159,6 +177,7 @@ async function run(mode: 'html' | 'publish' | 'revoke') {
       transfer.value = new AbortController()
       status.value = await cloud.publish(slides, transfer.value.signal, hours.value)
       link.value = status.value
+      roster.value = []
       result.value = ''
       guest.value = ''
     }
@@ -257,17 +276,17 @@ function handleFailure(mode: string, err: unknown) {
       </template>
       <div v-if="remote && link" class="grid gap-2">
         <label
-          >{{ ru ? 'ID гостя Cloud для просмотра' : 'Cloud guest ID for playback' }}
+          >{{ ru ? 'ID гостей Cloud через запятую' : 'Cloud guest IDs, comma-separated' }}
           <input
             v-model="guest"
-            maxlength="128"
+            maxlength="2600"
             autocomplete="off"
             class="w-full border border-border bg-transparent"
         /></label>
         <small>{{
           ru
-            ? 'Один авторизованный гость. Замена отменяет прежнее приглашение. Передайте ссылку самостоятельно.'
-            : 'One signed-in guest. Replaces any previous guest. Send the link separately.'
+            ? 'До 20 гостей с учётной записью. Список заменяет предыдущий. Пароль общий для показа. Передайте ссылку отдельно.'
+            : 'Up to 20 signed-in guests. Replaces the list. One password per presentation. Send the link separately.'
         }}</small>
         <label
           >{{
@@ -288,8 +307,17 @@ function handleFailure(mode: string, err: unknown) {
         >
           {{ ru ? 'Разрешить просмотр' : 'Allow playback' }}
         </button>
-        <button :disabled="busy" @click="changeGuest(true)">
-          {{ ru ? 'Отозвать доступ гостя' : 'Remove guest' }}
+        <button
+          v-for="person in roster"
+          :key="person"
+          class="break-all"
+          :disabled="busy"
+          @click="changeGuest(true, person)"
+        >
+          {{ ru ? 'Отозвать доступ' : 'Revoke' }} · {{ person }}
+        </button>
+        <button v-if="roster.length > 1" :disabled="busy" @click="changeGuest(true)">
+          {{ ru ? 'Отозвать все приглашения' : 'Remove all guests' }}
         </button>
         <span role="status">{{ result }}</span>
       </div>

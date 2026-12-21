@@ -7,7 +7,12 @@ import { cloudHandoff } from '@/app/cloud/integration'
 import { useEditorStore } from '@/app/editor/active-store'
 import { layerKey, readRevision } from '@/app/editor/handoff/revision'
 import { compare, snapshot, type Version } from '@/app/editor/handoff/versions'
-const props = defineProps<{ id: string; ru: boolean; editable: boolean; busy: boolean }>()
+const {
+  id: layerId,
+  ru,
+  editable,
+  busy
+} = defineProps<{ id: string; ru: boolean; editable: boolean; busy: boolean }>()
 const emit = defineEmits<{ compare: [version: Version, title: string]; invalidate: [] }>()
 const store = useEditorStore()
 const remote = computed(() => cloudHandoff(store))
@@ -15,7 +20,7 @@ type Remote = NonNullable<ReturnType<typeof cloudHandoff>>
 type Pin = Awaited<ReturnType<Remote['read']>>
 type Row = Awaited<ReturnType<Remote['list']>>['versions'][number]
 const key = useSceneComputed(() => {
-  const node = store.graph.getNode(props.id)
+  const node = store.graph.getNode(layerId)
   return node ? layerKey(node) : ''
 })
 const pin = shallowRef<Pin>()
@@ -24,13 +29,13 @@ const cursor = ref<string | null>(null),
   selected = ref(''),
   message = ref(''),
   working = ref(false)
-const disabled = computed(() => props.busy || working.value)
+const disabled = computed(() => busy || working.value)
 let task = new AbortController()
 let generation = 0
 let saving = false
 const tracked = shallowRef<Version>()
 const changed = useSceneComputed(() => {
-  const n = store.graph.getNode(props.id)
+  const n = store.graph.getNode(layerId)
   return tracked.value && n
     ? compare(tracked.value.layers, snapshot(store.graph, n).layers).length
     : undefined
@@ -53,7 +58,7 @@ async function perform(fn: (signal: AbortSignal) => Promise<void>) {
     if (job !== generation) return
     const why = e instanceof Error ? e.message : ''
     if (why === 'changed' || (e instanceof Error && 'status' in e && e.status === 409)) {
-      message.value = props.ru
+      message.value = ru
         ? 'Макет или эталон изменился. Обновите список и проверьте версию перед повторной записью.'
         : 'Design or baseline changed. Refresh and review the version before retrying.'
       return
@@ -65,19 +70,19 @@ async function perform(fn: (signal: AbortSignal) => Promise<void>) {
       selected.value = ''
       cursor.value = null
       emit('invalidate')
-      message.value = props.ru
+      message.value = ru
         ? 'Версия недоступна или доступ отозван.'
         : 'Version unavailable or access revoked.'
       return
     }
     message.value =
       why === 'absent' || why === 'ambiguous'
-        ? props.ru
+        ? (ru
           ? 'В выбранной версии слой отсутствует или его нельзя однозначно определить.'
-          : 'Layer missing or ambiguous in this version.'
-        : props.ru
+          : 'Layer missing or ambiguous in this version.')
+        : (ru
           ? 'Операция не выполнена. Проверьте доступ, версию и обновите список.'
-          : 'Operation failed. Check access and refresh the list.'
+          : 'Operation failed. Check access and refresh the list.')
   } finally {
     if (job === generation) working.value = false
   }
@@ -111,7 +116,7 @@ watch(
 watch(
   () => remote.value?.revision(),
   () => {
-    if (!saving && !working.value && !props.busy) void refresh()
+    if (!saving && !working.value && !busy) void refresh()
   }
 )
 function more() {
@@ -128,22 +133,22 @@ function more() {
 function change(clear: boolean) {
   const api = remote.value,
     prior = pin.value
-  if (!api || prior === undefined || !props.editable) return
+  if (!api || prior === undefined || !editable) return
   if (
     prior &&
     !window.confirm(
       clear
-        ? props.ru
+        ? (ru
           ? 'Снять эталон? Версия останется в истории.'
-          : 'Clear the baseline? The version stays in history.'
-        : props.ru
+          : 'Clear the baseline? The version stays in history.')
+        : (ru
           ? 'Заменить эталон Cloud?'
-          : 'Replace Cloud baseline?'
+          : 'Replace Cloud baseline?')
     )
   )
     return
   void perform(async (signal) => {
-    const n = store.graph.getNode(props.id)
+    const n = store.graph.getNode(layerId)
     if (!n) return
     const { layers, markers } = snapshot(store.graph, n)
     if (!clear && markers.length) store.writeHandoff(markers)
@@ -155,7 +160,7 @@ function change(clear: boolean) {
           version: '',
           date: ''
         })
-        if (compare(saved.layers, layers).length) throw Error('changed')
+        if (compare(saved.layers, layers).length) throw new Error('changed')
       })
     } finally {
       saving = false
@@ -168,7 +173,7 @@ function open(usePin: boolean) {
   const id = usePin ? pin.value?.versionId : selected.value
   if (!api || !id) return
   void perform(async (signal) => {
-    const node = store.graph.getNode(props.id)
+    const node = store.graph.getNode(layerId)
     if (!node) return
     const { bytes, version } = await api.open(id, signal)
     const result = await readRevision(bytes, store, node, signal, {
@@ -178,11 +183,7 @@ function open(usePin: boolean) {
     })
     signal.throwIfAborted()
     if (usePin) tracked.value = result
-    emit(
-      'compare',
-      result,
-      usePin ? (props.ru ? 'Эталон Cloud' : 'Cloud baseline') : label(version)
-    )
+    emit('compare', result, usePin ? (ru ? 'Эталон Cloud' : 'Cloud baseline') : label(version))
   })
 }
 function local(event: Event) {
@@ -191,7 +192,7 @@ function local(event: Event) {
   input.value = ''
   if (file)
     void perform(async (signal) => {
-      const n = store.graph.getNode(props.id)
+      const n = store.graph.getNode(layerId)
       if (!n) return
       const original = await readRevision(
         new Uint8Array(await file.arrayBuffer()),
@@ -206,7 +207,7 @@ function local(event: Event) {
 }
 function label(v: Row) {
   return (
-    (v.name ?? (props.ru ? 'Автосохранение' : 'Checkpoint')) +
+    (v.name ?? (ru ? 'Автосохранение' : 'Checkpoint')) +
     ' · ' +
     new Date(v.createdAt).toLocaleString() +
     ' · ' +

@@ -123,3 +123,15 @@ test('a producer can edit one grade without recomputing a sibling, switch takes 
   expect(html).toContain('data:text/vtt;base64,')
   expect(html).toContain('loop controls')
 })
+
+test('a colorist previews a monochrome branch, resets to original and catches invalid input before execution', async () => {
+  const { processor } = await import('@/app/editor/handoff/branches')
+  const input = { exposure: 0, contrast: 0.5, saturation: 0.5 }
+  const run = processor()
+  const mono = { channel: 'monochrome' as const, amount: 1, parent: 0 }
+  expect(
+    run({ input, nodes: [mono, { channel: 'reset', amount: 0, parent: 1 }], output: 2 })
+  ).toEqual([input, { ...input, saturation: -1 }, input])
+  expect(() => run({ input, nodes: [{ ...mono, amount: -1 }], output: 1 })).toThrow()
+  expect(() => run({ input, nodes: [{ ...mono, parent: 1 }], output: 1 })).toThrow()
+})

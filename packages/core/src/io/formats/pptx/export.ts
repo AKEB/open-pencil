@@ -32,6 +32,7 @@ import {
   round2,
   transparency
 } from './style'
+import { restoreTransitions } from './transitions'
 import type {
   PPTXExportOptions,
   PPTXExportStats,
@@ -157,7 +158,7 @@ export async function renderNodesToPPTX(
 
   const raw = (await pptx.write({ outputType: 'arraybuffer' })) as ArrayBuffer
   options.onStats?.(stats)
-  return new Uint8Array(raw)
+  return restoreTransitions(new Uint8Array(raw), roots)
 }
 
 // ── Tree traversal ────────────────────────────────────────

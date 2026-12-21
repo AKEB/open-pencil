@@ -5,6 +5,7 @@ import { computed, ref, watch, onScopeDispose, useTemplateRef } from 'vue'
 import { cloudHandoff } from '@/app/cloud/integration'
 import { downloadBlob } from '@/app/document/io/browser'
 import { useEditorStore } from '@/app/editor/active-store'
+import { readKit } from '@/app/editor/handoff/campaign-presets'
 import { bitmap, canvas2D, savePNG } from '@/app/editor/handoff/photo-bitmap'
 import { handoff } from '@/app/editor/handoff/rollout'
 
@@ -12,6 +13,7 @@ import TeamTemplates from './TeamTemplates.vue'
 const { ru } = defineProps<{ ru: boolean }>()
 const store = useEditorStore()
 const client = computed(() => cloudHandoff(store))
+const kit = ref<ReturnType<typeof readKit>>()
 const revision = ref(''),
   title = ref(''),
   width = ref(768),
@@ -21,6 +23,7 @@ const input = useTemplateRef('input')
 let request: AbortController | undefined
 function reset() {
   request?.abort()
+  kit.value = undefined
   revision.value = ''
   busy.value = failed.value = false
   title.value = ''
@@ -28,33 +31,46 @@ function reset() {
 }
 watch(client, reset)
 onScopeDispose(reset)
-function choose(_content: string, key: string) {
+function choose(content: string, key: string) {
   reset()
-  revision.value = key
+  try {
+    kit.value = readKit(content)
+    title.value = kit.value.title
+    revision.value = key
+  } catch {
+    failed.value = true
+  }
+}
+async function uploadPhoto(file: File | undefined) {
+  if (!file) return ''
+  if (file.size > 4194304) throw new Error('File too large')
+  const img = await bitmap(new Uint8Array(await file.arrayBuffer()))
+  const ctx = canvas2D()
+  ctx.canvas.width = img.width
+  ctx.canvas.height = img.height
+  ctx.putImageData(img, 0, 0)
+  const photo = await savePNG(ctx.canvas)
+  if (photo.length > 524288) throw new Error('Reduce image size')
+  return fromUint8Array(photo)
 }
 async function exportProof() {
   const api = client.value,
     file = input.value?.files?.[0]
-  if (!api || busy.value || !file || !revision.value || !handoff.assets) return
+  if (!api || busy.value || !revision.value || !handoff.assets) return
   request = new AbortController()
   const { signal } = request
   busy.value = true
   failed.value = false
   try {
-    if (file.size > 4194304) throw new Error('File too large')
-    const img = await bitmap(new Uint8Array(await file.arrayBuffer()))
+    const photo = await uploadPhoto(file)
+    signal.throwIfAborted()
     const ctx = canvas2D()
-    ctx.canvas.width = img.width
-    ctx.canvas.height = img.height
-    ctx.putImageData(img, 0, 0)
-    const photo = await savePNG(ctx.canvas)
-    if (photo.length > 524288) throw new Error('Reduce image size')
     const bytes = await api.campaignProof(
       {
         revision: revision.value,
         title: title.value,
         width: width.value,
-        photo: fromUint8Array(photo)
+        photo
       },
       signal
     )
@@ -64,12 +80,12 @@ async function exportProof() {
       const result = new Image()
       result.src = url
       await result.decode()
-      ctx.canvas.width = width.value
-      ctx.canvas.height = width.value === 768 ? 432 : 640
+      ctx.canvas.width = result.naturalWidth
+      ctx.canvas.height = result.naturalHeight
       ctx.drawImage(result, 0, 0, ctx.canvas.width, ctx.canvas.height)
       const png = await savePNG(ctx.canvas)
       if (!signal.aborted && api === client.value)
-        downloadBlob(png, 'campaign-' + width.value + '.png', 'image/png')
+        downloadBlob(png, 'campaign-' + result.naturalWidth + '.png', 'image/png')
     } finally {
       URL.revokeObjectURL(url)
     }
@@ -92,9 +108,21 @@ async function exportProof() {
     </p>
     <TeamTemplates kind="campaignLayout" :content="''" :ru="ru" @load="choose" />
     <fieldset v-if="revision" :disabled="busy" class="grid gap-2">
-      <input v-model.trim="title" maxlength="28" :placeholder="ru ? 'Заголовок' : 'Headline'" />
-      <input ref="input" type="file" accept="image/png,image/jpeg" class="min-w-0" />
-      <select v-model.number="width">
+      <input
+        :disabled="kit?.lockTitle"
+        v-model.trim="title"
+        maxlength="28"
+        :placeholder="ru ? 'Заголовок' : 'Headline'"
+      />
+      <input
+        v-if="!kit?.lockPhoto"
+        ref="input"
+        type="file"
+        accept="image/png,image/jpeg"
+        class="min-w-0"
+      />
+      <span v-if="kit?.format">{{ kit.format.width }} × {{ kit.format.height }}</span
+      ><select v-else v-model.number="width">
         <option>768</option>
         <option>1440</option>
       </select>

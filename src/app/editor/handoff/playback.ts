@@ -1,3 +1,5 @@
+import { isEqual } from 'es-toolkit'
+
 import { extractPageContext } from '@open-pencil/core/io'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
@@ -127,18 +129,34 @@ function paths(g: SceneGraph, root: SceneNode) {
   return map
 }
 
-function sameClips(
+// Keep the contents of a changed crop together. A mask at the root can
+// affect every sibling, so only a nested boundary can be isolated.
+function isolatedBranches(
   from: SceneNode,
   to: SceneNode,
   start: Map<string, SceneNode>,
   end: Map<string, SceneNode>
 ) {
-  if (from.clipsContent !== to.clipsContent) return false
+  if (from.clipsContent !== to.clipsContent || start.size > 400 || end.size > 400) return undefined
+  const isolated = new Set<string>()
   for (const [key, node] of end) {
     const prior = start.get(key)
-    if (prior && prior.clipsContent !== node.clipsContent) return false
+    if (prior && prior.clipsContent !== node.clipsContent) isolated.add(key)
   }
-  return true
+  if (!isolated.size && matchingMasks(start, end)) return isolated
+  for (const [root, tree] of [
+    [from, start],
+    [to, end]
+  ] as const) {
+    const branch = new Map<string, string>()
+    for (const [key, node] of tree) {
+      const top = node.parentId === root.id ? key : branch.get(node.parentId ?? '')
+      if (!top || (node.isMask && top === key)) return undefined
+      branch.set(node.id, top)
+      if (node.isMask || isolated.has(key)) isolated.add(top)
+    }
+  }
+  return isolated
 }
 
 // Interpolate a private copy. Never change the session's hit-test graph while drawing a tween.
@@ -152,21 +170,45 @@ export function smartTween(
   if (Math.min(from.width, from.height, to.width, to.height) <= 0) return undefined
   const start = paths(previous, from)
   const end = paths(g, to)
-  if (!sameClips(from, to, start, end)) return undefined
-  if (!canTween(start) || !canTween(end)) return undefined
+  if (start.size > 400 || end.size > 400) return undefined
+  if (previous === g && from.id !== to.id && !matchingMasks(start, end)) {
+    const rootMask = (node: SceneNode) =>
+      g.getChildren(node.id).some((child) => child.visible && child.isMask)
+    if (rootMask(from) || rootMask(to)) return maskedTween(g, page, from, to)
+  }
+  return interpolateLayers(g, page, from, to, previous, false, start, end)
+}
+function interpolateLayers(
+  g: SceneGraph,
+  page: string,
+  from: SceneNode,
+  to: SceneNode,
+  previous: SceneGraph,
+  pairedStacks: boolean,
+  start: Map<string, SceneNode>,
+  end: Map<string, SceneNode>
+) {
+  const isolated = isolatedBranches(from, to, start, end)
+  if (!isolated) return undefined
   const entering: SceneNode[] = []
   const pairs: { a: SceneNode; b: SceneNode }[] = [{ a: from, b: to }]
   const parents = new Map([[from.id, to.id]])
   for (const [key, b] of end) {
     if (entering.some((n) => n.id === b.parentId)) continue
     const a = start.get(key)
-    if (!a || parents.get(a.parentId ?? '') !== b.parentId || !compatible(a, b)) {
+    if (
+      isolated.has(key) ||
+      !a ||
+      parents.get(a.parentId ?? '') !== b.parentId ||
+      !compatible(a, b)
+    ) {
       if ([...parents.values()].includes(b.parentId ?? '')) entering.push(b)
       continue
     }
     parents.set(a.id, b.id)
     pairs.push({ a, b })
   }
+  if (!pairedStacks && isolated.size && pairs.length === 1) return undefined
   const departing = [...start.values()].filter(
     (n) => !parents.has(n.id) && parents.has(n.parentId ?? '')
   )
@@ -261,11 +303,89 @@ function compatible(a: SceneNode, b: SceneNode) {
     a.type !== b.type ||
     a.text !== b.text ||
     a.fills.length !== b.fills.length ||
-    b.fills.some((f, i) => f.type !== 'SOLID' || a.fills[i].type !== 'SOLID')
+    b.fills.some(
+      (f, i) => f.type !== a.fills[i].type || (f.type !== 'SOLID' && !isEqual(f, a.fills[i]))
+    )
   )
 }
 
-// Interpolating individual mask children can reveal pixels outside the crop.
-function canTween(nodes: Map<string, SceneNode>) {
-  return nodes.size <= 400 && ![...nodes.values()].some((n) => n.isMask)
+// A visible mask scopes the rest of the sibling stack. Moving a child of
+// that stack alone could expose private pixels. Isolate both endpoint stacks
+// before matching the independent layers and slide each stack as a unit.
+function maskedTween(
+  g: SceneGraph,
+  page: string,
+  from: SceneNode,
+  to: SceneNode
+): ((position: number) => SceneGraph) | undefined {
+  const copy = extractPageContext(g, page, [from.id, to.id], { shareTables: true })
+  function wrap(frame: SceneNode) {
+    const children = copy.getChildren(frame.id)
+    const first = children.findIndex((child) => child.visible && child.isMask)
+    if (first === -1) return undefined
+    const anchor = children[first]
+    const stack = copy.createNode('GROUP', frame.id, {
+      name: 'Mask stack ' + frame.id,
+      x: 0,
+      y: 0,
+      width: frame.width,
+      height: frame.height,
+      fills: []
+    })
+    for (const child of children.slice(first)) {
+      const { x, y } = child
+      copy.reparentNode(child.id, stack.id)
+      copy.updateNode(child.id, { x, y })
+    }
+    return { id: stack.id, x: anchor.x, y: anchor.y, kind: anchor.type, mode: anchor.maskType }
+  }
+  const a = wrap(from),
+    b = wrap(to)
+  const source = requireNode(copy, from.id),
+    destination = requireNode(copy, to.id)
+  const render = interpolateLayers(
+    copy,
+    page,
+    source,
+    destination,
+    copy,
+    !!a && !!b && (a.kind !== b.kind || a.mode !== b.mode),
+    paths(copy, source),
+    paths(copy, destination)
+  )
+  if (!render || !a || !b) return render
+  return (position) => {
+    const scene = render(position)
+    const t = Math.min(1, Math.max(0, position))
+    for (const [id, distance] of [
+      [a.id, t],
+      [b.id, t - 1]
+    ] as const) {
+      const stack = requireNode(scene, id)
+      stack.x = (b.x - a.x) * distance
+      stack.y = (b.y - a.y) * distance
+    }
+    scene.clearAbsPosCache()
+    return scene
+  }
+}
+
+// Only morph individual masks in the same stacking order and with the same masked siblings.
+function matchingMasks(start: Map<string, SceneNode>, end: Map<string, SceneNode>) {
+  if (start.size > 400 || end.size > 400) return false
+  const a = [...start],
+    b = [...end]
+  if (!a.some(([, n]) => n.isMask) && !b.some(([, n]) => n.isMask)) return true
+  return (
+    a.length === b.length &&
+    a.every(([path, node], i) => {
+      const [other, next] = b[i]
+      return (
+        path === other &&
+        node.isMask === next.isMask &&
+        compatible(node, next) &&
+        (!node.isMask || node.maskType === next.maskType)
+      )
+    })
+  )
 }

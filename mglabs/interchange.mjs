@@ -8,7 +8,7 @@ import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { BLACK } from '@open-pencil/scene-graph/constants'
 import { imageHeader, computeImageHash } from '@open-pencil/scene-graph/images'
-import { canCreateInstance } from '@open-pencil/scene-graph/instances'
+import { canCreateInstance, recordInstanceOverride } from '@open-pencil/scene-graph/instances'
 
 import { penContent, fromPenText } from './penpot-text.mjs'
 import { readSketch } from './sketch.mjs'
@@ -76,16 +76,35 @@ function paint(fill) {
 export function penpotExport(graph, name) {
   const files = {},
     warnings = []
-  const fileId = crypto.randomUUID(),
-    base = 'files/' + fileId
+  const pages = graph.getPages()
+  const pageFiles = new Map(),
+    groups = new Map(),
+    relations = new Map()
+  const provenance = (node) =>
+    node.pluginData.find((value) => value.pluginId === 'mglabs-penpot' && value.key === 'source')
+      ?.value
+  for (const page of pages) {
+    const source =
+      provenance(page) ?? graph.getChildren(page.id).map(provenance).find(Boolean) ?? 'local'
+    if (!groups.has(source))
+      groups.set(source, {
+        id: crypto.randomUUID(),
+        name: groups.size ? page.name : name,
+        features: ['components/v2', 'fdata/shape-data-type']
+      })
+    pageFiles.set(page.id, groups.get(source).id)
+  }
+  check(groups.size <= 32, 'Too many source documents')
+  const nodeFiles = new Map()
   const keys = new Map(),
     components = new Map(),
     resources = new Map()
   for (const node of graph.getAllNodes()) {
     keys.set(node.id, crypto.randomUUID())
+    nodeFiles.set(node.id, pageFiles.get(graph.pageOf(node.id)))
     if (node.type === 'COMPONENT') components.set(node.id, crypto.randomUUID())
   }
-  function renderFill(f) {
+  function renderFill(base, f) {
     if (f.type !== 'IMAGE' || !f.visible) return paint(f)
     const data = graph.images.get(f.imageHash)
     const info = data && imageHeader(data)
@@ -96,7 +115,8 @@ export function penpotExport(graph, name) {
       data.length > 8388608
     )
       return []
-    let image = resources.get(f.imageHash)
+    const mediaKey = base + '/' + f.imageHash
+    let image = resources.get(mediaKey)
     if (!image) {
       const id = crypto.randomUUID(),
         mediaId = crypto.randomUUID()
@@ -109,32 +129,14 @@ export function penpotExport(graph, name) {
         size: data.length
       })
       files['objects/' + mediaId + (info.type === 'image/png' ? '.png' : '.jpg')] = data
-      resources.set(f.imageHash, image)
+      resources.set(mediaKey, image)
     }
     return [{ fillImage: image, fillOpacity: f.opacity }]
   }
-  const header = { id: fileId, name, features: ['components/v2', 'fdata/shape-data-type'] }
   function put(key, value) {
     files[key + '.json'] = strToU8(JSON.stringify(value))
   }
-  put('manifest', {
-    type: 'penpot/export-files',
-    version: 1,
-    generatedBy: 'MGLabs geometry pilot',
-    refer: 'penpot',
-    files: [header],
-    relations: []
-  })
-  put(base, {
-    ...header,
-    version: 67,
-    revn: 1,
-    vern: 0,
-    isShared: false,
-    hasMediaTrimmed: false,
-    options: {}
-  })
-  function unsupported(node) {
+  function unsupported(node, base) {
     if (
       node.effects.length ||
       node.strokes.length ||
@@ -143,16 +145,19 @@ export function penpotExport(graph, name) {
       node.fills.some(
         (f) =>
           f.type !== 'SOLID' &&
-          !(f.type === 'IMAGE' && f.imageScaleMode === 'FILL' && renderFill(f).length)
+          !(f.type === 'IMAGE' && f.imageScaleMode === 'FILL' && renderFill(base, f).length)
       ) ||
       node.prototypeClick ||
       node.prototypeRules.length ||
-      node.pluginData.length ||
-      node.cornerRadius
+      node.pluginData.some((p) => p.pluginId !== 'mglabs-penpot' || p.key !== 'source') ||
+      ((node.cornerRadius || node.independentCorners) &&
+        !['rect', 'frame'].includes(penTypes.get(node.type)))
     )
       warnings.push({ layer: node.id, issue: 'geometry and solid fills only' })
   }
-  for (const [index, page] of graph.getPages().entries()) {
+  for (const [index, page] of pages.entries()) {
+    const fileId = pageFiles.get(page.id)
+    const base = 'files/' + fileId
     const pageId = crypto.randomUUID(),
       prefix = base + '/pages/' + pageId
     put(prefix, { id: pageId, name: page.name, index, background: '#ffffff' })
@@ -164,7 +169,7 @@ export function penpotExport(graph, name) {
         warnings.push({ layer: node.id, issue: 'unsupported subtree', type: node.type })
         return []
       }
-      unsupported(node)
+      unsupported(node, base)
       const item = geometry(
         keys.get(node.id),
         parent.id,
@@ -181,8 +186,14 @@ export function penpotExport(graph, name) {
         hidden: !node.visible,
         blocked: node.locked,
         opacity: node.opacity,
-        fills: node.fills.flatMap(renderFill)
+        fills: node.fills.flatMap((f) => renderFill(base, f))
       })
+      if (['rect', 'frame'].includes(item.type)) {
+        const radii = node.independentCorners
+          ? [node.topLeftRadius, node.topRightRadius, node.bottomRightRadius, node.bottomLeftRadius]
+          : Array.from({ length: 4 }, () => node.cornerRadius)
+        for (const [i, radius] of radii.entries()) item['r' + (i + 1)] = radius
+      }
       if (node.type === 'COMPONENT') {
         const id = components.get(node.id)
         put(base + '/components/' + id, {
@@ -200,10 +211,15 @@ export function penpotExport(graph, name) {
         })
       } else if (node.componentId && keys.has(node.componentId)) {
         item.shapeRef = keys.get(node.componentId)
+        const owner = nodeFiles.get(node.componentId)
+        if (owner && owner !== fileId) {
+          relations.set(fileId + '/' + owner, [fileId, owner])
+          item.componentFile = owner
+        }
         if (node.type === 'INSTANCE' && components.has(node.componentId))
           Object.assign(item, {
             componentId: components.get(node.componentId),
-            componentFile: fileId,
+            componentFile: owner ?? fileId,
             componentRoot: true
           })
       } else if (node.type === 'INSTANCE')
@@ -222,12 +238,31 @@ export function penpotExport(graph, name) {
     root.shapes = graph.getChildren(page.id).flatMap((c) => visit(c, root, zero, 0))
     put(prefix + '/' + zero, root)
   }
+  const shared = new Set([...relations.values()].map(([, id]) => id))
+  for (const header of groups.values())
+    put('files/' + header.id, {
+      ...header,
+      version: 67,
+      revn: 1,
+      vern: 0,
+      isShared: shared.has(header.id),
+      hasMediaTrimmed: false,
+      options: {}
+    })
+  put('manifest', {
+    type: 'penpot/export-files',
+    version: 1,
+    generatedBy: 'MGLabs',
+    refer: 'penpot',
+    files: [...groups.values()],
+    relations: [...relations.values()]
+  })
   return { bytes: zipSync(files), warnings }
 }
 
 const rasterPath = /^(?:images|objects)\/[a-z0-9_-]+(?:\.(?:png|jpe?g))?$/i
-export function xdImport(input) {
-  return readXD(archive(input, false, true))
+export function xdImport(input, measure) {
+  return readXD(archive(input, false, true), measure)
 }
 function archive(input, images = false, xd = false) {
   let total = 0,
@@ -278,17 +313,52 @@ function fill(f) {
     .map((s) => Number.parseInt(s, 16) / 255)
   return [{ type: 'SOLID', color: { r, g, b, a: 1 }, visible: true, opacity: f.fillOpacity ?? 1 }]
 }
+function readCorners(shape) {
+  const corners = {}
+  if (['frame', 'rect'].includes(shape.type)) {
+    const radii = [
+      shape.r1 ?? shape.rx ?? 0,
+      shape.r2 ?? shape.rx ?? 0,
+      shape.r3 ?? shape.rx ?? 0,
+      shape.r4 ?? shape.rx ?? 0
+    ]
+    check(
+      radii.every((n) => Number.isFinite(n) && n >= 0 && n <= 1e7),
+      'Invalid radius'
+    )
+    const [topLeftRadius, topRightRadius, bottomRightRadius, bottomLeftRadius] = radii
+    Object.assign(corners, {
+      cornerRadius: topLeftRadius,
+      independentCorners: radii.some((n) => n !== topLeftRadius),
+      topLeftRadius,
+      topRightRadius,
+      bottomRightRadius,
+      bottomLeftRadius
+    })
+  }
+  return corners
+}
 export function penpotImport(input) {
   const { paths, read, raster } = archive(input, true)
   const manifest = read('manifest.json')
   check(
-    manifest.type === 'penpot/export-files' && manifest.version === 1 && manifest.files.length === 1
+    manifest.type === 'penpot/export-files' &&
+      manifest.version === 1 &&
+      Array.isArray(manifest.files) &&
+      manifest.files.length >= 1 &&
+      manifest.files.length <= 32
   )
-  const prefix = 'files/' + manifest.files[0].id + '/pages/'
-  const pages = paths
-    .filter((p) => p.startsWith(prefix) && !p.slice(prefix.length).includes('/'))
-    .map(read)
-    .sort((a, b) => a.index - b.index)
+  const sources = new Set()
+  const pages = manifest.files.flatMap(({ id }) => {
+    check(typeof id === 'string' && /^[a-z0-9-]{1,80}$/i.test(id) && !sources.has(id))
+    sources.add(id)
+    const prefix = 'files/' + id + '/pages/'
+    return paths
+      .filter((p) => p.startsWith(prefix) && !p.slice(prefix.length).includes('/'))
+      .map(read)
+      .sort((a, b) => a.index - b.index)
+      .map((page) => ({ page, prefix, file: id }))
+  })
   check(pages.length)
   const graph = new SceneGraph(),
     warnings = []
@@ -296,11 +366,11 @@ export function penpotImport(input) {
     links = [],
     masters = new Map(),
     media = new Map()
-  function readPaint(f) {
+  function readPaint(f, file) {
     if (!f.fillImage) return fill(f)
-    const id = f.fillImage.id
+    const id = file + '/' + f.fillImage.id
     if (!media.has(id)) {
-      const path = 'files/' + manifest.files[0].id + '/media/' + id + '.json'
+      const path = 'files/' + file + '/media/' + f.fillImage.id + '.json'
       if (!paths.includes(path)) return []
       const resource = read(path)
       const base = 'objects/' + resource.mediaId
@@ -331,11 +401,13 @@ export function penpotImport(input) {
     )
       warnings.push({ id, issue: 'geometry and solid fills only' })
   }
-  for (const [index, page] of pages.entries()) {
+  for (const [index, { page, prefix, file }] of pages.entries()) {
     const destination = index ? graph.addPage(page.name) : graph.getPages()[0]
-    graph.updateNode(destination.id, { name: page.name })
+    const pluginData =
+      sources.size > 1 ? [{ pluginId: 'mglabs-penpot', key: 'source', value: file }] : []
+    graph.updateNode(destination.id, { name: page.name, pluginData })
     const seen = new Set([zero])
-    function walk(id, parent, x, y, depth) {
+    function walk(id, parent, x, y, depth, library = file) {
       check(depth < 128 && !seen.has(id))
       seen.add(id)
       const shape = read(prefix + page.id + '/' + id + '.json')
@@ -350,10 +422,14 @@ export function penpotImport(input) {
           (n) => Number.isFinite(n) && Math.abs(n) < 1e7
         )
       )
-      const fills = (shape.fills ?? []).flatMap(readPaint)
+      const fills = (shape.fills ?? []).flatMap((f) => readPaint(f, file))
       unsupportedShape(shape, fills, id)
       const master = shape.type === 'frame' && shape.mainInstance && shape.componentId
+      const sourceData = parent === destination.id ? { pluginData } : {}
+      const textProperties = shape.type === 'text' ? fromPenText(shape, warnings, fill) : {}
       const n = graph.createNode(master ? 'COMPONENT' : shapeTypes[shape.type], parent, {
+        ...sourceData,
+        ...readCorners(shape),
         name: shape.name,
         x: shape.x - x,
         y: shape.y - y,
@@ -363,45 +439,51 @@ export function penpotImport(input) {
         visible: !shape.hidden,
         locked: shape.blocked === true,
         fills,
-        ...(shape.type === 'text' ? fromPenText(shape, warnings, fill) : {})
+        ...textProperties
       })
-      check(!refs.has(id))
-      refs.set(id, n.id)
+      check(!refs.has(file + '/' + id))
+      refs.set(file + '/' + id, n.id)
       if (master) {
-        check(!masters.has(master))
-        masters.set(master, n.id)
-      } else if (shape.shapeRef || shape.componentId) links.push([n, shape])
-      for (const child of shape.shapes ?? []) walk(child, n.id, shape.x, shape.y, depth + 1)
+        check(!masters.has(file + '/' + master))
+        masters.set(file + '/' + master, n.id)
+      } else if (shape.shapeRef || shape.componentId) links.push([n, shape, library])
+      for (const child of shape.shapes ?? [])
+        walk(child, n.id, shape.x, shape.y, depth + 1, shape.componentFile ?? library)
     }
     for (const id of read(prefix + page.id + '/' + zero + '.json').shapes)
       walk(id, destination.id, 0, 0, 0)
   }
-  for (const [node, shape] of links) {
-    const componentId = shape.componentId
-      ? masters.get(shape.componentId)
-      : refs.get(shape.shapeRef)
-    if (
-      !componentId ||
-      componentId === node.id ||
-      (shape.componentFile && shape.componentFile !== manifest.files[0].id)
-    ) {
-      warnings.push({ id: shape.id, issue: 'unresolved component reference' })
-      continue
+  resolveLinks()
+  function resolveLinks() {
+    for (const [node, shape, file] of links) {
+      const componentId = shape.componentId
+        ? masters.get((shape.componentFile ?? file) + '/' + shape.componentId)
+        : refs.get((shape.componentFile ?? file) + '/' + shape.shapeRef)
+      if (
+        !componentId ||
+        componentId === node.id ||
+        (shape.componentFile && !sources.has(shape.componentFile))
+      ) {
+        warnings.push({ id: shape.id, issue: 'unresolved component reference' })
+        continue
+      }
+      if (shape.componentId) {
+        check(
+          shape.type === 'frame' && canCreateInstance(graph, componentId, node.parentId),
+          'Invalid component hierarchy'
+        )
+        graph.updateNode(node.id, { type: 'INSTANCE' })
+      }
+      graph.updateNode(node.id, { componentId })
+      if (node.type === 'TEXT' && graph.getNode(componentId)?.text !== node.text)
+        recordInstanceOverride(graph, node.id, ['text', 'styleRuns'])
     }
-    if (shape.componentId) {
-      check(
-        shape.type === 'frame' && canCreateInstance(graph, componentId, node.parentId),
-        'Invalid component hierarchy'
-      )
-      graph.updateNode(node.id, { type: 'INSTANCE' })
-    }
-    graph.updateNode(node.id, { componentId })
   }
   return { graph, warnings }
 }
 
 if (import.meta.main) {
-  const [source, out, allow] = process.argv.slice(2)
+  const [source, out, allow, metrics] = process.argv.slice(2)
   check(
     source && out && (await stat(source)).size < 64 * 1024 * 1024,
     'Usage: bun mglabs/interchange.mjs source.fig new.penpot [--geometry-only], the reverse or source.sketch/source.xd new.fig'
@@ -413,12 +495,19 @@ if (import.meta.main) {
   if (source.endsWith('.xd')) read = xdImport
   if (source.endsWith('.sketch')) read = sketchImport
   check(exporting || (/\.(penpot|sketch|xd)$/.test(source) && out.endsWith('.fig')))
-  const result = exporting ? penpotExport(await parseFigFile(bytes.buffer), 'Design') : read(bytes)
+  let result
+  if (metrics === '--measure-text' && read === xdImport) {
+    const { measureXD } = await import('./xd-metrics.mjs')
+    result = await measureXD((measure) => xdImport(bytes, measure))
+  } else {
+    check(!metrics, 'Unknown option')
+    result = exporting ? penpotExport(await parseFigFile(bytes.buffer), 'Design') : read(bytes)
+  }
   process.stdout.write(
     String(
       JSON.stringify({
         scope:
-          'Geometry and solid fills. XD imports artboards, simple shapes and approximate text. Sketch supports local PNG and JPEG bitmaps. Penpot supports local linked components, PNG/JPEG and basic text. Sketch supports nested local symbols, clipping masks and text overrides. Other features may be lost.',
+          'Geometry and solid fills. XD imports artboards, translated groups, simple shapes and editable text. Single-line XD metrics can use local Chromium fonts with --measure-text. Sketch supports local PNG and JPEG bitmaps. Penpot supports bundled libraries and local linked components, PNG/JPEG and basic text. Sketch supports nested local symbols, clipping masks and text overrides. Other features may be lost.',
         warnings: result.warnings
       })
     ) + '\n'

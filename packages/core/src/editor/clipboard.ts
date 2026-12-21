@@ -9,8 +9,7 @@ import {
 } from '@open-pencil/scene-graph/coordinate'
 import { cycleSafeParent } from '@open-pencil/scene-graph/instances'
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
-import { prototypeActions } from '@open-pencil/scene-graph/transfer'
-import { layerImageHashes } from '@open-pencil/scene-graph/transfer'
+import { prototypeActions, layerImageHashes } from '@open-pencil/scene-graph/transfer'
 import { keepPastedBoundPaints, type AppliedBoundPaints } from '@open-pencil/scene-graph/variables'
 
 import { prepareClipboardImport } from '#core/clipboard/fig-import'
@@ -103,7 +102,7 @@ export function createClipboardActions(ctx: EditorContext) {
 
     // Each root is cloned separately. A button in one screen may lead to another copied root.
     for (const copy of allSnapshots.values()) {
-      if (copy.prototypeRules?.length) {
+      if (copy.prototypeRules.length) {
         for (const action of prototypeActions(copy.prototypeRules))
           if (action.target) action.target = duplicateIds.get(action.target) ?? action.target
         ctx.graph.updateNode(copy.id, { prototypeRules: copy.prototypeRules })

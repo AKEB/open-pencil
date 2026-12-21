@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 
 import { MIXED, type MixedValue } from '@open-pencil/vue/controls/node-props'
-import { useMessages } from '@open-pencil/vue/i18n'
+import { useLocale, useMessages } from '@open-pencil/vue/i18n'
 import { TypographyControlsRoot } from '@open-pencil/vue/primitives/TypographyControls'
 
 import { loadFont } from '@/app/editor/fonts'
@@ -67,10 +67,28 @@ const truncationOptions = computed(() => [
   { value: 'DISABLED', label: panels.value.truncationDisabled },
   { value: 'ENDING', label: panels.value.truncationEnding }
 ])
+const { locale } = useLocale()
 const commonFeatures = computed(() => [
   { tag: 'LIGA', label: panels.value.standardLigatures },
   { tag: 'CALT', label: panels.value.contextualAlternates },
-  { tag: 'KERN', label: panels.value.kerning }
+  { tag: 'KERN', label: panels.value.kerning },
+  {
+    tag: 'DLIG',
+    label:
+      locale.value === 'ru' ? 'Дополнительные лигатуры · dlig' : 'Discretionary ligatures · dlig'
+  },
+  {
+    tag: 'HLIG',
+    label: locale.value === 'ru' ? 'Исторические лигатуры · hlig' : 'Historical ligatures · hlig'
+  },
+  {
+    tag: 'ZERO',
+    label: locale.value === 'ru' ? 'Перечёркнутый ноль · zero' : 'Slashed zero · zero'
+  },
+  {
+    tag: 'ORDN',
+    label: locale.value === 'ru' ? 'Порядковые числительные · ordn' : 'Ordinals · ordn'
+  }
 ])
 
 /** Empty when the text layers differ, so selects and segmented controls show no choice. */

@@ -1,6 +1,13 @@
 import { expect, test } from 'bun:test'
 
-import { progress, timing } from '@/app/editor/handoff/transition'
+import { progress, timing, transitionFallback } from '@/app/editor/handoff/transition'
+test('a publisher sees which animations will change before sharing the checkout', () => {
+  const step = { motion: 'SMART_ANIMATE', duration: 450 }
+  expect(transitionFallback(step, true)).toBe('dissolve')
+  expect(transitionFallback(step, false)).toBe('instant')
+  expect(transitionFallback({ motion: 'DISSOLVE', duration: 3000 }, true)).toBe('duration')
+  expect(transitionFallback({ motion: 'DISSOLVE', duration: 500 }, true)).toBeUndefined()
+})
 test('a designer can tune an overshooting transition without leaving the receipt displaced at the end', () => {
   const curve = { easing: 'CUSTOM_CUBIC', easingFunction: [0.25, 0, 0.75, 1] }
   expect(progress(0.5, curve)).toBeCloseTo(0.5)

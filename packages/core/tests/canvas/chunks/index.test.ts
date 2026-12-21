@@ -33,7 +33,7 @@ describe('render chunk spatial index', () => {
     if (!page) throw new Error('Expected default page')
     const group = graph.createNode('GROUP', page.id, { width: 100, height: 100 })
     graph.createNode('RECTANGLE', group.id, { width: 50, height: 50 })
-    const invalid = { x: NaN, y: NaN, width: NaN, height: NaN }
+    const invalid = { x: Number.NaN, y: Number.NaN, width: Number.NaN, height: Number.NaN }
     for (const parent of [page, group]) {
       const empty = graph.createNode('GROUP', parent.id, invalid)
       graph.createNode('VECTOR', empty.id, { visible: false })
@@ -42,7 +42,7 @@ describe('render chunk spatial index', () => {
     const { index } = RenderChunkIndex.build(graph, page.id)
     const area = { minX: 0, minY: 0, maxX: 100, maxY: 100 }
     expect(index.search(area).map((chunk) => chunk.nodeId)).toEqual([group.id])
-    graph.updateNode(other.id, { x: NaN })
+    graph.updateNode(other.id, { x: Number.NaN })
     index.updateNode(graph, other.id)
     expect(index.search(area).map((chunk) => chunk.nodeId)).toEqual([group.id])
     index.dispose()

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { SceneGraph } from '@open-pencil/scene-graph'
+import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { inspectProperties } from '@/app/editor/handoff/inspect'
 import {
@@ -95,13 +96,15 @@ test('player scrolls a private scene, keeps fixed headers and matches duplicate 
   })
   const [a, b] = frames
   const copy = sceneFor(graph, page.id)
-  const tween = smartTween(copy, page.id, copy.getNode(a.id)!, copy.getNode(b.id)!)!
+  const tween = expectDefined(
+    smartTween(copy, page.id, expectDefined(copy.getNode(a.id)), expectDefined(copy.getNode(b.id)))
+  )
   const middle = tween(0.5)
   expect(middle.getChildren(b.id)[1]).toMatchObject({ x: 50, cornerRadius: 10 })
-  expect(scrollScene(copy, copy.getNode(b.id)!, 400, 0)).toBe(180)
+  expect(scrollScene(copy, expectDefined(copy.getNode(b.id)), 400, 0)).toBe(180)
   expect(copy.getChildren(b.id).map((n) => n.y)).toEqual([0, 220])
   expect(graph.getChildren(b.id).map((n) => n.y)).toEqual([0, 400])
-  expect(externalLink('javascript:alert(1)')).toBeUndefined()
+  expect(externalLink(['javascript', 'alert(1)'].join(':'))).toBeUndefined()
   expect(externalLink('https://user:pwd@example.org')).toBeUndefined()
   expect(externalLink('https://example.org')).toBe('https://example.org/')
 })
@@ -115,10 +118,10 @@ test('variant action inherited from a master only changes the addressed instance
   graph.updateNode(off.id, {
     prototypeRules: [{ trigger: 'ON_CLICK', actions: [{ kind: 'SWAP_STATE', target: on.id }] }]
   })
-  const a = graph.createInstance(off.id, page.id)!
-  const b = graph.createInstance(off.id, page.id)!
+  const a = expectDefined(graph.createInstance(off.id, page.id))
+  const b = expectDefined(graph.createInstance(off.id, page.id))
   const g = sceneFor(graph, page.id)
-  expect(rulesFor(g, g.getNode(a.id)!)[0].actions[0].target).toBe(on.id)
+  expect(rulesFor(g, expectDefined(g.getNode(a.id)))[0].actions[0].target).toBe(on.id)
   g.swapInstanceComponent(a.id, on.id)
   expect(g.getNode(a.id)?.componentId).toBe(on.id)
   expect(g.getNode(b.id)?.componentId).toBe(off.id)

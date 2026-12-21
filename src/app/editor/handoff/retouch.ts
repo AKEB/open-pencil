@@ -88,7 +88,8 @@ export function paintKind(graph: SceneGraph, page: string, id: string) {
     n.fills[0].opacity === 0
   )
     return undefined
-  if (!['FRAME', 'RECTANGLE', 'ELLIPSE', 'VECTOR'].includes(n.type)) return undefined
+  if (!['FRAME', 'RECTANGLE', 'ELLIPSE', 'VECTOR', 'STAR', 'POLYGON'].includes(n.type))
+    return undefined
   const fill = n.fills[0]
   if (shaderOfPaint(n, fill)) return undefined
   if (fill.type === 'IMAGE' && fill.imageHash) return 'photo'

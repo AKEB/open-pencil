@@ -33,7 +33,7 @@ try {
     assert.equal(response.headers.get('set-cookie'), 'session=new; HttpOnly')
   }
   assert.equal((await fetch(origin + '/')).status, 401)
-  console.log('OK')
+  process.stdout.write('OK\n')
 } finally {
   await server.close()
 }

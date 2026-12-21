@@ -9,6 +9,7 @@ import { useEditorStore } from '@/app/editor/active-store'
 import {
   collect,
   applyReviewed,
+  styleChoices,
   propose,
   reviewDeckTone,
   revise,
@@ -276,7 +277,9 @@ function apply() {
       <button @click="refresh">
         {{ ru ? 'Взять выделение (до 20)' : 'Read selection (up to 20)' }}
         <small v-if="task === 'copy'">{{
-          ru ? 'На слайдах до 200 простых текстов.' : 'Up to 200 plain text layers on slides.'
+          ru
+            ? 'До 200 текстов на слайдах. Неоднозначные замены форматированных фраз пропускаются.'
+            : 'Up to 200 text layers on slides. Ambiguous changes to styled phrases are skipped.'
         }}</small>
       </button>
       <template v-if="task === 'slides' && draft.length">
@@ -348,10 +351,38 @@ function apply() {
         </button>
         <textarea
           v-model="item.after"
+          @input="item.choices = undefined"
           maxlength="500"
           :aria-label="item.before"
           class="w-full bg-transparent"
         />
+        <template v-if="task === 'copy'">
+          <label
+            class="block"
+            v-for="choice in styleChoices(store.graph.getNode(item.id), item)"
+            :key="choice.start"
+            >{{ ru ? 'Перенести оформление' : 'Keep formatting' }} «{{ choice.label }}» ({{
+              choice.start + 1
+            }})
+            <select
+              :value="item.choices?.[choice.start] ?? ''"
+              @change="
+                item.choices = {
+                  ...item.choices,
+                  [choice.start]: Number(($event.target as HTMLSelectElement).value)
+                }
+              "
+            >
+              <option disabled value="">
+                {{ ru ? 'Выберите фрагмент' : 'Select occurrence' }}
+              </option>
+              <option v-for="offset in choice.positions" :key="offset" :value="offset">
+                {{ offset + 1 }} ·
+                {{ item.after.slice(Math.max(0, offset - 12), offset + choice.label.length + 12) }}
+              </option>
+            </select></label
+          >
+        </template>
         <button v-if="item.after !== item.before" @click="item.after = item.before">
           {{ ru ? 'Отклонить изменение' : 'Reject edit' }}
         </button>

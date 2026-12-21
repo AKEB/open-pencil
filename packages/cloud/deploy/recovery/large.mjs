@@ -8,6 +8,8 @@ import { createPostgresCloudDatabase } from '#cloud/runtime/postgres/database'
 import { createS3ObjectStore } from '#cloud/runtime/s3/objects'
 import { createDocumentService } from '#cloud/server/documents/service'
 const dir = process.argv[2]
+const paired = process.argv[3] === '--paired'
+const count = paired ? 2097 : 2064
 const read = (name) => readFileSync(join(dir, name), 'utf8').trim()
 const db = createPostgresCloudDatabase({
   connectionString:
@@ -104,9 +106,9 @@ try {
   const old = await save('booking', null, [])
   const refs = new Map()
   let total = 0
-  for (let i = 0; i < 2064; i += 64) {
+  for (let i = 0; i < count; i += 64) {
     const startIndex = i
-    const images = Array.from({ length: Math.min(64, 2064 - i) }, (_, j) => {
+    const images = Array.from({ length: Math.min(64, count - i) }, (_, j) => {
       const bytes = picture(startIndex + j)
       const checksum = hash(bytes)
       refs.set(createHash('sha1').update(bytes).digest('hex'), checksum)
@@ -129,7 +131,7 @@ try {
         throw new Error('duplicate upload')
       })
   }
-  assert.equal(refs.size, 2064)
+  assert.equal(refs.size, count)
   const fresh = await save(
     'offers',
     old.revisionId,

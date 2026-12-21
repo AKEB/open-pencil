@@ -11,6 +11,11 @@ const prompt =
   'Create a consultation booking form. Exactly two fields Visitor and Date. Use Date for dateField. Review before confirmation, receipt Booked.'
 const generated = await localPlan(prompt)
 assert.deepEqual(generated.fields, ['Visitor', 'Date'])
+const shopPrompt =
+  'Create a product catalog with exactly two products Coffee and Tea in that order. Use fields Items, Name in that order. Confirmation receipt must be Purchased. Keep the example structure.'
+const shop = await localPlan(shopPrompt)
+assert.deepEqual(shop.products, ['Coffee', 'Tea'])
+assert.deepEqual(shop.fields, ['Items', 'Name'])
 for (const engine of [chromium, webkit]) {
   const dir = mkdtempSync(join(tmpdir(), 'pilot-mobile-'))
   const file = join(dir, 'release.json')
@@ -41,6 +46,7 @@ for (const engine of [chromium, webkit]) {
         edit.url.origin,
         () => author,
         async (text) => {
+          if (text === shopPrompt) return shop
           assert.equal(text, prompt)
           return generated
         }
@@ -99,9 +105,33 @@ for (const engine of [chromium, webkit]) {
     assert.equal(await visitor.locator('input[readonly][name="f0"]').inputValue(), 'Ada')
     await post()
     await visitor.getByText(generated.confirmation.receipt).waitFor()
+    await writer.goto(edit.url.href)
+    await writer.getByLabel('Задача для локальной модели').fill(shopPrompt)
+    await writer.getByText('Создать черновик').tap()
+    await writer.getByText('Черновик не опубликован').waitFor()
+    const draft = JSON.parse(await area.inputValue())
+    assert.deepEqual(draft.products, ['Coffee', 'Tea'])
+    await area.fill(JSON.stringify({ ...draft, title: 'Кафе' }))
+    await writer.getByText('Проверить перед публикацией').tap()
+    await writer.getByText('Подтвердить публикацию').tap()
+    await writer.getByText('Опубликовано').waitFor()
+    await visitor.goto(site.url.href)
+    assert.equal(await headline(), 'Кафе')
+    await visitor.getByRole('searchbox').fill('tea')
+    await visitor.getByRole('button', { name: 'Search' }).click()
+    assert.equal(await visitor.getByText('Add Coffee').count(), 0)
+    await visitor.getByText('Add Tea').click()
+    await visitor.getByText('Cart (1)').click()
+    await visitor.getByRole('link', { name: shop.button, exact: true }).click()
+    assert.equal(await visitor.getByLabel('Items').inputValue(), 'Tea')
+    await visitor.getByLabel('Name', { exact: true }).fill('Ada')
+    await post()
+    await post()
+    await visitor.getByText(shop.confirmation.receipt).waitFor()
     assert.equal((await fetch(edit.url)).status, 401)
     process.stdout.write(
-      engine.name() + ' PASS mobile draft, rotation, approval, stale tab, live booking\n'
+      engine.name() +
+        ' PASS mobile draft, rotation, approval, stale tab, live booking and generated shop with search and cart\n'
     )
   } finally {
     await browser.close()

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fromUint8Array } from 'js-base64'
 import { computed, ref, watch } from 'vue'
 
 import { handoffProfile } from '@open-pencil/core'
@@ -15,6 +16,23 @@ const kit = ref(readKit(JSON.stringify(campaignKits[0])))
 const failed = ref(false),
   busy = ref(false)
 const photo = ref<HTMLInputElement>()
+async function includeArtwork() {
+  const source = photo.value?.files?.[0]
+  const target = kit.value
+  if (!source || source.size > 45000) {
+    failed.value = true
+    return
+  }
+  try {
+    const artwork = fromUint8Array(new Uint8Array(await source.arrayBuffer()))
+    if (target !== kit.value || source !== photo.value?.files?.[0]) return
+    kit.value = readKit(JSON.stringify({ ...target, artwork }))
+    photo.value.value = ''
+    failed.value = false
+  } catch {
+    failed.value = true
+  }
+}
 const valid = computed(() => {
   try {
     return JSON.stringify(readKit(JSON.stringify(kit.value)))
@@ -95,18 +113,77 @@ async function create() {
         >{{ ru ? 'Призыв к действию' : 'Call to action'
         }}<input v-model="kit.action" maxlength="19" class="w-full border"
       /></label>
-      <small>{{
-        ru
-          ? 'В каталоге сохраняются стиль и подписи. Фото добавляется только в создаваемые копии.'
-          : 'The catalogue saves the style and labels. Photos go only into the new copies.'
-      }}</small>
+
+      <label
+        ><input
+          type="checkbox"
+          :checked="!!kit.format"
+          @change="kit.format = kit.format ? undefined : { width: 1080, height: 1080, margin: 48 }"
+        />{{ ru ? 'Свой размер' : 'Custom size' }}</label
+      >
+      <template v-if="kit.format">
+        <label
+          >{{ ru ? 'Ширина' : 'Width'
+          }}<input type="number" min="240" max="4096" v-model.number="kit.format.width"
+        /></label>
+        <label
+          >{{ ru ? 'Высота' : 'Height'
+          }}<input type="number" min="180" max="4096" v-model.number="kit.format.height"
+        /></label>
+        <label
+          >{{ ru ? 'Поля до 15%' : 'Inset up to 15%'
+          }}<input type="number" min="0" max="200" v-model.number="kit.format.margin"
+        /></label>
+      </template>
+      <label
+        >{{ ru ? 'Шрифт' : 'Font'
+        }}<select v-model="kit.font">
+          <option :value="undefined">{{ ru ? 'По умолчанию' : 'Default' }}</option>
+          <option>Inter</option>
+          <option>Roboto</option>
+          <option>Arial</option>
+        </select></label
+      >
+      <label
+        ><input type="checkbox" v-model="kit.lockTitle" />{{
+          ru ? 'Защитить заголовок' : 'Lock title'
+        }}</label
+      >
+      <label
+        ><input type="checkbox" v-model="kit.lockAction" />{{
+          ru ? 'Защитить призыв' : 'Lock action'
+        }}</label
+      >
+      <label
+        ><input type="checkbox" v-model="kit.lockPhoto" />{{
+          ru ? 'Защитить фото' : 'Lock photo'
+        }}</label
+      >
+      <button v-if="!kit.artwork" @click="includeArtwork">
+        {{
+          ru
+            ? 'Разрешаю добавить выбранное фото в шаблон команды (до 45 КБ)'
+            : 'Include approved photo in team template (45 KB max)'
+        }}
+      </button>
+      <button v-else @click="kit.artwork = undefined">
+        {{ ru ? 'Убрать фото из шаблона' : 'Remove template photo' }}
+      </button>
       <TeamTemplates :ru="ru" :content="valid" kind="campaignLayout" @load="load" />
       <label
         >{{ ru ? 'Фото вместо орнамента' : 'Photo instead of artwork'
         }}<input ref="photo" type="file" accept="image/png,image/jpeg" class="w-full"
       /></label>
       <button :disabled="!valid" @click="create">
-        {{ ru ? 'Создать 768 и 1440' : 'Create 768 and 1440' }}
+        {{
+          kit.format
+            ? ru
+              ? 'Создать макет'
+              : 'Create layout'
+            : ru
+              ? 'Создать 768 и 1440'
+              : 'Create 768 and 1440'
+        }}
       </button>
       <small v-if="failed || !valid" role="alert">{{
         ru

@@ -6,19 +6,19 @@ import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
 import { inspectProperties } from './inspect'
 import { field } from './measure'
 
-const numeric = v.pipe(v.number(), v.finite())
-const layer = v.object({
+const numericSchema = v.pipe(v.number(), v.finite())
+const layerSchema = v.object({
   key: v.string(),
   id: v.string(),
   name: v.string(),
   parent: v.string(),
-  x: numeric,
-  y: numeric,
-  width: numeric,
-  height: numeric,
+  x: numericSchema,
+  y: numericSchema,
+  width: numericSchema,
+  height: numericSchema,
   values: v.record(v.string(), v.string())
 })
-const schema = v.pipe(
+const versionSchema = v.pipe(
   v.string(),
   v.parseJson(),
   v.object({
@@ -30,15 +30,15 @@ const schema = v.pipe(
       v.maxLength(3000000),
       v.regex(/^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/)
     ),
-    layers: v.pipe(v.array(layer), v.minLength(1))
+    layers: v.pipe(v.array(layerSchema), v.minLength(1))
   })
 )
-export type Version = v.InferOutput<typeof schema>
+export type Version = v.InferOutput<typeof versionSchema>
 type Layer = Version['layers'][number]
 export function baseline(n: SceneNode) {
   const saved = field(n, 'baseline')
   if (!saved) return null
-  const parsed = v.safeParse(schema, saved)
+  const parsed = v.safeParse(versionSchema, saved)
   return parsed.success ? parsed.output : undefined
 }
 export function snapshot(graph: SceneGraph, root: SceneNode) {
@@ -48,7 +48,7 @@ export function snapshot(graph: SceneGraph, root: SceneNode) {
   const used = new Set<string>()
   function visit(n: SceneNode, parent: string) {
     const tag = field(n, 'anchor')
-    const key = tag && !used.has(tag) ? tag : used.has(n.id) ? crypto.randomUUID() : n.id
+    const key = tag && !used.has(tag) ? tag : (used.has(n.id) ? crypto.randomUUID() : n.id)
     used.add(key)
     if (tag !== key) markers.push({ id: n.id, key: 'anchor', value: key })
     const b = getAxisAlignedWorldBounds(n, graph)
@@ -126,11 +126,14 @@ export function compare(before: Layer[], after: Layer[]) {
   return result
 }
 export async function png(bytes: Uint8Array) {
-  if (bytes.byteLength > 2200000) throw Error('size')
+  if (bytes.byteLength > 2200000) throw new Error('size')
   const reader = new FileReader()
   return new Promise<string>((resolve, reject) => {
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error)
+    reader.onload = () =>
+      typeof reader.result === 'string'
+        ? resolve(reader.result)
+        : reject(new Error('Missing image'))
+    reader.onerror = () => reject(reader.error ?? new Error('Image read failed'))
     reader.readAsDataURL(new Blob([bytes.slice()], { type: 'image/png' }))
   })
 }

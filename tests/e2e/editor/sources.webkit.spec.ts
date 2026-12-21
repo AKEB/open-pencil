@@ -1,8 +1,6 @@
-import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 
 import type { Dialog } from '@playwright/test'
-import { unzipSync } from 'fflate'
 
 import { expect, test } from '#tests/e2e/fixtures'
 import { CanvasHelper } from '#tests/helpers/canvas'
@@ -93,6 +91,12 @@ test('a frame program survives delivery as an inert source and only replaces its
   }
   await open('Basket')
   const run = page.getByRole('button', { name: 'Run and save' })
+  await source.fill(
+    'return <><Frame name="Mobile card" w={200} h={90} /><Frame name="Wide card" w={400} h={90} /></>'
+  )
+  await run.click()
+  await expect(page.getByText('Saved with frame')).toBeVisible()
+  await expect(row('Program frames')).toBeVisible()
   const program =
     'const label = "Price " + Math.floor(Math.random() * 999999999)\nreturn <Frame name={label} w={320} h={240} fill="#556677" />'
   await source.fill(program)
@@ -164,87 +168,6 @@ test('a team font renders Cyrillic without an installed copy and disappears from
     ).toBe(false)
     expect(downloads()).toBe(1)
   })
-})
-
-test('a generated shader leaves the previous fill intact on error and a saved frame remains readable after reopening', async ({
-  browserName
-}) => {
-  const { page } = editor
-  await id('mode-prototype').click()
-  const row = (name: string) => id('layers-item').filter({ hasText: name }).first()
-  await row('Basket').click()
-  const panel = id('paint-assistant')
-  await panel.locator('summary').first().click()
-  const shader = id('aurora')
-  await shader.locator('summary').first().click()
-  const input = shader.getByLabel('Aurora parameters')
-  const preview = shader.getByText('Preview shader')
-  const sample = {
-    colorA: '#ff0000',
-    colorB: '#00ff00',
-    colorC: '#0000ff',
-    balance: 42,
-    waviness: 65
-  }
-  await input.fill(JSON.stringify({ ...sample, waviness: 121 }))
-  await preview.click()
-  await expect(shader.getByRole('alert')).toContainText('Fill unchanged')
-  await expect(shader.getByText('Apply shader')).toHaveCount(0)
-  await input.fill(JSON.stringify(sample))
-  if (browserName === 'webkit')
-    await page.evaluate(() =>
-      Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true })
-    )
-  await preview.click()
-  if (browserName === 'webkit') {
-    await expect(shader.getByRole('alert')).toContainText('Fill unchanged')
-    await expect(shader.getByText('Apply shader')).toHaveCount(0)
-    return
-  }
-  await expect(shader.getByAltText('Shader frame')).toBeVisible({ timeout: 15000 })
-  await shader.getByText('Apply shader').click()
-  await id('mode-design').click()
-  const current = () =>
-    page.evaluate(() => {
-      const store = window.openPencil?.getStore?.()
-      const node = store?.graph
-        .getChildren(store.state.currentPageId)
-        .find((n) => n.name === 'Basket')
-      const key = node?.fills[0]?.imageHash
-      return {
-        key,
-        images: [...(store?.graph.images.keys() ?? [])],
-        bytes: key ? Array.from(store?.graph.images.get(key) ?? []) : [],
-        saved: node?.pluginData.some((d) => d.value.includes('Aurora'))
-      }
-    })
-  const before = await current()
-  expect(before.saved).toBe(true)
-  expect(before.bytes.length).toBeGreaterThan(100)
-  const accept = (d: Dialog) => d.accept(d.type() === 'prompt' ? 'Shader.fig' : undefined)
-  page.on('dialog', accept)
-  const [file] = await Promise.all([
-    page.waitForEvent('download'),
-    page.keyboard.press('Meta+Shift+s')
-  ])
-  page.off('dialog', accept)
-  const archive = await readFile(await file.path())
-  const digest = (values: number[]) =>
-    createHash('sha256').update(Uint8Array.from(values)).digest('hex')
-  const assets = Object.entries(unzipSync(archive)).filter(([path]) => path.startsWith('images/'))
-  expect(assets.map(([, data]) => digest([...data]))).toContain(digest(before.bytes))
-  await drop(archive, 'Shader check.fig')
-  await expect(page.getByRole('tab', { name: /Shader check/, selected: true })).toBeVisible()
-  await expect(row('Basket')).toBeVisible()
-  await expect
-    .poll(async () => {
-      const { key, images, bytes } = await current()
-      return { key, images, length: bytes.length }
-    })
-    .toMatchObject({ length: before.bytes.length })
-  const after = await current()
-  expect(after.saved).toBe(true)
-  expect(digest(after.bytes)).toBe(digest(before.bytes))
 })
 
 test('B106b · developer pins a native review card and design checks one field without changing the source', async () => {

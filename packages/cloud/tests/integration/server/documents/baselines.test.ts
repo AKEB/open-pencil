@@ -15,6 +15,9 @@ describe('Cloud handoff baselines', () => {
         query = { layerId: '1:8' }
       const v = c.api.versions
       const named = await v.save({ params, body: { name: 'Ready' } })
+      const reserve = () =>
+        v.save({ params, body: { name: 'Before geometry merge', expectedRevisionId: revisionId } })
+      expect((await reserve()).version.name).toBe('Ready')
       const pin = () =>
         v.setBaseline({ params, body: { ...query, revisionId, expectedToken: null } })
       const results = await Promise.all([outcome(pin()), outcome(pin())])
@@ -27,6 +30,15 @@ describe('Cloud handoff baselines', () => {
         createdBy: { id: 'alice' }
       })
       const next = await c.save()
+      expect(await outcome(reserve())).toMatchObject({ status: 409 })
+      expect(
+        (
+          await v.save({
+            params,
+            body: { name: 'Before geometry merge', expectedRevisionId: next }
+          })
+        ).version.revisionId
+      ).toBe(next)
       expect(
         await outcome(
           v.setBaseline({
@@ -60,6 +72,59 @@ describe('Cloud handoff baselines', () => {
           }
         })
       ).toEqual({ baseline: null })
+    } finally {
+      await c.runtime.close()
+    }
+  })
+  test('another signed-in editor saves before merge, the owner must review again, then both see the restored checkpoint', async () => {
+    const c = await testApp()
+    try {
+      const { database: db } = c.runtime
+      const peer = { userId: crypto.randomUUID(), name: 'Peer', email: 'peer@example.org' }
+      await db
+        .insertInto('user')
+        .values({
+          id: peer.userId,
+          name: peer.name,
+          email: peer.email,
+          emailVerified: true,
+          image: null
+        })
+        .execute()
+      await db
+        .insertInto('workspaceMember')
+        .values({ workspaceId: c.workspaceId, userId: peer.userId, role: 'editor' })
+        .execute()
+      const second = c.openSession(peer)
+      const params = { documentId: c.documentId }
+      const reviewed = await c.save()
+      const checkpoint = (expectedRevisionId: string) =>
+        c.api.versions.save({ params, body: { name: 'Before geometry merge', expectedRevisionId } })
+      const changed = await c.save(second)
+      expect(await outcome(checkpoint(reviewed))).toMatchObject({ status: 409 })
+      const { version } = await checkpoint(changed)
+      expect(version.revisionId).toBe(changed)
+      const merged = await c.save()
+      const result = await c.api.versions.restore({ params: { ...params, versionId: version.id } })
+      expect(c.restoredDocuments).toEqual([c.documentId])
+      const [owner, editor] = await Promise.all([
+        c.history(),
+        second.versions.list({ params, query: {} })
+      ])
+      const revisionId = expectDefined(result.document.currentRevisionId)
+      expect(revisionId).not.toBe(merged)
+      for (const view of [owner, editor])
+        expect(view.versions.find((v) => v.current)).toMatchObject({
+          revisionId,
+          restoredFromVersionId: version.id
+        })
+      const [before, restored] = await Promise.all([
+        c.api.versions.download({ params: { ...params, versionId: version.id } }),
+        second.versions.download({ params: { ...params, versionId: result.version.id } })
+      ])
+      expect(expectDefined(restored).document.download.url).toBe(
+        expectDefined(before).document.download.url
+      )
     } finally {
       await c.runtime.close()
     }

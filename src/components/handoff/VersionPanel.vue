@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useTemplateRef, onBeforeUnmount } from 'vue'
+import { defineComponent, h, computed, ref, shallowRef, useTemplateRef, onBeforeUnmount } from 'vue'
 
 import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 import { useOverlayOpen } from '@open-pencil/vue/lifecycle/overlays'
@@ -17,16 +17,16 @@ import {
 import { focusNodesOnTheirPage } from '@/app/editor/selection/focus'
 
 import RevisionPicker from './RevisionPicker.vue'
-const props = defineProps<{ id: string; ru: boolean; editable: boolean }>()
+const { id: layerId, ru, editable } = defineProps<{ id: string; ru: boolean; editable: boolean }>()
 const store = useEditorStore()
 const cloud = computed(() => isCloudBinding(store.getStorageBinding()))
 const title = ref('')
 const saved = useSceneComputed(() => {
-  const node = store.graph.getNode(props.id)
+  const node = store.graph.getNode(layerId)
   return node ? baseline(node) : null
 })
 const differences = useSceneComputed(() => {
-  const n = store.graph.getNode(props.id)
+  const n = store.graph.getNode(layerId)
   return !cloud.value && n && saved.value
     ? compare(saved.value.layers, snapshot(store.graph, n).layers).length
     : undefined
@@ -42,11 +42,8 @@ function clearComparison() {
   original.value = undefined
 }
 function removeBaseline() {
-  if (
-    props.editable &&
-    window.confirm(props.ru ? 'Удалить эталон из макета?' : 'Remove the saved baseline?')
-  )
-    store.writeHandoff([{ id: props.id, key: 'baseline', value: null }])
+  if (editable && window.confirm(ru ? 'Удалить эталон из макета?' : 'Remove the saved baseline?'))
+    store.writeHandoff([{ id: layerId, key: 'baseline', value: null }])
 }
 const dialog = useTemplateRef('dialog')
 const revision = ref(-1)
@@ -80,9 +77,15 @@ const views = computed(() =>
   original.value && current.value ? [original.value, current.value] : []
 )
 const size = computed(() => ({
-  w: Math.max(1, ...views.value.map((v) => v.layers[0].width)),
-  h: Math.max(1, ...views.value.map((v) => v.layers[0].height))
+  w: views.value.reduce((max, v) => Math.max(max, v.layers[0].width), 1),
+  h: views.value.reduce((max, v) => Math.max(max, v.layers[0].height), 1)
 }))
+// A zoomable coordinate system shared by the image and its layer hit regions.
+const VersionViewport = defineComponent({
+  setup(_, { slots }) {
+    return () => h('svg', {}, slots.default?.())
+  }
+})
 const box = computed(() => {
   const { w, h } = size.value
   const k = 1.12 / zoom.value
@@ -124,16 +127,38 @@ function go(id: string) {
 function invalidate() {
   if (dialog.value?.open) dialog.value.close()
 }
+function reportCaptureError(e: unknown) {
+  error.value =
+    e instanceof Error && e.message === 'size'
+      ? (ru
+        ? 'Снимок больше 2,2 МБ'
+        : 'Snapshot exceeds 2.2 MB')
+      : (ru
+        ? 'Экран изменился или недоступен. Повторите попытку.'
+        : 'Screen changed or unavailable. Try again.')
+}
+async function capture(id: string, root: Version['layers'][number]) {
+  if (!root.width || !root.height) throw new Error('Empty screen')
+  const bytes = await store.renderExportImage(
+    [id],
+    Math.min(2, 1600 / Math.max(root.width, root.height)),
+    'PNG',
+    store.state.currentPageId,
+    { useAbsoluteBounds: true }
+  )
+  if (!bytes) throw new Error('Image unavailable')
+  return png(bytes)
+}
 async function run(write: boolean, previous?: Version, caption = '') {
-  if (pending.value || (write && !props.editable)) return
-  const n = store.graph.getNode(props.id)
+  if (pending.value || (write && !editable)) return
+  const n = store.graph.getNode(layerId)
   if (!n) return
   const version = store.state.sceneVersion
   if (
     write &&
     saved.value !== null &&
     !window.confirm(
-      props.ru ? 'Заменить эталон текущим экраном?' : 'Replace the baseline with this screen?'
+      ru ? 'Заменить эталон текущим экраном?' : 'Replace the baseline with this screen?'
     )
   )
     return
@@ -141,18 +166,9 @@ async function run(write: boolean, previous?: Version, caption = '') {
   error.value = ''
   try {
     const { layers, markers } = snapshot(store.graph, n)
-    const root = layers[0]
-    if (!root.width || !root.height) throw Error()
-    const bytes = await store.renderExportImage(
-      [n.id],
-      Math.min(2, 1600 / Math.max(root.width, root.height)),
-      'PNG',
-      store.state.currentPageId,
-      { useAbsoluteBounds: true }
-    )
-    if (!bytes) throw Error()
-    const image = await png(bytes)
-    if (disposed || store.state.sceneVersion !== version) throw Error()
+    const image = await capture(n.id, layers[0])
+    if (disposed || store.state.sceneVersion !== version)
+      throw new Error('Screen changed during capture')
     const item = {
       layers,
       image,
@@ -161,7 +177,7 @@ async function run(write: boolean, previous?: Version, caption = '') {
       date: new Date().toISOString()
     }
     if (write) {
-      if (!props.editable || !item.author) return
+      if (!editable || !item.author) return
       store.writeHandoff([...markers, { id: n.id, key: 'baseline', value: JSON.stringify(item) }])
       dialog.value?.close()
       current.value = undefined
@@ -175,14 +191,7 @@ async function run(write: boolean, previous?: Version, caption = '') {
       dialog.value?.showModal()
     }
   } catch (e) {
-    error.value =
-      e instanceof Error && e.message === 'size'
-        ? props.ru
-          ? 'Снимок больше 2,2 МБ'
-          : 'Snapshot exceeds 2.2 MB'
-        : props.ru
-          ? 'Экран изменился или недоступен. Повторите попытку.'
-          : 'Screen changed or unavailable. Try again.'
+    reportCaptureError(e)
   } finally {
     pending.value = false
   }
@@ -287,7 +296,7 @@ async function run(write: boolean, previous?: Version, caption = '') {
             type="range"
             :aria-label="ru ? 'Доля текущей версии' : 'Current opacity'"
           />
-          <button class="ml-auto" @click="enlarge(0.8)">−</button>
+          <button class="ms-auto" @click="enlarge(0.8)">−</button>
           <button data-test-id="compare-reset" @click="reset">{{ Math.round(zoom * 100) }}%</button>
           <button data-test-id="compare-plus" @click="enlarge(1.25)">+</button>
           <button class="rounded border border-border px-2 py-1" @click="dialog?.close()">
@@ -307,7 +316,7 @@ async function run(write: boolean, previous?: Version, caption = '') {
               }}
               · {{ version.layers[0].name }}</strong
             >
-            <svg
+            <VersionViewport
               :viewBox="box"
               class="min-h-0 w-full flex-1 cursor-grab touch-none rounded-lg bg-black/10 active:cursor-grabbing"
               @wheel.prevent="enlarge($event.deltaY > 0 ? 0.9 : 1.1)"
@@ -339,7 +348,7 @@ async function run(write: boolean, previous?: Version, caption = '') {
                   :fill="active === l.key ? '#a855f730' : 'none'"
                 />
               </template>
-            </svg>
+            </VersionViewport>
           </div>
         </div>
         <div class="flex items-center gap-3">
@@ -363,7 +372,7 @@ async function run(write: boolean, previous?: Version, caption = '') {
             class="flex items-center gap-2 border-t border-border py-1"
           >
             <button
-              class="min-w-0 flex-1 break-words text-left"
+              class="min-w-0 flex-1 break-words text-start"
               @click="active = c.after?.key ?? c.before?.key ?? ''"
             >
               {{ kinds[c.kind][ru ? 0 : 1] }} · {{ c.after?.name ?? c.before?.name }}

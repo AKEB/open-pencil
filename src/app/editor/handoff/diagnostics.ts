@@ -10,7 +10,8 @@ export function diagnosePrototype(graph: SceneGraph, page: string) {
   const pending = graph.getChildren(page)
   const seen = new Set<string>()
   while (pending.length) {
-    const n = pending.pop()!
+    const n = pending.pop()
+    if (!n) break
     if (seen.has(n.id)) continue
     seen.add(n.id)
     for (const child of graph.getChildren(n.id)) pending.push(child)
@@ -19,14 +20,17 @@ export function diagnosePrototype(graph: SceneGraph, page: string) {
   }
   return issues
 }
+function missingClick(graph: SceneGraph, n: SceneNode) {
+  return n.prototypeClick && n.prototypeClick !== 'back' && !graph.getNode(n.prototypeClick)
+}
 function layerIssues(graph: SceneGraph, n: SceneNode) {
   const result = new Set<Issue>()
   if (opaqueInteractionCount(n)) result.add('opaque')
-  if (n.prototypeClick && n.prototypeClick !== 'back' && !graph.getNode(n.prototypeClick))
-    result.add('target')
+  if (missingClick(graph, n)) result.add('target')
   function reference(id: string) {
     const v = graph.variables.get(id)
     if (!v || v.deleted) result.add('variable')
+    return undefined
   }
   for (const a of prototypeActions(n.prototypeRules)) {
     if (a.kind === 'SET_VARIABLE') reference(a.variableId ?? '')
@@ -44,7 +48,11 @@ function layerIssues(graph: SceneGraph, n: SceneNode) {
     for (const expr of [a.value, ...(a.branches ?? []).map((b) => b.condition)]) {
       if (expr === undefined) continue
       try {
-        foldFormula<void>(expr, { reference, literal: () => {}, operation: () => {} })
+        foldFormula<undefined>(expr, {
+          reference,
+          literal: () => undefined,
+          operation: () => undefined
+        })
       } catch {
         result.add('formula')
       }
@@ -61,4 +69,5 @@ export function copyWarning(graph: SceneGraph, language: string) {
       ? 'В макете есть неподдерживаемые действия. При переносе слоёв ссылки внутри этих действий могут вести к исходным объектам. Сохранить копию и проверить переходы?'
       : 'Some actions are unsupported. References inside transferred actions may still point to the original layers. Save a copy and check the links?'
   }
+  return undefined
 }

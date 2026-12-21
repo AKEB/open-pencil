@@ -27,6 +27,8 @@ export interface CollabEditor {
   readonly graph: SceneGraph
   /** Whether this peer only receives the room's changes and sends none of its own. */
   isReadOnly(): boolean
+  /** Gives the host a chance to retain a replaced local value without changing the shared format. */
+  onTextChanged?(id: string, remote: boolean): void
   onEditorEvent<K extends keyof CollabEditorEvents>(
     event: K,
     handler: CollabEditorEvents[K]

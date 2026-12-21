@@ -23,6 +23,8 @@ if (process.argv[3]) {
     rows.map((n) => n.slide.notes),
     ['На среду', 'Later']
   )
+  assert.equal(rows[0].slide.transition.style, 'PUSH_FROM_LEFT')
+  assert.equal(rows[0].slide.transition.timing.delay, 2.5)
   const first = graph.getChildren(rows[0].id)
   const title = first.find((n) => n.text === 'Поставка')
   assert.equal(title.fontFamily, 'Inter')
@@ -46,6 +48,17 @@ if (process.argv[3]) {
   const ids = slideRows(graph, page)
     .flat()
     .map((n) => n.id)
+  graph.updateNode(ids[0], {
+    slide: {
+      ...graph.getNode(ids[0]).slide,
+      transition: {
+        style: 'PUSH_FROM_LEFT',
+        curve: 'LINEAR',
+        duration: 0.45,
+        timing: { type: 'AFTER_DELAY', delay: 2.5 }
+      }
+    }
+  })
   const image = toUint8Array(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
   )

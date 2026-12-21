@@ -324,6 +324,46 @@ export function accountDirectory(db: Kysely<CloudDatabase>, rules: Mapping, doma
     }
   }
   return {
+    async create(input: unknown) {
+      const resource = v.parse(resourceSchema, input)
+      const { login, email } = identityOf(resource)
+      if (!domains.includes(email.slice(email.lastIndexOf('@') + 1))) throw new InvalidChangeError()
+      return db.transaction().execute(async (tx) => {
+        const existing = await tx
+          .selectFrom('account')
+          .select('id')
+          .where('providerId', '=', 'mglabs-proxy')
+          .where('accountId', '=', login)
+          .executeTakeFirst()
+        if (existing) throw new DirectoryConflictError()
+        const id = crypto.randomUUID()
+        const created = await tx
+          .insertInto('user')
+          .values({ id, name: login, email, emailVerified: true, image: null })
+          .onConflict((c) => c.doNothing())
+          .returning('id')
+          .executeTakeFirst()
+        if (!created) throw new DirectoryConflictError()
+        const now = new Date()
+        const account = await tx
+          .insertInto('account')
+          .values({
+            id: crypto.randomUUID(),
+            userId: id,
+            providerId: 'mglabs-proxy',
+            accountId: login,
+            createdAt: now,
+            updatedAt: now
+          })
+          .onConflict((c) => c.doNothing())
+          .returning('id')
+          .executeTakeFirst()
+        if (!account) throw new DirectoryConflictError()
+        await reconcile(tx, resource, rules, true)
+        await audit(tx, id, 'directory.created', { active: resource.active })
+        return person(tx, { id })
+      })
+    },
     read: (lookup: { id: string } | { login: string }) => person(db, lookup),
     async group(workspaceId: string) {
       const rule = rules.find((r) => r.workspaceId === workspaceId)

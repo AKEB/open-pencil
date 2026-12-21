@@ -6,6 +6,7 @@ import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
 import { createFigDocumentSession } from '@open-pencil/fig'
 import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import { SceneGraph } from '@open-pencil/scene-graph'
+import { expectDefined } from '@open-pencil/test-support/assert'
 
 test('B27 · a returned design identifies modified copy and a deleted layer without disclosing the copy', async () => {
   await initCodec()
@@ -37,7 +38,8 @@ test('B26 · a catalog opened out of page order keeps 1200 labels and an edit on
   }
   const session = createFigDocumentSession((await exportFigFile(g)).slice().buffer)
   const visible = session.pages.filter((p) => !p.internalOnly)
-  const layers = (i: number) => session.graph.getChildren(session.graphPageId(visible[i].id)!)
+  const layers = (i: number) =>
+    session.graph.getChildren(expectDefined(session.graphPageId(visible[i].id)))
   session.loadPage(visible[2].id)
   session.graph.updateNode(layers(2)[399].id, { name: 'Approved' })
   for (const i of [0, 1, 2]) session.loadPage(visible[i].id)

@@ -40,3 +40,19 @@ test('a campaign author keeps the original fill on invalid suggestions and can u
   expect(graph.getNode(id)?.fills[0].type).toBe('SOLID')
   expect(graph.getNode(id)?.pluginData).toEqual([data])
 })
+
+test('preview cannot start with a disabled GPU even if the browser exposes WebGPU', async () => {
+  const { adapterAvailable } = await import('@/app/editor/handoff/aurora')
+  expect(await adapterAvailable({})).toBe(false)
+  expect(await adapterAvailable({ gpu: { requestAdapter: async () => null } })).toBe(false)
+  expect(
+    await adapterAvailable({
+      gpu: {
+        requestAdapter: async () => {
+          throw new Error('denied')
+        }
+      }
+    })
+  ).toBe(false)
+  expect(await adapterAvailable({ gpu: { requestAdapter: async () => ({}) } })).toBe(true)
+})

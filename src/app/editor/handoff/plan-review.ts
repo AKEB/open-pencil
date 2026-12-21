@@ -12,22 +12,14 @@ export function captureScreen(graph: SceneGraph, page: string, selection: Iterab
   const external = /(?:https?:|www\.|mailto:|data:|file:|javascript:|\/\/)/i
   function visit(id: string, depth: number): unknown {
     const n = graph.getNode(id)
-    if (
-      !n ||
-      n.locked ||
-      !n.visible ||
-      n.opacity === 0 ||
-      n.internalOnly ||
-      n.type === 'INSTANCE' ||
-      n.type === 'COMPONENT' ||
-      n.type === 'COMPONENT_SET'
-    )
-      return null
+    if (!n || n.locked || !n.visible || n.opacity === 0 || n.internalOnly) return null
     if (depth > 10 || seen.has(id) || seen.size >= 80) throw new Error('Simplify the screen')
     seen.add(id)
     const label = (s: string) => (external.test(s) ? '' : s.slice(0, 160))
     return {
       type: n.type,
+      layout: n.layoutMode,
+      gap: n.layoutMode === 'NONE' ? undefined : n.itemSpacing,
       name: label(n.name),
       text: n.type === 'TEXT' ? label(n.text) : undefined,
       bounds: [n.x, n.y, n.width, n.height].map(Math.round),

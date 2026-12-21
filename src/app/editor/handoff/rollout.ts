@@ -10,4 +10,4 @@ export function handoffFeatures(env: Record<string, unknown>) {
     assets: enabled('VITE_MGLABS_HANDOFF_EXPORT', true)
   }
 }
-export const handoff = handoffFeatures(import.meta.env ?? {})
+export const handoff = handoffFeatures({ ...import.meta.env })

@@ -7,6 +7,7 @@ import type { Mat3 } from '@open-pencil/scene-graph/matrix'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import { clipsChildren } from '@open-pencil/scene-graph/node-defaults'
 
+import { planeProjection } from '#core/canvas/perspective'
 import {
   backdropReach,
   computeContentBounds,
@@ -86,7 +87,7 @@ export function nodeRequiresAtomicChunk(graph: SceneGraph, node: SceneNode): boo
     const child = graph.getNode(childId)
     return child !== undefined && isVisibleMask(child)
   })
-  return isolated || hasMasks
+  return isolated || hasMasks || !!planeProjection(node)
 }
 
 export function shouldSplit(graph: SceneGraph, node: SceneNode, descendantCount: number): boolean {

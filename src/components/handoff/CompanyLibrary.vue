@@ -2,6 +2,8 @@
 import { useIntervalFn } from '@vueuse/core'
 import { ref, shallowRef, watch } from 'vue'
 
+import { resolveEditorProfile } from '@open-pencil/core'
+
 import { useEditorStore } from '@/app/editor/active-store'
 import { companyMappings, gitlabLibrary } from '@/app/editor/handoff/mapping'
 import { field } from '@/app/editor/handoff/measure'
@@ -75,22 +77,26 @@ async function read(remote: boolean, automatic = false) {
   }
 }
 function apply() {
-  const rights = store.state.hostRestrictions
-  if (!preview.value || rights.readOnly || rights.layerEdits !== 'all') return
+  const rights = resolveEditorProfile(store.state)
+  if (!preview.value || !rights.edits || rights.layerEdits !== 'all') return
   const changes = preview.value.changes
   const graph = store.graph
-  const prior = changes.map(({ id, key }) => ({
-    id,
-    key,
-    value: field(graph.getNode(id)!, key) ?? null
-  }))
+  const prior: { id: string; key: 'mapping'; value: string | null }[] = []
+  for (const { id, key } of changes) {
+    const node = graph.getNode(id)
+    if (!node || node.locked) {
+      failed.value = true
+      return
+    }
+    prior.push({ id, key, value: field(node, key) ?? null })
+  }
   store.writeHandoff(changes)
   restore.value = () => {
     restore.value = undefined
-    const rights = store.state.hostRestrictions
+    const rights = resolveEditorProfile(store.state)
     if (
       graph !== store.graph ||
-      rights.readOnly ||
+      !rights.edits ||
       rights.layerEdits !== 'all' ||
       changes.some(({ id, value }) => {
         const node = graph.getNode(id)

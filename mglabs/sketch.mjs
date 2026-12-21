@@ -153,11 +153,11 @@ export function readSketch({ read, raster }) {
   // just that span, preserving local offsets and original override paths.
   const spans = new WeakSet()
   function isolate(parent) {
-    if (!parent.layers?.some((layer) => layer.shouldBreakMaskChain)) return
+    if (!parent.layers?.some((layer) => layer.hasClippingMask)) return
     const layers = []
     let start = -1
     for (const layer of parent.layers) {
-      if (layer.shouldBreakMaskChain && start !== -1) {
+      if ((layer.shouldBreakMaskChain || layer.hasClippingMask) && start !== -1) {
         const masked = layers.splice(start)
         const { x, y, width, height } = masked[0].frame
         const group = {

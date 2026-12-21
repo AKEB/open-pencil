@@ -8,6 +8,7 @@ on:
       - '.github/workflows/mglabs-desktop.yml'
       - 'tools/release/release-packages/src/native/mglabs/**'
       - 'mglabs/verify-desktop.mjs'
+      - 'mglabs/supply*.mjs'
       - 'tests/fixtures/handoff/offers.fig'
       - 'desktop/tauri.mglabs.conf.json'
       - 'tools/release/release-packages/src/native/sign-mglabs-macos.sh'
@@ -20,6 +21,8 @@ jobs:
   frontend:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    env:
+      VITE_MGLABS_PROTOTYPE_EDIT: 'on'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,10 +41,13 @@ jobs:
           tool: cargo-about@0.9.3
       - name: Generate license notices for all six targets
         run: bash tools/release/release-packages/src/native/mglabs/notices.sh
+      - name: Test installer integrity controls
+        run: bun test mglabs/supply.test.mjs
+      - name: Verify the authoring profile
+        run: bun mglabs/supply.mjs
       - name: Build and archive the shared desktop frontend
         env:
           VITE_OPENPENCIL_FEEDBACK: 'off'
-          VITE_MGLABS_PROTOTYPE_EDIT: 'on'
         run: bash tools/release/release-packages/src/native/mglabs/frontend.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -162,8 +168,26 @@ jobs:
           compression-level: 0
           retention-days: ${{ runner.os == 'macOS' && 7 || 90 }}
 
+  windows-mcp:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.0.1
+        with:
+          node-version: 26.x
+          package-manager-cache: false
+      - uses: ./.github/actions/setup/workspace
+        with:
+          cache-scope: mglabs-mcp-windows
+          packages: 'true'
+      - name: Check MCP file boundaries on Windows
+        run: bun test packages/mcp/tests/tool/output.test.ts
+
   verify-saves:
-    needs: native
+    needs: [native, windows-mcp]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

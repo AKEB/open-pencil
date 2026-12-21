@@ -185,7 +185,7 @@ async function benchmark(bytes: ArrayBuffer) {
     const input = bytes
     const start = performance.now()
     const graph = await parseFigFile(input, { populate: 'first-page' })
-    if (!graph.getPages().length) throw Error('No page')
+    if (!graph.getPages().length) throw new Error('No page')
     opens.push(Math.round(performance.now() - start))
   }
   return { opens, medianMs: opens.toSorted((a, b) => a - b)[2] }
@@ -213,7 +213,7 @@ if (import.meta.main) {
       await Bun.file(links).arrayBuffer(),
       await Bun.file(process.argv[4]).arrayBuffer()
     )
-    console.log(JSON.stringify(report))
+    process.stdout.write(JSON.stringify(report) + '\n')
     process.exit(report.missing.length || report.changed.length || report.added.length ? 1 : 0)
   }
   const count = Number(path)
@@ -221,7 +221,7 @@ if (import.meta.main) {
   const result = count ? undefined : await audit(input)
   Bun.gc(true)
   const performanceData = await benchmark(input)
-  console.log(
+  process.stdout.write(
     JSON.stringify({
       file: basename(path),
       links: links ? Number(links) : undefined,
@@ -229,7 +229,7 @@ if (import.meta.main) {
       ...result,
       ...performanceData,
       peakRSS: process.resourceUsage().maxRSS
-    })
+    }) + '\n'
   )
   if (result?.passes.some((p) => p.missing.length || p.changed.length || p.added.length))
     process.exitCode = 1

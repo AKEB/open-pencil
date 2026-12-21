@@ -120,8 +120,21 @@ function renderUnmeasuredText(
 
 // Preserve the baseline, resize and em transforms used by the canvas. Normal
 // SVG text layout would flatten a curved label on machines without its font.
-function pathLabel(node: SceneNode, fill: string | null, opacity?: number) {
-  if (!node.textPathData || !node.derivedTextGlyphs?.length || node.styleRuns.length) return null
+function pathLabel(
+  node: SceneNode,
+  fill: string | null,
+  colors: SVGColorProfiles,
+  opacity?: number
+) {
+  if (!node.textPathData || !node.derivedTextGlyphs?.length) return null
+  if (
+    node.styleRuns.some(
+      (run) =>
+        run.style.textDecoration || run.style.fills?.some((f) => f.visible && f.type !== 'SOLID')
+    )
+  )
+    return null
+  const painted = node.styleRuns.some((run) => run.style.fills?.length)
   const outlines: SVGNode[] = []
   for (const glyph of node.derivedTextGlyphs) {
     const d = geometryBlobToSVGPath(glyph.commandsBlob, 6)
@@ -133,7 +146,16 @@ function pathLabel(node: SceneNode, fill: string | null, opacity?: number) {
       'rotate(' + angle + ')',
       'scale(' + glyph.fontSize + ' ' + -glyph.fontSize + ')'
     ].join(' ')
-    outlines.push(svg('path', { d, transform }))
+    const index = glyph.firstCharacter
+    if (painted && index === undefined) return null
+    const run =
+      painted && index !== undefined
+        ? node.styleRuns.find((r) => index >= r.start && index < r.start + r.length)
+        : undefined
+    const attrs = run ? styleOverrideToTspanAttrs(run.style, colors, opacity, node) : {}
+    outlines.push(
+      svg('path', { d, transform, fill: attrs.fill, 'fill-opacity': attrs['fill-opacity'] })
+    )
   }
   if (!outlines.length) return null
   return svgElement(
@@ -149,7 +171,7 @@ export function renderTextNode(
   ctx: SVGExportContext,
   fillOpacity?: number
 ): SVGNode {
-  const label = pathLabel(node, fillAttr, fillOpacity)
+  const label = pathLabel(node, fillAttr, ctx.colors, fillOpacity)
   if (label) return label
   const { colors, textLayout } = ctx
   const direction = resolveNodeTextDirection(node)

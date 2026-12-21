@@ -102,8 +102,16 @@ export async function previewDesignJSX(
   if (program) {
     if (!program.valid())
       return { ok: false, error: 'Selection or document changed. Review before running again.' }
-    if (roots.length !== 1 || roots[0]?.type !== 'frame')
-      return { ok: false, error: 'Return exactly one Frame.' }
+    if (!roots.length || roots.some((root) => root.type !== 'frame'))
+      return { ok: false, error: 'Return one or more Frames.' }
+    if (roots.length > 1)
+      roots = [
+        {
+          type: 'frame',
+          props: { name: 'Program frames', flex: 'row', gap: 16, w: 'hug', h: 'hug' },
+          children: roots
+        }
+      ]
   }
   const before = store.snapshotPage()
   const selectionBefore = [...store.state.selectedIds]
@@ -144,7 +152,7 @@ export async function previewDesignJSX(
     if (program) {
       const owner = rootIds[0] && store.graph.getNode(rootIds[0])
       if (!owner || owner.type !== 'FRAME' || rootIds.length !== 1)
-        throw new Error('Return exactly one Frame.')
+        throw new Error('Could not update the program container.')
       const pluginData = owner.pluginData.filter(
         (item) => item.pluginId !== 'mglabs-code' || item.key !== 'jsx'
       )

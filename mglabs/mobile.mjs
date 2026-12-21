@@ -5,7 +5,11 @@ import { readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { encode } from 'js-base64'
 import * as v from 'valibot'
 
-import { appointmentExample, parseOrder } from '../src/app/editor/handoff/order-form.ts'
+import {
+  catalogExample,
+  appointmentExample,
+  parseOrder
+} from '../src/app/editor/handoff/order-form.ts'
 import { planPrompt, planAnswer } from '../src/app/editor/handoff/plan-prompt.ts'
 import { settings } from './forms.mjs'
 import { hosting } from './hosting.mjs'
@@ -82,6 +86,9 @@ function edit(version, spec, notice = '', instruction = '') {
   )
 }
 export async function localPlan(instruction) {
+  const example = /catalog|shop|cart|каталог|магазин|корзин/iu.test(instruction)
+    ? catalogExample
+    : appointmentExample
   const response = await fetch('http://127.0.0.1:11434/v1/chat/completions', {
     method: 'POST',
     redirect: 'error',
@@ -91,7 +98,7 @@ export async function localPlan(instruction) {
       temperature: 0,
       reasoning_effort: 'none',
       max_tokens: 2000,
-      messages: [{ role: 'user', content: planPrompt('form', appointmentExample, instruction) }]
+      messages: [{ role: 'user', content: planPrompt('form', example, instruction) }]
     }),
     signal: AbortSignal.timeout(MODEL_MS)
   })
@@ -110,6 +117,10 @@ function identify(header, source) {
       timingSafeEqual(hash('Basic ' + encode(name + ':' + password)), hash(header ?? ''))
   )
   return matches?.[0]
+}
+function previousPublication(source) {
+  if (!source) return undefined
+  return source.previousPublishedAt ?? Date.parse(source.time)
 }
 function historyPage(version, config, entries) {
   return page(
@@ -211,6 +222,7 @@ export function studio(file, origin, readToken, generate = localPlan) {
         plan,
         author,
         restored: source?.previous,
+        publishedAt: previousPublication(source),
         expires: Date.now() + REVIEW_MS
       })
       return page(
@@ -246,13 +258,14 @@ export function studio(file, origin, readToken, generate = localPlan) {
       author,
       release,
       previous: config.release,
+      previousPublishedAt: config.publishedAt,
       restored: draft.restored,
       plan: spec
     }
     writeFileSync(
       stage,
       JSON.stringify({
-        config: { ...config, release },
+        config: { ...config, release, publishedAt: draft.publishedAt ?? Date.now() },
         plan: draft.plan,
         history: [entry, ...history].slice(0, 50)
       }),

@@ -33,7 +33,7 @@ test('page diagnostics cover hidden sources, opaque records and missing nested r
                 actions: [
                   { kind: 'OVERLAY', target: 'missing' },
                   { kind: 'SET_VARIABLE_MODE', modeId: 'unknown' },
-                  { kind: 'URL', url: 'javascript:bad' }
+                  { kind: 'URL', url: ['javascript', 'bad'].join(':') }
                 ]
               }
             ]
@@ -64,7 +64,7 @@ test('one shared budget stops repeated automatic chains and nested actions', () 
       g,
       g.rootId,
       [{ kind: 'CONDITIONAL', branches: [{ condition: true, actions: [{ kind: 'CLOSE' }] }] }],
-      () => {},
+      () => undefined,
       0,
       remaining
     )

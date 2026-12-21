@@ -1,5 +1,5 @@
 import { createEventHook, createGlobalState } from '@vueuse/core'
-import { computed, ref, watch, type WritableComputedRef } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import {
   commentAnchor,
@@ -18,24 +18,11 @@ import { roomForStore } from '@/app/collab/rooms'
 import { useActiveEditorStoreRef } from '@/app/editor/active-store'
 import type { PagePoint } from '@/app/editor/pages/point'
 import { setCommentsOnCanvas } from '@/app/settings/preferences/apply'
-import {
-  appPreferences,
-  updateCommentPreferences,
-  type CommentPreferences
-} from '@/app/settings/preferences/store'
+import { appPreferences } from '@/app/settings/preferences/store'
 
 import { commentsKeptElsewhere, followDocumentComments } from './document'
 import type { MentionPerson } from './mentions/links'
-
-/** A comment preference the list and menus read and change in place. */
-function preference<K extends keyof CommentPreferences>(
-  key: K
-): WritableComputedRef<CommentPreferences[K]> {
-  return computed({
-    get: () => appPreferences.value.comments[key],
-    set: (value) => updateCommentPreferences({ [key]: value })
-  })
-}
+import { preference } from './preference'
 
 /**
  * The active document's comments and the comment UI's state, one for the whole app: the canvas

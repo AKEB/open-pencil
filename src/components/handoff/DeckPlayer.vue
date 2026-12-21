@@ -97,6 +97,28 @@ const demos = useSceneComputed(() => {
   const all = flowsFor(screens(store.graph, page.value).filter((f) => !f.internalOnly))
   return all.filter((f) => all.filter((other) => other.name === f.name).length === 1)
 })
+const includeDemos = ref(false)
+async function packagedDemos(current: () => boolean) {
+  const output = new Map<string, string>()
+  if (!includeDemos.value) return output
+  const { presentation } = await import('@/app/editor/handoff/presentation')
+  const { offlineHTML } = await import('@/app/editor/handoff/offline')
+  let bytes = 0
+  for (const id of ids.value) {
+    const slide = store.graph.getNode(id)
+    const name = slide && field(slide, 'presentation-flow')
+    if (!name) continue
+    const flow = demos.value.find((f) => f.name === name)
+    if (!flow || !current()) throw new Error('Unknown demo')
+    const data = await presentation(store, flow.id, true)
+    if (data.skipped || !current()) throw new Error('Review unsupported demo interactions')
+    const html = offlineHTML(data.slides)
+    bytes += html.length
+    if (bytes > 64 * 1024 * 1024) throw new Error('Demo size limit')
+    output.set(id, html)
+  }
+  return output
+}
 const demo = ref('')
 const activeDemo = useSceneComputed(() => {
   const slide = store.graph.getNode(active.value)
@@ -227,7 +249,13 @@ async function prepare(format: 'html' | 'pptx' | 'speaker' = 'html') {
         )
       return
     }
-    const html = await offlineDeck([...ids.value], renderSlide, current, ru)
+    const html = await offlineDeck(
+      [...ids.value],
+      renderSlide,
+      current,
+      ru,
+      await packagedDemos(current)
+    )
     if (current()) downloadBlob(new TextEncoder().encode(html), 'slides.html', 'text/html')
   } catch {
     exportError.value = true
@@ -244,6 +272,13 @@ onBeforeUnmount(stop)
       {{ ru ? 'Показать презентацию' : 'Present slides' }}
     </button>
     <SlideMaster v-if="editable" :ru="ru" />
+    <label v-if="canDownload && demos.length"
+      ><input type="checkbox" v-model="includeDemos" :disabled="preparing" />{{
+        ru
+          ? 'Включить связанные демо без медиа и таблиц'
+          : 'Include linked demos without media or tables'
+      }}</label
+    >
     <button v-if="canDownload" :disabled="preparing || !ids.length" @click="prepare()">
       {{
         ru

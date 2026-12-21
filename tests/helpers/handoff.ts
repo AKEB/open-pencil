@@ -35,7 +35,13 @@ export function setupHandoff() {
       return entry ? [entry[1], entry[2]] : ['pilot', 'Basket']
     })()
     await drop(await readFile(testPath('fixtures', 'handoff/' + file + '.fig')))
-    await expect(editor.page.getByText(layer, { exact: true }).first()).toBeVisible()
+    await expect(editor.page.getByRole('progressbar', { name: 'Preparing document' })).toHaveCount(
+      0,
+      { timeout: 30000 }
+    )
+    await expect(editor.page.getByText(layer, { exact: true }).first()).toBeVisible({
+      timeout: 15000
+    })
   })
   async function drop(bytes: Uint8Array, name = 'Shop.fig') {
     await id('canvas-element')

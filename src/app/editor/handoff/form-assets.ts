@@ -6,6 +6,7 @@ import { deckTheme } from './palette'
 export interface DesignAssets {
   components?: DesignKit['components']
   theme?: string
+  library?: { name: string; version: number; brand: string }
   banner?: Uint8Array
 }
 export function tableFields(source: string) {
@@ -52,5 +53,7 @@ export function inspectAssets({ theme, banner }: DesignAssets) {
 }
 export function assetSummary(assets: DesignAssets, table?: ReturnType<typeof tableFields>) {
   const { colors, image } = inspectAssets(assets)
-  return colors || image || table ? JSON.stringify({ table, colors, image }) : ''
+  return colors || image || table
+    ? JSON.stringify({ table, colors, image, library: assets.library })
+    : ''
 }

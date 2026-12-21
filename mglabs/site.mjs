@@ -6,8 +6,9 @@ import { readFileSync, statSync } from 'node:fs'
 import { unzipSync } from 'fflate'
 import { decode, isValid } from 'js-base64'
 
-import { buildSite } from '../src/app/editor/handoff/site.ts'
+import { buildSite, catalogPolicy } from '../src/app/editor/handoff/site.ts'
 import { hosting } from './hosting.mjs'
+import { publicationRules, lifetimeGate } from './link-policy.mjs'
 import { publisher } from './site/publisher.mjs'
 const page = /^([a-z][a-z0-9-]{0,47})\.html$/
 const image = /^([a-z][a-z0-9-]{0,47})-(desktop|mobile)\.png$/
@@ -36,11 +37,14 @@ async function validate(zip) {
   const titles = new Map()
   const descriptions = new Map()
   const layers = []
+  let catalog = false
   for (const [file, data] of Object.entries(files)) {
     const match = page.exec(file)
     if (match) {
       if (data.length > 64000) throw new Error('Invalid page')
       const title = /<title>([^<]{1,1000})<\/title>/.exec(new TextDecoder().decode(data))?.[1]
+      if (file === 'index.html')
+        catalog = new TextDecoder().decode(data).includes('<section id="catalog">')
       if (!title) throw new Error('Missing title')
       const summary = /<p id="description">([^<]{1,6000})<\/p>/.exec(
         new TextDecoder().decode(data)
@@ -77,23 +81,19 @@ async function validate(zip) {
     }
   }
   const graph = { getChildren: () => layers, getNode: (id) => layers.find((n) => n.id === id) }
-  const safe = await buildSite(graph, 'root', titles, async (id) => files[id], descriptions)
+  const safe = await buildSite(
+    graph,
+    'root',
+    titles,
+    async (id) => files[id],
+    descriptions,
+    catalog
+  )
   if (Object.keys(safe).length !== names.size) throw new Error('Orphaned route')
   return safe
 }
-// Mount the public entitlements portion of the deployment TOML. A missing or
-// malformed policy after a rotation must never make an existing URL public.
 export function publicationPolicy(path) {
-  if (!path) return 'open'
-  try {
-    const { sharing } = Bun.TOML.parse(readFileSync(path, 'utf8')).entitlements
-    if (sharing.links !== true || sharing.guest_view !== true) return 'disabled'
-    if (sharing.require_password === true) return 'password'
-    if (sharing.require_password === false) return 'open'
-    return 'disabled'
-  } catch {
-    return 'disabled'
-  }
+  return publicationRules(path).mode
 }
 export function sites(
   file,
@@ -110,6 +110,7 @@ export function sites(
   db.exec(
     'CREATE TABLE IF NOT EXISTS site_access(host TEXT PRIMARY KEY,hash TEXT NOT NULL,expires INTEGER NOT NULL)'
   )
+  const eligible = lifetimeGate(db, policyPath, clock)
   const access = () => db.query('SELECT hash,expires FROM site_access WHERE host=?').get(host)
   function allowed() {
     const mode = publicationPolicy(policyPath)
@@ -158,6 +159,7 @@ export function sites(
       !lookup.get(version, 'index.html')
     )
       throw new Error('Release missing')
+    if (!eligible(version, true)) throw new Error('Publication expired')
     db.run('INSERT OR REPLACE INTO site VALUES(?,?)', [host, version])
   })
   const currentVersion = () =>
@@ -206,18 +208,21 @@ export function sites(
     fetch(request) {
       const { pathname, host: target } = new URL(request.url)
       const missing = () =>
-        new Response('Page unavailable', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+        new Response('Page unavailable', {
+          status: 404,
+          headers: { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' }
+        })
       if (target === host && pathname === '/_publish' && publishRequest)
         return publishRequest(request, service)
       if (target !== host || !['GET', 'HEAD'].includes(request.method)) return missing()
-      if (!allowed()) return missing()
+      if (!allowed() || !eligible(currentVersion())) return missing()
       const policy = access()
       if (policy) return authorize(request, policy, serve, missing)
       return serve()
       function serve() {
         if (!allowed()) return missing()
         const current = db.query('SELECT current FROM site WHERE host=?').get(host)?.current
-        if (!current) return missing()
+        if (!current || !eligible(current)) return missing()
         if (pathname === '/')
           return new Response(null, {
             status: 302,
@@ -234,7 +239,8 @@ export function sites(
             'X-Content-Type-Options': 'nosniff',
             'Referrer-Policy': 'no-referrer',
             'Content-Security-Policy':
-              "default-src 'none'; img-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'"
+              "default-src 'none'; img-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'" +
+              (name === 'index.html' ? '; ' + catalogPolicy : '')
           }
         })
       }

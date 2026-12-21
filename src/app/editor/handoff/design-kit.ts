@@ -16,8 +16,21 @@ const componentSchema = v.strictObject({
   radius: v.pipe(v.number(), v.minValue(0), v.maxValue(28))
 })
 const controlsSchema = v.pipe(
-  v.strictObject({ input: componentSchema, button: componentSchema }),
-  v.check((c) => c.input.key !== c.button.key)
+  v.strictObject({
+    input: componentSchema,
+    button: componentSchema,
+    card: v.optional(
+      v.strictObject({
+        key: nameSchema,
+        radius: v.pipe(v.number(), v.minValue(0), v.maxValue(32)),
+        variant: v.picklist(['compact', 'regular'])
+      })
+    )
+  }),
+  v.check(
+    (c) =>
+      c.input.key !== c.button.key && c.card?.key !== c.input.key && c.card?.key !== c.button.key
+  )
 )
 const kitSchema = v.strictObject({
   format: v.literal('form-kit/1'),

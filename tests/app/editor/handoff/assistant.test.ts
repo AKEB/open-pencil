@@ -209,6 +209,30 @@ test('a facilitator selects overlapping nested groups once and gets ordered slid
   ])
 })
 
+test('the revised checkout keeps the emphasized price. Ambiguous formatting is skipped and undo restores the old range', async () => {
+  const { applyReviewed } = await import('@/app/editor/handoff/assistant')
+  const editor = createEditor()
+  const { graph, state } = editor
+  const price = graph.createNode('TEXT', state.currentPageId, {
+    text: 'Pay 120 ₽',
+    styleRuns: [{ start: 4, length: 5, style: { fontWeight: 700 } }]
+  })
+  const ids = [price.id]
+  editor.select(ids)
+  const draft = collect(graph, state.currentPageId, ids, 'copy')
+  expect(applyReviewed(editor, revise(draft, '["Pay 120 ₽ or 120 ₽"]'), 'copy')).toEqual({
+    changed: 0,
+    skipped: 1
+  })
+  expect(applyReviewed(editor, revise(draft, '["Оплатить 120 ₽"]'), 'copy')).toEqual({
+    changed: 1,
+    skipped: 0
+  })
+  expect(price.styleRuns).toEqual([{ start: 9, length: 5, style: { fontWeight: 700 } }])
+  editor.undo.undo()
+  expect(price.text).toBe('Pay 120 ₽')
+  expect(price.styleRuns[0].start).toBe(4)
+})
 test('a reviewer accepts one suggestion while a team member edits a different headline and a third change is rejected', async () => {
   const { applyReviewed } = await import('@/app/editor/handoff/assistant')
   const editor = createEditor()
@@ -296,4 +320,36 @@ test('marketing revises a 24-slide deck in batches, preserves protected names, u
   editor.undo.undo()
   expect(nodes[0].text).toContain('Запуск')
   expect(nodes[23].text).toContain('Запуск')
+})
+
+test('editor translates a mixed language slide, preserves both prices and resolves a third occurrence explicitly', async () => {
+  const { applyReviewed, styleChoices } = await import('@/app/editor/handoff/assistant')
+  const editor = createEditor(),
+    page = editor.state.currentPageId
+  const slide = editor.graph.createNode('SLIDE', page)
+  const original = 'Pay 20 / 20 ₽'
+  const title = editor.graph.createNode('TEXT', slide.id, {
+    text: original,
+    styleRuns: [
+      { start: 4, length: 2, style: { fontWeight: 700 } },
+      { start: 9, length: 2, style: { fontWeight: 300 } }
+    ]
+  })
+  editor.select([slide.id])
+  const draft = collect(editor.graph, page, [slide.id], 'copy')
+  const updated = revise(draft, '["Цена 20 и 20 ₽"]')
+  expect(applyReviewed(editor, updated, 'copy').changed).toBe(1)
+  expect(title.styleRuns.map((r) => [r.start, r.style.fontWeight])).toEqual([
+    [5, 700],
+    [10, 300]
+  ])
+  editor.undo.undo()
+  expect(title.text).toBe(original)
+  const ambiguous = revise(draft, '["20 / 20 / 20"]')
+  expect(styleChoices(title, ambiguous[0])).toHaveLength(2)
+  expect(applyReviewed(editor, ambiguous, 'copy').skipped).toBe(1)
+  ambiguous[0].choices = { 4: 5, 9: 10 }
+  expect(applyReviewed(editor, ambiguous, 'copy').changed).toBe(1)
+  editor.undo.undo()
+  expect(title.text).toBe(original)
 })

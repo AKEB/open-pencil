@@ -16,7 +16,12 @@ import {
   parseWidget,
   widgetFields
 } from '@/app/editor/handoff/inspector-widget'
-import { catalog, subscriptions, updateSubscription } from '@/app/editor/handoff/widget-catalog'
+import {
+  verifiedCatalog,
+  catalog,
+  subscriptions,
+  updateSubscription
+} from '@/app/editor/handoff/widget-catalog'
 
 import CustomInspector from './CustomInspector.vue'
 import GeneratePlan from './GeneratePlan.vue'
@@ -68,17 +73,29 @@ async function usage() {
   }
 }
 const key = 'mglabs.inspect.installed.v1'
-const restricted = import.meta.env.VITE_MGLABS_WIDGET_CATALOG !== undefined
+const signer: string | undefined = import.meta.env.VITE_MGLABS_WIDGET_SIGNER
+const restricted = signer !== undefined || import.meta.env.VITE_MGLABS_WIDGET_CATALOG !== undefined
 const manifest = ref(restricted ? '' : dimensions)
 const items = ref<ReturnType<typeof catalog>>([])
 const installed = ref<ReturnType<typeof catalog>>([])
 const failed = ref(false)
-try {
-  items.value = catalog(import.meta.env.VITE_MGLABS_WIDGET_CATALOG)
-  installed.value = subscriptions(items.value, usageStorage.getItem(key))
-} catch {
-  failed.value = true
+async function initialize() {
+  try {
+    const source: string | undefined = import.meta.env.VITE_MGLABS_WIDGET_CATALOG
+    items.value =
+      signer !== undefined
+        ? await verifiedCatalog(
+            source ?? '',
+            signer,
+            import.meta.env.VITE_MGLABS_WIDGET_REVOKED ?? '[]'
+          )
+        : catalog(source)
+    installed.value = subscriptions(items.value, usageStorage.getItem(key))
+  } catch {
+    failed.value = true
+  }
 }
+void initialize()
 const names = computed(() => new Set(installed.value.map((item) => item.id)))
 function change(id: string, install: boolean) {
   if (cloud.value) return
@@ -174,10 +191,10 @@ async function installTeam(content: string, revision: string) {
 }
 let checking = false
 async function verify() {
-  if (!opened.value && !active.value) return
+  if ((!opened.value && !active.value) || checking) return false
   await refresh()
   const previous = active.value
-  if (!previous || checking) return
+  if (!previous || checking) return false
   checking = true
   try {
     const result = await cloudHandoff(store)?.templates('inspector')
@@ -187,11 +204,13 @@ async function verify() {
       )
     )
       throw new Error('Withdrawn')
+    return active.value === previous
   } catch {
     if (previous === active.value) {
       uninstall()
       revoked.value = true
     }
+    return false
   } finally {
     checking = false
   }
@@ -202,6 +221,8 @@ const report = useSceneComputed(() => {
   if (
     !allowed.value ||
     !node ||
+    !store.state.selectedIds.has(inputId) ||
+    store.graph.pageOf(inputId) !== store.state.currentPageId ||
     (cloud.value && !active.value) ||
     (restricted && !installed.value.some((item) => item.manifest === manifest.value))
   )
@@ -219,7 +240,7 @@ const canPin = computed(() => {
 async function pin() {
   const source = inputId
   const current = manifest.value
-  if (cloud.value) await verify()
+  if (cloud.value && !(await verify())) return
   if (
     !allowed.value ||
     !canPin.value ||
@@ -237,7 +258,7 @@ async function pin() {
   store.zoomToSelection()
 }
 async function save() {
-  if (active.value) await verify()
+  if (active.value && !(await verify())) return
   if (!allowed.value || revoked.value || !report.value) return
   downloadBlob(
     new TextEncoder().encode(JSON.stringify(report.value, null, 2)),
@@ -305,7 +326,7 @@ async function save() {
           {{ ru ? 'Расширения отключены' : 'Extensions disabled' }}
         </p>
         <div v-for="item in items" :key="item.id" class="my-2 grid gap-1">
-          <strong>{{ item.name }}</strong>
+          <strong>{{ item.name }} {{ item.revision ? 'v' + item.revision : '' }}</strong>
           <small class="break-words">{{ widgetFields(item.manifest) }}</small>
           <template v-if="names.has(item.id)">
             <button @click="manifest = item.manifest">

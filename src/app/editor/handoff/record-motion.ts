@@ -3,6 +3,12 @@ import { seek, type MotionKey } from './timeline'
 
 export type Soundtrack = Cue & { file: File; volume: number; context: AudioContext }
 
+/** Read media time even if the audio device suspends while the UI keeps repainting. */
+export function mediaClock(context: Pick<AudioContext, 'currentTime'> | undefined, resume = 0) {
+  const now = context ? () => context.currentTime * 1000 : () => performance.now()
+  const origin = now()
+  return () => resume + Math.max(0, now() - origin)
+}
 export async function soundtrack(
   stream: MediaStream | null,
   sound: Soundtrack,
@@ -103,7 +109,7 @@ export async function recordMotion(
     const chunks: Blob[] = []
     await new Promise<void>((resolve, reject) => {
       let handle = 0
-      let start: number | undefined
+      let elapsed: (() => number) | undefined
       const timeout = setTimeout(() => {
         finish()
         reject(new Error('Recording timed out'))
@@ -130,19 +136,19 @@ export async function recordMotion(
       // High-resolution encoders can need longer than a short clip to start.
       // Keep presenting the first frame until the recorder accepts media.
       writer.onstart = () => {
-        if (signal.aborted || writer.state !== 'recording' || start !== undefined) return
-        start = performance.now()
+        if (signal.aborted || writer.state !== 'recording' || elapsed !== undefined) return
+        elapsed = mediaClock(undefined)
       }
       writer.start()
       // Audio packets are already being captured while the video encoder warms up.
       if (play) {
-        start = performance.now()
+        elapsed = mediaClock(sound?.context)
         play()
       }
       const flushMs = canvas.width * canvas.height > 4000000 ? 180 : 50
       let lastFrameSent = false
       function step() {
-        const ms = start === undefined ? 0 : performance.now() - start
+        const ms = elapsed?.() ?? 0
         if (document.hidden) {
           finish()
           reject(new Error('Page hidden'))

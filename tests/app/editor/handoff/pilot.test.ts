@@ -6,7 +6,7 @@ import { expectDefined } from '@open-pencil/test-support/assert'
 import { notes } from '@/app/editor/handoff/annotations'
 import { linkedCode } from '@/app/editor/handoff/mapping'
 import { nativeCode } from '@/app/editor/handoff/native'
-import { pixelDiff, layerDifferences } from '@/app/editor/handoff/pixels'
+import { pixelDiff, layerDifferences, compareRegions } from '@/app/editor/handoff/pixels'
 import {
   rulesFor,
   scrollDistance,
@@ -16,6 +16,22 @@ import {
 } from '@/app/editor/handoff/playback'
 import { retargetRules } from '@/app/editor/handoff/prototype'
 
+test('reviewer distinguishes truncated differences from regions that were never checked', () => {
+  const original = new Uint8ClampedArray(400 * 400 * 4)
+  const actual = original.slice()
+  actual[0] = 255
+  const layers = Array.from({ length: 78 }, (_, i) => ({
+    name: String(i),
+    x: 0,
+    y: 0,
+    width: 400,
+    height: 400
+  }))
+  const result = compareRegions(original, actual, 400, 0, layers)
+  expect(result.total).toBe(75)
+  expect(result.items.length).toBe(12)
+  expect(result.skipped).toBe(3)
+})
 test('a moving knob still takes the short rotation path when a label appears', () => {
   const g = new SceneGraph()
   const frames = [0, 1].map((i) => {
@@ -70,6 +86,32 @@ test('B22 · retired badge fades as a new badge appears without editing either s
   expect(middle.getNode(paid.id)?.opacity).toBe(0.5)
   expect(g.getChildren(to.id)).toHaveLength(1)
   expect(old.opacity).toBe(0.8)
+})
+
+test('a designer distinguishes exact matches, 8px shifts and an out-of-range badge without false precision', () => {
+  const width = 80
+  function badge(dx: number, dy: number) {
+    const frame = new Uint8ClampedArray(width * width * 4)
+    for (let y = 30; y < 50; y++)
+      for (let x = 30; x < 50; x++) frame.set([x, y, 75, 255], 4 * ((y + dy) * width + x + dx))
+    return frame
+  }
+  for (const [dx, dy] of [
+    [0, 0],
+    [8, -8],
+    [-8, 0],
+    [0, 9],
+    [-9, 8]
+  ]) {
+    const result = compareRegions(badge(0, 0), badge(dx, dy), width, 0, [
+      { name: 'Badge', x: 30, y: 30, width: 20, height: 20 }
+    ])
+    if (!dx && !dy) expect(result.total).toBe(0)
+    else if (Math.max(Math.abs(dx), Math.abs(dy)) === 9) {
+      expect(result.items[0].outOfRange).toBe(true)
+      expect(result.items[0].offset).toBeUndefined()
+    } else expect(result.items[0].offset).toEqual([dx, dy])
+  }
 })
 
 test('B24 · locate a shifted badge separately from a changed warning color', () => {
@@ -428,4 +470,131 @@ test('changing a nested crop between screens never reveals hidden content in an 
     g.createNode('RECTANGLE', window.id, { name: 'Card', width: 120, height: 120 })
   }
   expect(smartTween(g, page, source, target)).toBeUndefined()
+})
+
+test('a matching mask and its photo move together at the midpoint without changing either screen', () => {
+  const g = new SceneGraph(),
+    page = g.getPages()[0].id
+  const screens = [10, 70].map((x) => {
+    const frame = g.createNode('FRAME', page, { width: 150, height: 150 })
+    const mask = g.createNode('ELLIPSE', frame.id, {
+      isMask: true,
+      name: 'Crop',
+      x,
+      width: 40,
+      height: 40
+    })
+    const content = g.createNode('RECTANGLE', frame.id, {
+      name: 'Artwork',
+      fills: [
+        {
+          type: 'IMAGE',
+          imageHash: 'portrait',
+          visible: true,
+          opacity: 1,
+          color: { r: 1, g: 1, b: 1, a: 1 }
+        }
+      ],
+      x,
+      width: 40,
+      height: 40
+    })
+    return { frame, mask, content }
+  })
+  const mid = smartTween(g, page, screens[0].frame, screens[1].frame)?.(0.5)
+  expect(mid?.getNode(screens[1].mask.id)).toMatchObject({ isMask: true, x: 40 })
+  expect(mid?.getNode(screens[1].content.id)?.x).toBe(40)
+  expect(mid?.getNode(screens[1].content.id)?.fills[0].imageHash).toBe('portrait')
+  expect(screens.map((s) => s.mask.x)).toEqual([10, 70])
+  const photo = screens[1].content
+  g.updateNode(photo.id, { fills: [{ ...photo.fills[0], imageHash: 'other' }] })
+  expect(smartTween(g, page, screens[0].frame, screens[1].frame)).toBeUndefined()
+})
+
+test('a checkout total moves continuously while the portrait switches from a circular mask to a cropped rectangle', () => {
+  const g = new SceneGraph(),
+    page = g.getPages()[0].id
+  const screens = [false, true].map((cropped) => {
+    const frame = g.createNode('FRAME', page, { width: 300, height: 300 })
+    const avatar = g.createNode('FRAME', frame.id, {
+      name: 'Portrait',
+      width: 64,
+      height: 64,
+      clipsContent: cropped
+    })
+    if (!cropped)
+      g.createNode('ELLIPSE', avatar.id, { isMask: true, width: 54, height: 54, name: 'Mask' })
+    g.createNode('RECTANGLE', avatar.id, { name: 'Photo', width: 96, height: 96 })
+    const total = g.createNode('TEXT', frame.id, {
+      name: 'Pay',
+      text: 'Pay',
+      x: cropped ? 200 : 40
+    })
+    return { frame, avatar, total }
+  })
+  const [a, b] = screens
+  const animate = smartTween(g, page, a.frame, b.frame)
+  for (const t of [0.25, 0.5, 0.75]) {
+    const view = animate?.(t)
+    expect(view?.getNode(b.total.id)?.x).toBe(40 + 160 * t)
+    expect(view?.getNode(a.avatar.id)?.opacity).toBe(1 - t)
+    expect(view?.getNode(b.avatar.id)?.opacity).toBe(t)
+    expect(view?.getNode(b.avatar.id)?.clipsContent).toBe(true)
+    expect(view?.getChildren(a.avatar.id)[0].isMask).toBe(true)
+    expect(view?.getChildren(a.avatar.id)[1].parentId).toBe(a.avatar.id)
+  }
+  expect(g.getNode(a.avatar.id)?.parentId).toBe(a.frame.id)
+  expect(b.total.x).toBe(200)
+})
+
+test('a purchase stays in motion as the top-level portrait mask changes shape, with neither portrait escaping its own mask', () => {
+  const g = new SceneGraph()
+  const page = g.getPages()[0].id
+  const [before, after] = [false, true].map((second) => {
+    const screen = g.createNode('FRAME', page, { width: 360, height: 200 })
+    const button = g.createNode('RECTANGLE', screen.id, {
+      name: 'Pay',
+      x: second ? 200 : 40,
+      y: 120,
+      width: 80,
+      height: 40
+    })
+    const mask = g.createNode(second ? 'ELLIPSE' : 'RECTANGLE', screen.id, {
+      isMask: true,
+      name: 'Avatar',
+      x: second ? 100 : 20,
+      y: 12,
+      width: 64,
+      height: 64
+    })
+    const photo = g.createNode('RECTANGLE', screen.id, {
+      name: 'Photo',
+      x: second ? 92 : 12,
+      y: 4,
+      width: 80,
+      height: 80
+    })
+    return { screen, button, mask, photo }
+  })
+  const viewAt = expectDefined(smartTween(g, page, before.screen, after.screen))
+  for (const [t, expectedX] of [
+    [0, 40],
+    [0.25, 80],
+    [0.5, 120],
+    [0.75, 160],
+    [1, 200]
+  ]) {
+    const view = viewAt(t)
+    expect(view.getNode(after.button.id)?.x).toBe(expectedX)
+    for (const shot of [before, after]) {
+      const photo = expectDefined(view.getNode(shot.photo.id))
+      const container = expectDefined(view.getNode(expectDefined(photo.parentId)))
+      expect(container.parentId).toBe(after.screen.id)
+      expect(container.childIds).toEqual([shot.mask.id, shot.photo.id])
+      expect(view.getNode(shot.mask.id)?.isMask).toBe(true)
+      expect(container.opacity).toBe(shot === before ? 1 - t : t)
+      expect(container.x + photo.x).toBe(12 + 80 * t)
+      expect(shot.photo.parentId).toBe(shot.screen.id)
+    }
+  }
 })

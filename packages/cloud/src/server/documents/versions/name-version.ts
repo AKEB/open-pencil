@@ -1,0 +1,54 @@
+import type { SaveDocumentVersionInput } from '#cloud/contract'
+import type { CloudDatabase } from '#cloud/server/db'
+import { DocumentNotFoundError, DocumentConflictError } from '#cloud/server/documents/errors'
+import type { Kysely } from 'kysely'
+export async function saveCheckpoint(
+  database: Kysely<CloudDatabase>,
+  userId: string,
+  documentId: string,
+  revisionId: string,
+  input: SaveDocumentVersionInput
+) {
+  const description = input.description || null
+  await database.transaction().execute(async (tx) => {
+    const locked = await tx
+      .selectFrom('document')
+      .select(['currentRevisionId', 'deletedAt'])
+      .where('id', '=', documentId)
+      .forUpdate()
+      .executeTakeFirst()
+    if (!locked || locked.deletedAt) throw new DocumentNotFoundError()
+    if (
+      locked.currentRevisionId !== revisionId ||
+      (input.expectedRevisionId && revisionId !== input.expectedRevisionId)
+    )
+      throw new DocumentConflictError()
+    await tx
+      .insertInto('documentVersion')
+      .values({
+        id: crypto.randomUUID(),
+        documentId,
+        revisionId,
+        kind: 'named',
+        name: input.name,
+        publishedBy: userId,
+        description,
+        createdBy: userId,
+        restoredFromVersionId: null
+      })
+      .onConflict((conflict) => {
+        const existing = conflict.column('revisionId')
+        if (input.expectedRevisionId)
+          return existing
+            .doUpdateSet({ kind: 'named', name: input.name, description, publishedBy: userId })
+            .where('documentVersion.kind', '=', 'checkpoint')
+        return existing.doUpdateSet({
+          kind: 'named',
+          name: input.name,
+          description,
+          publishedBy: userId
+        })
+      })
+      .execute()
+  })
+}

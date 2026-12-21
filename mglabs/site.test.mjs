@@ -1,4 +1,5 @@
 import { test, expect } from 'bun:test'
+import { createHash } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,8 +9,49 @@ import { encode, toUint8Array } from 'js-base64'
 
 import { createEditor } from '@open-pencil/core'
 
-import { buildSite } from '../src/app/editor/handoff/site.ts'
+import { catalogScript, catalogPolicy, buildSite } from '../src/app/editor/handoff/site.ts'
 import { sites } from './site.mjs'
+test('a catalog republishes trusted search code, escapes product data and excludes unapproved cards', async () => {
+  const { graph, state } = createEditor()
+  const page = state.currentPageId
+  for (const slug of ['index', 'tea', 'coffee', 'private'])
+    graph.createNode('FRAME', page, { name: '@site/' + slug + '/desktop', width: 320, height: 190 })
+  const png = toUint8Array(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  )
+  const files = await buildSite(
+    graph,
+    page,
+    new Map([
+      ['index', 'Каталог'],
+      ['tea', 'Чай'],
+      ['coffee', 'Кофе']
+    ]),
+    async () => png,
+    new Map([
+      ['tea', '<b>500</b>'],
+      ['private', 'secret']
+    ]),
+    true
+  )
+  const app = sites(':memory:', 'catalog.invalid')
+  try {
+    const input = new TextDecoder().decode(files['index.html'])
+    files['index.html'] = strToU8(input.replace(catalogScript, 'alert(1)'))
+    const id = await app.publish(zipSync(files, { level: 0 }))
+    const res = app.fetch(new Request('https://catalog.invalid/v/' + id + '/index.html'))
+    const content = await res.text()
+    expect(content).toContain(catalogScript)
+    expect(content).not.toContain('alert(1)')
+    expect(content).toContain('&lt;b&gt;500&lt;/b&gt;')
+    expect(content).not.toContain('secret')
+    expect(content.match(/<article>/g)).toHaveLength(2)
+    expect(res.headers.get('Content-Security-Policy')).toContain(catalogPolicy)
+    expect(catalogPolicy).toContain(createHash('sha256').update(catalogScript).digest('base64'))
+  } finally {
+    app.close()
+  }
+})
 test('a publisher rolls back, a hidden release goes away and stale HTML cannot run', async () => {
   const app = sites(':memory:', 'site.invalid')
   const { graph } = createEditor(),
@@ -87,7 +129,7 @@ test('a private campaign protects direct images, survives a rollback, rotates th
     app.publish(
       zipSync(
         { 'index.html': strToU8('<title>' + title + '</title>'), 'index-desktop.png': png },
-        { level: 0 }
+        { level: 0, mtime: new Date('2025-01-01') }
       )
     )
   const request = (url, token, method = 'GET') =>
@@ -130,6 +172,19 @@ test('a private campaign protects direct images, survives a rollback, rotates th
     expect((await request(direct, replacement)).status).toBe(404)
     expect(() => app.activate(first)).toThrow()
     expect((await request('/', replacement)).status).toBe(404)
+    await writeFile(
+      policy,
+      '[deployment]\nshare_lifetime_days=1\n[entitlements.sharing]\nlinks=true\nguest_view=true\nrequire_password=false'
+    )
+    await app.protect(replacement, 48)
+    expect((await request(direct, replacement)).status).toBe(200)
+    time += 23 * 3600000
+    expect((await request(direct, replacement)).status).toBe(404)
+    expect((await request('/', replacement)).status).toBe(404)
+    expect(() => app.activate(first)).toThrow()
+    await expect(publish('Campaign')).rejects.toThrow()
+    await publish('Next campaign')
+    expect((await request('/', replacement)).status).toBe(302)
   } finally {
     app.close()
     await rm(folder, { recursive: true, force: true })

@@ -1,4 +1,4 @@
-export async function demoDeck() {
+export async function demoDeck(brokenLink = true) {
   const { editableDeck } = await import('@/app/editor/handoff/outline')
   const { parseFigFile, exportFigFile } = await import('@open-pencil/core/io/formats/fig')
   const { initCodec } = await import('@open-pencil/kiwi/fig/codec')
@@ -24,11 +24,12 @@ export async function demoDeck() {
   })
   const other = graph.getAllNodes()
   const second = [...other].filter((n) => n.type === 'SLIDE')[1]
-  graph.updateNode(second.id, {
-    pluginData: [
-      ...second.pluginData,
-      { pluginId: 'mglabs-handoff', key: 'presentation-flow', value: 'Missing' }
-    ]
-  })
+  if (brokenLink)
+    graph.updateNode(second.id, {
+      pluginData: [
+        ...second.pluginData,
+        { pluginId: 'mglabs-handoff', key: 'presentation-flow', value: 'Missing' }
+      ]
+    })
   return exportFigFile(graph)
 }

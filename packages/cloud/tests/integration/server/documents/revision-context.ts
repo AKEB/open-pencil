@@ -42,16 +42,19 @@ export async function testApp(options: { fullHistory?: boolean; actor?: () => Cl
   const restoredDocuments: string[] = []
   /** Each time the server told the document's rooms its history changed. */
   const announcements: string[] = []
-  const app = createCloudApp({
-    config,
-    database: runtime.database,
-    auth: createBetterAuthAdapter(config, runtime.database),
-    objects: objects.store,
-    policy,
-    resolveSession: async () => options.actor?.() ?? alice,
-    onDocumentRestored: (documentId) => restoredDocuments.push(documentId),
-    onDocumentVersionsChanged: (documentId) => announcements.push(documentId)
-  })
+  function session(resolveSession: () => Promise<CloudActor>) {
+    return createCloudApp({
+      config,
+      database: runtime.database,
+      auth: createBetterAuthAdapter(config, runtime.database),
+      objects: objects.store,
+      policy,
+      resolveSession,
+      onDocumentRestored: (documentId) => restoredDocuments.push(documentId),
+      onDocumentVersionsChanged: (documentId) => announcements.push(documentId)
+    })
+  }
+  const app = session(async () => options.actor?.() ?? alice)
   const api = contractClient(app)
   const workspace = await api.workspaces.create({ body: { name: 'Studio' } })
   const created = await api.documents.create({
@@ -63,10 +66,10 @@ export async function testApp(options: { fullHistory?: boolean; actor?: () => Cl
   let current: string | null = null
 
   /** Saves the document the way the editor does: an upload, then its commit. */
-  async function save(): Promise<string> {
+  async function save(client = api): Promise<string> {
     saves++
     const checksum = `${String.fromCharCode(64 + saves).repeat(43)}=`
-    const upload = await api.documents.createUpload({
+    const upload = await client.documents.createUpload({
       params: { documentId },
       body: {
         baseRevisionId: current,
@@ -86,7 +89,7 @@ export async function testApp(options: { fullHistory?: boolean; actor?: () => Cl
       checksumVerification: 'native',
       contentType: 'application/octet-stream'
     })
-    const committed = await api.documents.commitUpload({
+    const committed = await client.documents.commitUpload({
       params: { uploadId: upload.id },
       body: { checksum }
     })
@@ -127,6 +130,7 @@ export async function testApp(options: { fullHistory?: boolean; actor?: () => Cl
     save,
     age,
     history,
+    openSession: (actor: CloudActor) => contractClient(session(async () => actor)),
     current: () => current
   }
 }

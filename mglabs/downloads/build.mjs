@@ -1,18 +1,18 @@
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 const { version: current } = JSON.parse(
-  readFileSync(new URL('../../package.json', import.meta.url), 'utf8')
+  readFileSync(join(dirname(dirname(import.meta.dirname)), 'package.json'), 'utf8')
 )
 const [, , dir, version = current] = process.argv
 if (!dir || !/^\d+\.\d+\.\d+$/.test(version))
-  throw Error('Usage: node build.mjs <installer-directory> [version]')
+  throw new Error('Usage: node build.mjs <installer-directory> [version]')
 const checksums = []
 function installer(platform, extension, label) {
   const file = `OpenPencil-MGLabs_${version}_${platform}.${extension}`
   const bytes = readFileSync(join(dir, file))
-  if (!bytes.length) throw Error(file)
+  if (!bytes.length) throw new Error(file)
   checksums.push(createHash('sha256').update(bytes).digest('hex') + '  ' + file)
   return `<a download href="/downloads/${file}"><span>${label}<small>${extension.toUpperCase()} · ${(bytes.length / 1000000).toFixed(1)} MB</small></span><svg aria-hidden="true"><use href="#download"/></svg></a>`
 }

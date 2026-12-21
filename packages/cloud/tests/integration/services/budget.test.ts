@@ -163,9 +163,11 @@ test('two operators can submit the same missing monthly invoice at most once and
     modelId: MODEL,
     inputTokens: 100,
     outputTokens: 60,
+    billedCredits: 2,
     receipt: 'invoice-2020/001'
   }
   const post = (line: unknown) => reconcileUsage(ctx.database, line, true)
+  await expect(post({ ...bill, billedCredits: 1 })).rejects.toThrow(/quoted rates/)
   await expect(post({ ...bill, accountId: 'wrong' })).rejects.toThrow()
   // The credit total still fits, but the employee ordered at most sixty output tokens.
   await expect(post({ ...bill, outputTokens: 61 })).rejects.toThrow(/exceeds contract/)
@@ -175,6 +177,7 @@ test('two operators can submit the same missing monthly invoice at most once and
     'settled',
     'unchanged'
   ])
+  await expect(post({ ...bill, billedCredits: 3 })).rejects.toThrow(/Already settled/)
   await expect(post({ ...bill, id: b.id })).rejects.toThrow()
   await expect(post({ ...bill, inputTokens: 200 })).rejects.toThrow()
   expect(

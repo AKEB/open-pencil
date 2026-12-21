@@ -126,6 +126,42 @@ test('a Cyrillic product label survives path editing, undo, redo and a fresh FIG
   expect(label.derivedTextGlyphs?.length).toBeGreaterThanOrEqual(6)
 })
 
+test('a typesetter resizes one letter on a curve and keeps editable runs and outlines after saving', async () => {
+  const { initCodec } = await import('@open-pencil/kiwi/fig/codec')
+  const { exportFigFile, parseFigFile } = await import('@open-pencil/core/io/formats/fig')
+  const { graph, textNode, actions } = expectDefined(await setupPathText())
+  const path = structuredClone(expectDefined(textNode.textPathData))
+  path.network.segments[0].tangentStart = { x: 55, y: -20 }
+  path.network.segments[0].tangentEnd = { x: -55, y: -20 }
+  graph.updateNode(textNode.id, { textPathData: path })
+  const font = expectDefined(await fontManager.fetchBundledFont('/InterVariable.ttf'))
+  await fontManager.markLoaded('Inter', 'Bold', font)
+  actions.startTextEditing(textNode.id)
+  actions.updateTextEditNode(textNode.id, {
+    styleRuns: [{ start: 1, length: 1, style: { fontSize: 32, fontWeight: 700 } }]
+  })
+  const metrics = () =>
+    expectDefined(textNode.derivedTextGlyphs).map((g) => [g.fontSize, g.firstCharacter])
+  expect(metrics()).toEqual([
+    [20, 0],
+    [32, 1]
+  ])
+  expect(textNode.textPathData).toBeTruthy()
+  actions.commitTextEdit()
+  expect(metrics()).toEqual([
+    [20, 0],
+    [32, 1]
+  ])
+  await initCodec()
+  const reopened = await parseFigFile((await exportFigFile(graph)).slice().buffer)
+  const saved = getNodeOrThrow(reopened, textNode.id)
+  expect(saved.textPathData).toBeTruthy()
+  expect(saved.styleRuns.some((r) => r.style.fontSize === 32 && r.style.fontWeight === 700)).toBe(
+    true
+  )
+  expect(saved.derivedTextGlyphs?.map((g) => g.fontSize)).toEqual([20, 32])
+})
+
 test('a packaging designer bends a Cyrillic label, places the caret, and sends outlines to a printer without that font', async () => {
   const { initCodec } = await import('@open-pencil/kiwi/fig/codec')
   const { exportFigFile, parseFigFile } = await import('@open-pencil/core/io/formats/fig')
@@ -155,4 +191,23 @@ test('a packaging designer bends a Cyrillic label, places the caret, and sends o
   expect(svg.match(/<path /g)?.length).toBe(glyphs.length)
   expect(svg).toContain('rotate(')
   expect(svg).not.toMatch(/NaN|Infinity/)
+  const mixed = getNodeOrThrow(fresh, textNode.id)
+  const originalGlyphs = expectDefined(mixed.derivedTextGlyphs)
+  fresh.updateNode(mixed.id, {
+    derivedTextGlyphs: originalGlyphs,
+    styleRuns: [
+      {
+        start: 0,
+        length: 2,
+        style: {
+          fontWeight: 700,
+          fills: [{ type: 'SOLID', visible: true, opacity: 1, color: { r: 1, g: 0, b: 0, a: 1 } }]
+        }
+      }
+    ]
+  })
+  const print = expectDefined(renderNodesToSVG(fresh, fresh.getPages()[0].id, [mixed.id]))
+  expect(print.match(/<path /g)?.length).toBe(glyphs.length)
+  expect(print.match(/fill="#ff0000"/gi)?.length).toBe(2)
+  expect(print).toContain('rotate(')
 })

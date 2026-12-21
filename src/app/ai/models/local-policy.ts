@@ -99,11 +99,12 @@ export function policyFetch(base: string, send: FetchFunction | undefined) {
   return localFetch(
     base,
     send ?? globalThis.fetch.bind(globalThis),
-    async () => {
-      if (!('locks' in navigator))
-        throw new Error('A secure context is required for budget accounting')
-      await navigator.locks.request(key, () => reserve(usageStorage, limit))
-    },
+    chargeLocalRequest,
     env.VITE_MGLABS_AI_ALLOW_MEDIA === 'on'
   )
+}
+
+export async function chargeLocalRequest() {
+  if (!('locks' in navigator)) throw new Error('A secure context is required for budget accounting')
+  await navigator.locks.request(key, () => reserve(usageStorage, limit))
 }

@@ -12,8 +12,13 @@ const statementSchema = v.strictObject({
   accountId: v.pipe(v.string(), v.nonEmpty()),
   modelId: v.pipe(v.string(), v.nonEmpty()),
   inputTokens: tokensSchema,
-  outputTokens: tokensSchema
+  outputTokens: tokensSchema,
+  billedCredits: v.optional(tokensSchema)
 })
+
+function matchesBilledCredits(billed: number | undefined, credits: number) {
+  return billed === undefined || billed === credits
+}
 
 // Operator only. One provider line settles one hold, even across competing workers.
 // Use the rates at the time of the request, never today's catalog.
@@ -31,6 +36,7 @@ export async function reconcileUsage(db: Kysely<ServicesDatabase>, value: unknow
     if (!row.pending) {
       if (
         row.receipt === line.receipt &&
+        matchesBilledCredits(line.billedCredits, row.credits) &&
         row.inputTokens === line.inputTokens &&
         row.outputTokens === line.outputTokens
       )
@@ -50,6 +56,8 @@ export async function reconcileUsage(db: Kysely<ServicesDatabase>, value: unknow
       throw new Error('Invoice exceeds contract')
     const units = row.quotedInput * line.inputTokens + row.quotedOutput * line.outputTokens
     const credits = Math.ceil(units / 1_000_000)
+    if (!matchesBilledCredits(line.billedCredits, credits))
+      throw new Error('Invoice does not match quoted rates')
     if (!Number.isSafeInteger(units) || credits > row.credits)
       throw new Error('Invoice exceeds contract')
     if (

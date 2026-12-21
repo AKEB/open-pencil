@@ -111,7 +111,15 @@ export function personalLibraries(
     const grant = accounts.get(key)
     const current = await list(key, page)
     if (!grant || accounts.get(key) !== grant || !current.names.includes(repo)) throw invalid()
-    return request(key, '/repos/' + key + '/' + repo + '/contents/' + path + '?ref=' + commit, true)
+    const data = await request(
+      key,
+      '/repos/' + key + '/' + repo + '/contents/' + path + '?ref=' + commit,
+      true
+    )
+    // Membership can be revoked after the content request has already returned 200.
+    const after = await list(key, page)
+    if (accounts.get(key) !== grant || !after.names.includes(repo)) throw invalid()
+    return data
   }
   return {
     connect: (name: string, token: string) => attach(name, token),

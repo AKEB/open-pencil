@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test'
 import { SceneGraph, CommittedGraphEventError } from '@open-pencil/scene-graph'
 import { getSharedStyles } from '@open-pencil/scene-graph/shared-styles'
 import { applyGraphTransfer, prepareGraphTransfer } from '@open-pencil/scene-graph/transfer'
+import { expectDefined } from '@open-pencil/test-support/assert'
 
 function setup() {
   const source = new SceneGraph(),
@@ -194,8 +195,10 @@ test('nested conditions, actions, variables and mode IDs transfer together', () 
   })
   applyGraphTransfer(target, plan)
   const variable = [...target.variables.values()][0]
-  const collection = target.variableCollections.get(variable.collectionId)!
-  const branch = target.getNode(plan.rootIds[0])!.prototypeRules[0].actions[0].branches![0]
+  const collection = expectDefined(target.variableCollections.get(variable.collectionId))
+  const branch = expectDefined(
+    expectDefined(target.getNode(plan.rootIds[0])).prototypeRules[0].actions[0].branches
+  )[0]
   expect(branch.condition).toEqual({ operator: 'greater', operands: [{ aliasId: variable.id }, 1] })
   expect(branch.actions[0]).toMatchObject({
     variableId: variable.id,

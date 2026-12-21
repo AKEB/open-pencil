@@ -9,7 +9,7 @@ import { useEditorStore } from '@/app/editor/active-store'
 
 import PrototypeExpression from './PrototypeExpression.vue'
 import PrototypeMotion from './PrototypeMotion.vue'
-const props = defineProps<{
+const { actions, ru, targets, depth } = defineProps<{
   actions: Action[]
   ru: boolean
   targets: { frames: SceneNode[]; children: SceneNode[]; variants: SceneNode[] }
@@ -17,7 +17,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ change: [actions: Action[]] }>()
 const store = useEditorStore()
-const language = computed(() => (props.ru ? 1 : 0))
+const language = computed(() => (ru ? 1 : 0))
 const variables = useSceneComputed(() =>
   store.graph.getLiveVariables().filter((v) => formulaTypeOf(v.type))
 )
@@ -42,9 +42,9 @@ const kinds = {
 }
 
 function choices(kind: string) {
-  if (['NAVIGATE', 'OVERLAY', 'SWAP'].includes(kind)) return props.targets.frames
-  if (kind === 'SWAP_STATE') return props.targets.variants
-  if (kind === 'SCROLL_TO') return props.targets.children
+  if (['NAVIGATE', 'OVERLAY', 'SWAP'].includes(kind)) return targets.frames
+  if (kind === 'SWAP_STATE') return targets.variants
+  if (kind === 'SCROLL_TO') return targets.children
   return null
 }
 function make(kind: string, id?: string): Action {
@@ -62,20 +62,24 @@ function make(kind: string, id?: string): Action {
   return list ? { kind, target: list[0]?.id ?? '' } : { kind }
 }
 function action(j: number, patch: Partial<Action> | null, replace = false) {
-  const next = [...props.actions]
+  const next = [...actions]
   if (!patch) next.splice(j, 1)
   else next[j] = { ...(replace ? {} : next[j]), ...patch } as Action
   emit('change', next)
 }
 type Branch = NonNullable<Action['branches']>[number]
 function branch(j: number, i: number, patch: Partial<Branch> | null) {
-  const branches = [...props.actions[j].branches!]
+  const current = actions[j]?.branches
+  if (!current) return
+  const branches = [...current]
   if (!patch) branches.splice(i, 1)
   else branches[i] = { ...branches[i], ...patch }
   action(j, { branches })
 }
 function addBranch(j: number, otherwise = false) {
-  const branches = [...props.actions[j].branches!]
+  const current = actions[j]?.branches
+  if (!current) return
+  const branches = [...current]
   if (otherwise) branches.push({ actions: [] })
   else
     branches.splice(
@@ -172,7 +176,7 @@ function addBranch(j: number, otherwise = false) {
       <div
         v-for="(b, h) in a.branches"
         :key="h"
-        class="grid min-w-0 gap-1 border-l-2 border-accent pl-1"
+        class="grid min-w-0 gap-1 border-s-2 border-accent ps-1"
       >
         <div class="flex items-center justify-between">
           <strong>{{
@@ -205,12 +209,12 @@ function addBranch(j: number, otherwise = false) {
           @change="branch(j, h, { actions: $event })"
         />
       </div>
-      <button class="text-left text-accent" @click="addBranch(j)">
+      <button class="text-start text-accent" @click="addBranch(j)">
         + {{ ru ? 'Иначе если' : 'Else if' }}
       </button>
       <button
         v-if="a.branches?.at(-1)?.condition !== undefined"
-        class="text-left text-accent"
+        class="text-start text-accent"
         @click="addBranch(j, true)"
       >
         + {{ ru ? 'Иначе' : 'Else' }}
@@ -223,7 +227,7 @@ function addBranch(j: number, otherwise = false) {
       @change="action(j, $event)"
     />
   </div>
-  <button class="text-left text-accent" @click="action(actions.length, make('BACK'), true)">
+  <button class="text-start text-accent" @click="action(actions.length, make('BACK'), true)">
     + {{ ru ? 'Действие' : 'Action' }}
   </button>
 </template>

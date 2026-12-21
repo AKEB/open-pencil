@@ -1,1 +1,2 @@
 - Designers wire and play prototypes, share offline journeys, and hand annotated screens to developers for inspection and version comparison.
+- Designers can preview and save a static Aurora fill when WebGPU is unavailable and remove a marked object from a photo or slide using a configured local model.

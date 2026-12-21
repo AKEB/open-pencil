@@ -41,6 +41,29 @@ test('two brands use the same input and button, keep their nested fonts and colo
   const source = await parseFigFile((await exportFigFile(g)).slice().buffer)
   const packaged = packKit(source, 'Brands', 'store', 2)
   const kit = readKit(JSON.stringify(packaged))
+  const { checkKitRelease } = await import('@/app/editor/handoff/kit-release')
+  const approved = {
+    ...selectBrand(kit, 'Night'),
+    library: { name: 'store', version: 2, brand: 'Night' }
+  }
+  const current = (release) =>
+    checkKitRelease(approved, new AbortController().signal, async (url, options) => {
+      expect(url).toBe('/form-kits/store.json')
+      expect(options.cache).toBe('no-store')
+      expect(options.redirect).toBe('error')
+      return Response.json(release)
+    })
+  await current(kit)
+  await expect(current({ ...kit, version: 3 })).rejects.toThrow('Stale library')
+  await expect(
+    current({
+      ...kit,
+      components: { ...kit.components, button: { ...kit.components.button, radius: 17 } }
+    })
+  ).rejects.toThrow('Replaced library')
+  await expect(
+    current({ ...kit, brands: kit.brands.filter((b) => b.name !== 'Night') })
+  ).rejects.toThrow()
   expect(() => replaceKit(kit, { ...kit, version: 1 })).toThrow()
   expect(() => replaceKit(kit, { ...kit, version: 3 })).toThrow()
   expect(replaceKit(kit, { ...kit, version: 3 }, true).version).toBe(3)

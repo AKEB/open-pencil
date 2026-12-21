@@ -1,3 +1,4 @@
+import { pixelLength, textLengthPixels } from '@open-pencil/scene-graph/text'
 function check(ok) {
   if (!ok) throw new Error('Invalid Penpot text')
 }
@@ -19,6 +20,16 @@ function leafStyle(attributes, fill) {
     fontWeight,
     italic: attributes.fontStyle === 'italic'
   }
+  if (attributes.lineHeight != null) {
+    const leading = Number(attributes.lineHeight)
+    check(Number.isFinite(leading) && leading > 0 && leading <= 100)
+    style.lineHeight = pixelLength(leading * fontSize)
+  }
+  if (attributes.letterSpacing != null) {
+    const spacing = Number(attributes.letterSpacing)
+    check(Number.isFinite(spacing) && Math.abs(spacing) <= 4096)
+    style.letterSpacing = pixelLength(spacing)
+  }
   const fills = attributes.fills?.flatMap(fill)
   if (fills?.length) style.fills = fills
   return style
@@ -28,10 +39,16 @@ export function penContent(node, warnings, paint) {
   check(text.length <= 100000 && node.styleRuns.length <= 4096)
   function span(value, style = {}) {
     const font = { ...node, ...style }
+    const spacing = {}
+    if (font.lineHeight)
+      spacing.lineHeight = String(textLengthPixels(font.lineHeight, font.fontSize) / font.fontSize)
+    if (font.letterSpacing?.value)
+      spacing.letterSpacing = String(textLengthPixels(font.letterSpacing, font.fontSize))
     return {
       text: value,
       fontFamily: font.fontFamily,
       fontSize: String(font.fontSize),
+      ...spacing,
       fontWeight: String(font.fontWeight),
       fontStyle: font.italic ? 'italic' : 'normal',
       fills: font.fills.flatMap(paint)

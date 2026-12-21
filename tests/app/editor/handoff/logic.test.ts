@@ -32,7 +32,9 @@ function setup() {
   const frame = doc.createNode('FRAME', page)
   const label = doc.createNode('TEXT', frame.id, { text: '0', boundVariables: { text: 'n' } })
   const g = sceneFor(doc, page)
-  const run = (...actions: PrototypeAction[]) => [...executeLogic(g, frame.id, actions, () => {})]
+  const run = (...actions: PrototypeAction[]) => [
+    ...executeLogic(g, frame.id, actions, () => undefined)
+  ]
   return { doc, page, frame, label, g, run }
 }
 test('sequential actions use live values, first matching branch and mode, reset on restart', () => {

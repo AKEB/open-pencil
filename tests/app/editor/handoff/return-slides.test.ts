@@ -30,6 +30,34 @@ async function speakerCopy() {
   )
   return unzipSync(data)
 }
+test('a timed push to the next slide survives the PowerPoint round trip without moving the speaker notes', async () => {
+  const parts = await speakerCopy()
+  const { graph } = returnSlides(zipSync(parts))
+  const page = graph.getPages()[0].id
+  const [first, second] = slideRows(graph, page).flat()
+  graph.updateNode(first.id, {
+    slide: {
+      ...expectDefined(first.slide),
+      transition: {
+        style: 'PUSH_FROM_LEFT',
+        curve: 'LINEAR',
+        duration: 0.45,
+        timing: { type: 'AFTER_DELAY', delay: 2.5 }
+      }
+    }
+  })
+  const bytes = expectDefined(
+    await renderNodesToPPTX(graph, page, [first.id, second.id], { includeSpeakerNotes: true })
+  )
+  const files = unzipSync(bytes)
+  expect(strFromU8(files['ppt/slides/slide1.xml'])).toContain('advTm="2500"')
+  expect(strFromU8(files['ppt/slides/slide2.xml'])).toContain('<p:push dir="r"/>')
+  const restored = returnSlides(bytes).graph
+  const [start, end] = slideRows(restored, restored.getPages()[0].id).flat()
+  expect(start.slide?.transition).toEqual(first.slide?.transition)
+  expect(start.slide?.notes).toBe('Memo')
+  expect(end.slide?.transition).toBeNull()
+})
 test('a presenter returns edited text, notes and slide order to an editable file without modifying the original', async () => {
   const parts = await speakerCopy()
   function edit(path: string, before: string, after: string) {

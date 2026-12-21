@@ -207,6 +207,13 @@ async function render() {
       rotate: viewport.value === 'swap'
     })
     const height = requireNode(scene, target.value).height
+    // The preview applies its own live CSS projection on top of this isolated copy.
+    const previewNode = requireNode(scene, target.value)
+    scene.updateNode(previewNode.id, {
+      pluginData: previewNode.pluginData.filter(
+        (p) => p.pluginId !== 'mglabs-handoff' || p.key !== 'projection'
+      )
+    })
     const data = await store.renderExportImage(
       [target.value],
       Math.min(1, 1440 / Math.max(requireNode(scene, target.value).width, height)),
@@ -343,8 +350,8 @@ function resetRotation() {
         </button>
         <small>{{
           ru
-            ? 'HTML сохраняет перспективу. Холст и обычный экспорт останутся плоскими.'
-            : 'HTML preserves perspective. Canvas and standard exports stay flat.'
+            ? 'Холст и растровый экспорт вписывают перспективу в рамку. Редактирование идёт в исходных координатах.'
+            : 'Canvas and raster export fit perspective into the frame. Editing uses original coordinates.'
         }}</small>
         <button v-if="editable" @click="save">
           {{ ru ? 'Сохранить перспективу' : 'Save perspective' }}

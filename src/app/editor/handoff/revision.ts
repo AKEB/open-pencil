@@ -16,10 +16,10 @@ export function previousLayer(scene: SceneGraph, live: SceneNode) {
   let match: SceneNode | undefined
   for (const n of scene.getAllNodes()) {
     if (layerKey(n) !== key) continue
-    if (match) throw Error('ambiguous')
+    if (match) throw new Error('ambiguous')
     match = n
   }
-  if (!match) throw Error('absent')
+  if (!match) throw new Error('absent')
   return match
 }
 export async function readRevision(
@@ -36,7 +36,7 @@ export async function readRevision(
     const page = graph.pageOf(node.id)
     const { layers } = snapshot(graph, node)
     const root = layers[0]
-    if (!page || !root.width || !root.height) throw Error('empty')
+    if (!page || !root.width || !root.height) throw new Error('empty')
     const data = await store.renderExportImage(
       [node.id],
       Math.min(2, 1600 / Math.max(root.width, root.height)),
@@ -44,7 +44,7 @@ export async function readRevision(
       page,
       { useAbsoluteBounds: true, scene: graph }
     )
-    if (!data) throw Error('render')
+    if (!data) throw new Error('render')
     signal.throwIfAborted()
     return { ...info, layers, image: await png(data) }
   } finally {

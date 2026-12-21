@@ -29,7 +29,7 @@ export function readRules(entries: Iterable<[string, unknown]>) {
     result.push({ key, position, rule: rule as Rule })
   }
   return result.sort((a, b) =>
-    a.position === b.position ? (a.key < b.key ? -1 : 1) : a.position < b.position ? -1 : 1
+    a.position === b.position ? (a.key < b.key ? -1 : 1) : (a.position < b.position ? -1 : 1)
   )
 }
 
@@ -46,9 +46,9 @@ export function writeRules(target: YFields, rules: Rule[]) {
         remaining.has(item.key) &&
         (rule.ruleId
           ? item.rule.ruleId === rule.ruleId
-          : rule.slot !== undefined
+          : (rule.slot !== undefined
             ? item.rule.slot === rule.slot
-            : isEqual(item.rule, rule))
+            : isEqual(item.rule, rule)))
     )
     const key = match?.key ?? prefix + crypto.randomUUID()
     remaining.delete(key)

@@ -44,12 +44,31 @@ interface Movie {
   signal: AbortSignal
   sound?: Soundtrack
 }
+async function flushFrames(encoder: VideoEncoder) {
+  const maxFlushMs = 30000
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      encoder.flush(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Video encoder stopped responding')), maxFlushMs)
+      })
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 async function framesToTrack(
   { canvas, paint, fps, duration, signal, Encoder, Frame }: Movie,
   video: EncodedVideoPacketSource,
   config: VideoEncoderConfig
 ) {
   const count = Math.ceil((duration * fps) / 1000)
+  // Keep at most 64 MiB of source RGBA pixels in flight (two frames at UHD).
+  const batch = Math.max(
+    1,
+    Math.min(6, Math.floor((64 * 1024 * 1024) / (canvas.width * canvas.height * 4)))
+  )
   const stamp = (n: number) => Math.round((n * 1000000) / fps)
   let failure: Error | undefined
   const checkFailure = () => {
@@ -85,8 +104,8 @@ async function framesToTrack(
         frame.close()
       }
       // Bound outstanding raw frames. A dequeue event can be absent until a flush in WebKit.
-      if ((i + 1) % 6 === 0 || i + 1 === count) {
-        await encoder.flush()
+      if ((i + 1) % batch === 0 || i + 1 === count) {
+        await flushFrames(encoder)
         checkFailure()
         for (const item of pending) {
           await video.add(item.packet, item.meta)

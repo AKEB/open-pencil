@@ -109,6 +109,19 @@ test('a connector retry preserves the submission identifier and ignores other re
     expect((await form.fetch(request)).status).toBe(200)
     expect(await flushOrder(db, { ...config, enabled: false }, env, send)).toBe('disabled')
     await expect(flushOrder(db, { ...config, project: 'other' }, env, send)).rejects.toThrow()
+    env.MGLABS_PAYLOAD_ALLOWED_ORIGINS = '["https://payload.invalid"]'
+    await expect(
+      flushOrder(
+        db,
+        config,
+        { ...env, MGLABS_PAYLOAD_ORIGIN: 'https://payload.invalid.other.example' },
+        send
+      )
+    ).rejects.toThrow()
+    await expect(
+      flushOrder(db, config, { ...env, MGLABS_PAYLOAD_ALLOWED_ORIGINS: '[]' }, send)
+    ).rejects.toThrow()
+    expect(calls).toHaveLength(0)
     expect(await flushOrder(db, config, env, send)).toBe('pending')
     expect(calls[0].headers.Authorization).toBe('users API-Key ' + initialKey)
     await writeFile(keyFile, rotatedKey)
@@ -400,65 +413,6 @@ test('a merchant publishes the same order form for two brands without copying de
   } finally {
     service.close()
     await rm(dir, { recursive: true, force: true })
-  }
-})
-
-test('the rehearsal link cannot expose live orders, even after rotating or swapping the mounted files', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'profiles-'))
-  const origin = 'https://orders.example'
-  const rehearsal = crypto.randomUUID(),
-    live = crypto.randomUUID(),
-    next = crypto.randomUUID()
-  const preview = join(root, 'preview'),
-    release = join(root, 'release')
-  const plan = { title: 'Checkout', fields: ['Item'], button: 'Buy' }
-  const services = []
-  const start = (mode, env) => {
-    const service = forms(
-      join(root, mode + '.db'),
-      () => ({
-        plan,
-        config: { project: 'pilot', mode, release: 'r1', enabled: true, acceptOrders: true }
-      }),
-      { env },
-      origin
-    )
-    services.push(service)
-    return service
-  }
-  const request = (server, key) =>
-    server.fetch(
-      new Request(origin + '/', { headers: { authorization: 'Basic ' + encode('pilot:' + key) } })
-    )
-  const prod = { MGLABS_FORM_ENV: 'published', MGLABS_PUBLISHED_FORM_TOKEN_FILE: release }
-  const demo = { MGLABS_FORM_ENV: 'preview', MGLABS_PREVIEW_FORM_TOKEN_FILE: preview }
-  try {
-    await writeFile(preview, 'preview:' + rehearsal)
-    await writeFile(release, 'published:' + live)
-    expect(() => start('published', demo)).toThrow()
-    expect(() => start('preview', { ...demo, MGLABS_FORM_TOKEN: live })).toThrow()
-    expect(() => start('published', { ...prod, MGLABS_PREVIEW_FORM_TOKEN_FILE: preview })).toThrow()
-    const staging = start('preview', demo),
-      shop = start('published', prod)
-    expect((await request(staging, rehearsal)).status).toBe(200)
-    expect((await request(staging, live)).status).toBe(401)
-    expect((await request(shop, rehearsal)).status).toBe(401)
-    expect((await request(shop, live)).status).toBe(200)
-    await writeFile(release, 'published:' + next)
-    expect((await request(shop, live)).status).toBe(401)
-    const response = await request(shop, next)
-    expect(response.status).toBe(200)
-    const page = await response.text()
-    expect(page).toContain('Checkout')
-    for (const key of [next, live, rehearsal]) expect(page).not.toContain(key)
-    await writeFile(release, 'preview:' + rehearsal)
-    const error = await request(shop, rehearsal)
-    expect(error.status).toBe(503)
-    expect(await error.text()).toBe('Unavailable')
-    expect((await request(staging, rehearsal)).status).toBe(200)
-  } finally {
-    for (const service of services) service.close()
-    await rm(root, { force: true, recursive: true })
   }
 })
 

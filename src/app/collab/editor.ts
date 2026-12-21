@@ -2,12 +2,15 @@ import type { RoomEditor } from '@open-pencil/collab'
 
 import type { EditorStore } from '@/app/editor/active-store'
 
+import { trackCell } from './cell-recovery'
+
 /** A tab's editor as its room sees it. */
 export function collabEditor(store: EditorStore): RoomEditor {
   return {
     get graph() {
       return store.graph
     },
+    onTextChanged: (id, remote) => trackCell(store.graph, id, remote),
     isReadOnly: () => store.state.hostRestrictions.readOnly,
     onEditorEvent: store.onEditorEvent,
     requestRender: () => store.requestRender(),

@@ -8,9 +8,9 @@ import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 import { downloadBlob } from '@/app/document/io/browser'
 import { useEditorStore } from '@/app/editor/active-store'
 import { bindTransitions } from '@/app/editor/handoff/click-timing'
-import { recordMotion, soundtrack } from '@/app/editor/handoff/record-motion'
+import { mediaClock, recordMotion, soundtrack } from '@/app/editor/handoff/record-motion'
 import { handoff } from '@/app/editor/handoff/rollout'
-import { readSoundtrack, writeSoundtrack } from '@/app/editor/handoff/soundtrack'
+import { mixTracks, readSoundtrack, writeSoundtrack } from '@/app/editor/handoff/soundtrack'
 import {
   parseTrack,
   timeline,
@@ -147,12 +147,31 @@ const stored = useSceneComputed(() => {
   const n = store.graph.getNode(inputId)
   return n && readSoundtrack(n)
 })
-function selectAudio() {
+let audioRequest = 0
+async function selectAudio() {
   stop()
   trim.value = 0
   lengthMs.value = 0
-  selectedAudio.value = audio.value?.files?.[0]
-  filename.value = selectedAudio.value?.name ?? ''
+  const request = ++audioRequest
+  selectedAudio.value = undefined
+  filename.value = ''
+  const files = Array.from(audio.value?.files ?? [])
+  try {
+    if (files.length > 8 || files.reduce((sum, file) => sum + file.size, 0) > 16777216)
+      throw new Error('Tracks too large')
+    const file =
+      files.length < 2
+        ? files[0]
+        : new File([mixTracks(await Promise.all(files.map((f) => f.arrayBuffer())))], 'mix.wav', {
+            type: 'audio/wav'
+          })
+    if (audioRequest !== request) return
+    selectedAudio.value = file
+    filename.value = files.map((f) => f.name).join(' + ')
+    error.value = false
+  } catch {
+    if (request === audioRequest) error.value = true
+  }
 }
 function loadAudio() {
   const clip = stored.value
@@ -214,6 +233,7 @@ const offset = ref(0),
   trim = ref(0),
   lengthMs = ref(0)
 function clearAudio() {
+  audioRequest++
   stop()
   selectedAudio.value = undefined
   if (audio.value) audio.value.value = ''
@@ -294,12 +314,10 @@ async function render(format: 'play' | 'svg' | 'webm' | 'mp4' | 'gif') {
         preview = context
         context = undefined
       }
-      const start = performance.now() - resume
+      const elapsed = mediaClock(preview, resume)
       function step() {
         position.value =
-          reduced.value === 'reduce'
-            ? duration.value
-            : Math.min(duration.value, performance.now() - start)
+          reduced.value === 'reduce' ? duration.value : Math.min(duration.value, elapsed())
         if (position.value < duration.value) playback = requestAnimationFrame(step)
         else stop()
       }
@@ -496,14 +514,15 @@ async function render(format: 'play' | 'svg' | 'webm' | 'mp4' | 'gif') {
         <label>
           {{
             ru
-              ? 'Звук видео · PCM WAV до 16 МиБ, локально'
-              : 'Video audio · PCM WAV up to 16 MiB, local'
+              ? 'До 8 WAV, 16 МиБ суммарно. Для сведения нужны PCM16 с одной частотой и числом каналов'
+              : 'Up to 8 WAV files, 16 MiB total. Mixing requires PCM16 with matching rates and channels'
           }}
           <input
             ref="audio"
             class="block w-full min-w-0"
             type="file"
             accept=".wav"
+            multiple
             @change="selectAudio"
           />
         </label>

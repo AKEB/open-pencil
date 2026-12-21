@@ -12,8 +12,10 @@ const store = useEditorStore()
 const assets = defineModel<DesignAssets>({ required: true })
 const schema = defineModel<ReturnType<typeof tableFields> | null>('schema', { required: true })
 const error = ref(false)
+const emit = defineEmits<{ pending: [value: boolean] }>()
 const kit = ref<DesignKit>()
 const pending = ref<DesignKit>()
+watch(pending, (value) => emit('pending', !!value), { flush: 'sync' })
 const brand = ref('')
 function clearKit() {
   kit.value = undefined
@@ -23,7 +25,11 @@ function clearKit() {
 function choose(value: string) {
   if (!kit.value) return
   brand.value = value
-  assets.value = { ...assets.value, ...selectBrand(kit.value, value) }
+  assets.value = {
+    ...assets.value,
+    ...selectBrand(kit.value, value),
+    library: { name: kit.value.name, version: kit.value.version, brand: value }
+  }
 }
 function install(next: DesignKit) {
   try {

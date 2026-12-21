@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 
 import { useLocale } from '@open-pencil/vue/i18n'
 
+import { cellOffers, chooseCell } from '@/app/collab/cell-recovery'
 import { useEditorStore } from '@/app/editor/active-store'
 import { pigment } from '@/app/editor/handoff/palette'
 
@@ -13,6 +14,7 @@ import ToolbarMenu from './ToolbarMenu.vue'
 const store = useEditorStore()
 const { locale } = useLocale()
 const ru = computed(() => locale.value === 'ru')
+const changes = computed(() => cellOffers(store))
 const open = ref(false)
 const newColor = ref('#aabbee')
 const language = ref('JS')
@@ -100,11 +102,40 @@ function place(stamp?: string) {
     :label="ru ? 'Инструменты доски' : 'Board tools'"
     property="toolbar-board"
   >
-    <template #trigger><icon-lucide-stamp class="size-4" /></template>
+    <template #trigger
+      ><icon-lucide-stamp class="size-4" /><span v-if="changes.length" role="status">{{
+        changes.length
+      }}</span></template
+    >
     <div
       class="grid max-h-[80vh] w-64 gap-2 overflow-auto p-2 text-xs"
       @keydown="$event.key !== 'Escape' && $event.stopPropagation()"
     >
+      <strong v-if="changes.length">{{
+        ru ? 'Другой автор изменил ваши ячейки' : 'Your cells changed remotely'
+      }}</strong>
+      <div
+        v-for="offer in changes"
+        :key="offer.id"
+        class="grid gap-1 break-words rounded border p-1"
+      >
+        <span>{{ offer.label }}</span>
+        <span>{{ ru ? 'Сейчас' : 'Current' }} · {{ offer.current }}</span>
+        <span>{{ ru ? 'Ваш вариант' : 'Yours' }} · {{ offer.local }}</span>
+        <button type="button" @click="chooseCell(store, offer, false)">
+          {{ ru ? 'Оставить текущее' : 'Keep current' }}
+        </button>
+        <button
+          v-if="
+            !store.graph.getNode(offer.id)?.styleRuns.length &&
+            !store.graph.getNode(offer.id)?.textPathData
+          "
+          type="button"
+          @click="chooseCell(store, offer, true)"
+        >
+          {{ ru ? 'Восстановить моё' : 'Restore mine' }}
+        </button>
+      </div>
       <TableImport :ru="ru" @done="open = false" />
       <strong>{{ ru ? 'Штампы' : 'Stamps' }}</strong>
       <div class="flex gap-1">

@@ -79,24 +79,7 @@ export function renderFromEditorState(
 ): void {
   r.useDocumentColorSpace(graph.documentColorSpace)
   r.recordPicturesIn(graph.documentColorSpace)
-  const previewMode = r.images.previews.enabled && needsImagePreviews(graph)
-  if (
-    r.images.memoryGraph !== graph ||
-    r.viewportImageRendering !== previewMode ||
-    (previewMode && r.images.memoryPage !== state.currentPageId)
-  ) {
-    r.invalidateAllPictures()
-    r.images.cache.clear()
-    // Previews of another document hold its encoded images, which a document without
-    // previews would otherwise keep alive.
-    if (r.images.memoryGraph !== graph) {
-      r.images.previews.release()
-      r.images.fillUsers.clear()
-    }
-    r.images.memoryGraph = graph
-    r.images.memoryPage = state.currentPageId
-  }
-  r.viewportImageRendering = previewMode
+  preparePreviews(r, graph, state)
   r.dpr = dpr
   r.panX = state.panX
   r.panY = state.panY
@@ -485,4 +468,25 @@ function recordScenePicture(
     recorder.delete()
     r.worldViewport = prevViewport
   }
+}
+
+function preparePreviews(r: SkiaRenderer, graph: SceneGraph, state: EditorState) {
+  const previewMode = r.images.previews.enabled && needsImagePreviews(graph)
+  if (
+    r.images.memoryGraph !== graph ||
+    r.viewportImageRendering !== previewMode ||
+    (previewMode && r.images.memoryPage !== state.currentPageId)
+  ) {
+    r.invalidateAllPictures()
+    r.images.cache.clear()
+    // Previews of another document hold its encoded images, which a document without
+    // previews would otherwise keep alive.
+    if (r.images.memoryGraph !== graph) {
+      r.images.previews.release()
+      r.images.fillUsers.clear()
+    }
+    r.images.memoryGraph = graph
+    r.images.memoryPage = state.currentPageId
+  }
+  r.viewportImageRendering = previewMode
 }

@@ -23,7 +23,7 @@ const categorySchema = v.pipe(
   })
 )
 export type Note = v.InferOutput<typeof noteSchema>
-const native = v.object({
+const nativeSchema = v.object({
   offset: v.optional(v.object({ x: v.number(), y: v.number() })),
   categoryId: v.optional(v.object({ sessionID: v.number(), localID: v.number() })),
   label: v.optional(v.string()),
@@ -59,10 +59,10 @@ export function notes(node: SceneNode) {
     if (parsed.success) result.set(entry.key, parsed.output)
   }
   // Keep native records intact, including unsupported properties and rich labels.
-  const raw = node.source.fig.rawNodeFields?.annotations
+  const raw = node.source.fig.rawNodeFields.annotations
   if (Array.isArray(raw))
     raw.forEach((item, i) => {
-      const parsed = v.safeParse(native, item)
+      const parsed = v.safeParse(nativeSchema, item)
       if (!parsed.success) return
       const { label, labelV2, properties, offset, categoryId } = parsed.output
       const text = labelV2 || label || ''

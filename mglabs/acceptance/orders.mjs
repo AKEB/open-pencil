@@ -75,6 +75,7 @@ try {
   const secretFile = join(dir, 'connector.key')
   const env = {
     MGLABS_PAYLOAD_ORIGIN: origin,
+    MGLABS_PAYLOAD_ALLOWED_ORIGINS: JSON.stringify([origin]),
     MGLABS_PAYLOAD_KEY: token,
     MGLABS_PAYLOAD_SCOPE: 'pilot/published/r1/orders',
     MGLABS_PAYLOAD_AUTH: 'users'

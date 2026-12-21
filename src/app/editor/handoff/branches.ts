@@ -6,7 +6,7 @@ import { field } from './measure'
 const adjustmentSchema = v.pipe(v.number(), v.finite(), v.minValue(-1), v.maxValue(1))
 const operationSchema = v.strictObject({
   parent: v.pipe(v.number(), v.integer(), v.minValue(0)),
-  channel: v.picklist(['exposure', 'contrast', 'saturation']),
+  channel: v.picklist(['exposure', 'contrast', 'saturation', 'monochrome', 'reset']),
   amount: adjustmentSchema
 })
 const treeSchema = v.pipe(
@@ -19,7 +19,11 @@ const treeSchema = v.pipe(
     nodes: v.pipe(v.array(operationSchema), v.maxLength(20)),
     output: v.pipe(v.number(), v.integer(), v.minValue(0))
   }),
-  v.check((t) => t.output <= t.nodes.length && t.nodes.every((n, i) => n.parent <= i))
+  v.check(
+    (t) =>
+      t.output <= t.nodes.length &&
+      t.nodes.every((n, i) => n.parent <= i && (n.channel !== 'monochrome' || n.amount >= 0))
+  )
 )
 export type Branches = v.InferOutput<typeof treeSchema>
 export type Levels = Branches['input']
@@ -49,6 +53,15 @@ export function readBranches(node: SceneNode, video: boolean): Branches {
   return { input, nodes: [], output: 0 }
 }
 // A stable parent and the same operation reuse their output even if another branch changed.
+function transform(input: Levels, op: Branches['nodes'][number], original: Levels): Levels {
+  const { channel, amount } = op
+  if (channel === 'reset') return { ...original }
+  if (channel === 'monochrome') {
+    if (amount < 0) throw new Error('Monochrome strength must be positive')
+    return { ...input, saturation: input.saturation - (1 + input.saturation) * amount }
+  }
+  return { ...input, [channel]: Math.max(-1, Math.min(1, input[channel] + amount)) }
+}
 export function processor() {
   let previous: { key: string; value: Levels; parent?: Levels }[] = []
   return (tree: Branches) => {
@@ -66,10 +79,7 @@ export function processor() {
         results.push({
           key: k,
           parent: ancestor,
-          value: {
-            ...ancestor,
-            [op.channel]: Math.max(-1, Math.min(1, ancestor[op.channel] + op.amount))
-          }
+          value: transform(ancestor, op, input)
         })
     }
     previous = results

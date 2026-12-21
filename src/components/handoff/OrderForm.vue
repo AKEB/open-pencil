@@ -6,7 +6,13 @@ import { resolveEditorProfile } from '@open-pencil/core'
 import { downloadBlob } from '@/app/document/io/browser'
 import { useEditorStore } from '@/app/editor/active-store'
 import { assetSummary, type DesignAssets, type tableFields } from '@/app/editor/handoff/form-assets'
-import { appointmentExample, parseOrder, insertOrder } from '@/app/editor/handoff/order-form'
+import { checkKitRelease } from '@/app/editor/handoff/kit-release'
+import {
+  catalogExample,
+  appointmentExample,
+  parseOrder,
+  insertOrder
+} from '@/app/editor/handoff/order-form'
 import { focusNodes } from '@/app/editor/selection/focus'
 
 import FormMaterials from './FormMaterials.vue'
@@ -34,11 +40,13 @@ const submitted = ref(false),
 const componentButtons = ref(false)
 const confirm = ref(false)
 const dateField = ref('')
+const pendingKit = ref(false)
 const assets = shallowRef<DesignAssets>({})
 const schema = ref<ReturnType<typeof tableFields> | null>(null)
 const draftId = ref(0)
 function freshInstruction() {
   draftId.value++
+  pendingKit.value = false
   assets.value = {}
   schema.value = null
   resetReview()
@@ -58,6 +66,9 @@ watch([dateField, fields], () => {
   )
     schema.value = null
 })
+async function checkLibrary(signal: AbortSignal) {
+  if (import.meta.env.VITE_MGLABS_FORM_KITS === 'on') await checkKitRelease(assets.value, signal)
+}
 function validateGenerated(json: string) {
   const result = parseOrder(JSON.parse(json))
   return JSON.stringify(schema.value ? parseOrder({ ...result, ...schema.value }) : result)
@@ -65,10 +76,13 @@ function validateGenerated(json: string) {
 const reviewTitle = ref(inputRu ? 'Проверьте заказ' : 'Review order')
 const submitLabel = ref(inputRu ? 'Подтвердить' : 'Confirm')
 const receipt = ref(inputRu ? 'Заказ принят' : 'Order accepted')
+const products = ref('')
 const plan = computed(() => {
   try {
+    if (pendingKit.value) return null
     return parseOrder({
       title: title.value,
+      ...(products.value.trim() ? { products: products.value.split('\n') } : {}),
       fields: fields.value.split('\n'),
       button: button.value,
       dateField: dateField.value || undefined,
@@ -126,6 +140,7 @@ function replacePlan(json: string) {
     submitLabel.value = p.confirmation.button
     receipt.value = p.confirmation.receipt
   }
+  products.value = p.products?.join('\n') ?? ''
   title.value = p.title
   fields.value = p.fields.join('\n')
   button.value = p.button
@@ -136,25 +151,52 @@ function replacePlan(json: string) {
 <template>
   <details data-test-id="order-form" @input="resetReview">
     <summary>{{ ru ? 'Конструктор формы' : 'Form builder' }}</summary>
+    <button @click="replacePlan(catalogExample)">
+      {{ ru ? 'Шаблон каталога с корзиной' : 'Catalog and cart template' }}
+    </button>
+    <label
+      >{{
+        ru
+          ? 'Товары по одному в строке. Первое поле для корзины'
+          : 'One product per line. First field holds the cart'
+      }}<textarea v-model="products" class="w-full border" rows="3" />
+    </label>
     <SavedTemplates
       kind="form"
       :ru="ru"
       :content="plan ? JSON.stringify(plan) : ''"
       @load="replacePlan"
     />
-    <FormMaterials :key="draftId" v-model="assets" v-model:schema="schema" :ru="ru" />
+    <FormMaterials
+      @pending="pendingKit = $event"
+      :key="draftId"
+      v-model="assets"
+      v-model:schema="schema"
+      :ru="ru"
+    />
     <pre v-if="material" class="max-h-24 overflow-auto whitespace-pre-wrap break-all">{{
       material
     }}</pre>
+    <p v-if="pendingKit" role="alert">
+      {{
+        ru
+          ? 'Доступна другая версия библиотеки. Подтвердите или отклоните замену перед генерацией.'
+          : 'Review the library version before generating.'
+      }}
+    </p>
     <GeneratePlan
+      v-else
       :material="material"
+      :check-library="checkLibrary"
       @fresh="freshInstruction"
       kind="form"
       :ru="ru"
       :example="
-        dateField
-          ? appointmentExample
-          : '{&quot;title&quot;:&quot;Order&quot;,&quot;fields&quot;:[&quot;Item&quot;],&quot;button&quot;:&quot;Buy&quot;}'
+        products.trim()
+          ? catalogExample
+          : dateField
+            ? appointmentExample
+            : '{&quot;title&quot;:&quot;Order&quot;,&quot;fields&quot;:[&quot;Item&quot;],&quot;button&quot;:&quot;Buy&quot;}'
       "
       :validate="validateGenerated"
       @apply="replacePlan($event)"

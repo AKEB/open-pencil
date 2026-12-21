@@ -322,3 +322,57 @@ describe('raster export', () => {
     }
   })
 })
+
+test('a designer tilts a group, exports the projected pixels and can still edit the child', () => {
+  const graph = new SceneGraph(),
+    page = graph.getPages()[0]
+  const frame = graph.createNode('FRAME', page.id, { width: 100, height: 100, fills: [] })
+  const child = graph.createNode('RECTANGLE', frame.id, {
+    width: 100,
+    height: 100,
+    fills: [{ type: 'SOLID', visible: true, opacity: 1, color: { r: 1, g: 0, b: 0, a: 1 } }]
+  })
+  const surface = expectDefined(ck.MakeSurface(1, 1)),
+    renderer = new SkiaRenderer(ck, surface)
+  function sample() {
+    const png = expectDefined(
+      renderNodesToImage(ck, renderer, graph, page.id, [frame.id], { scale: 1, format: 'PNG' })
+    )
+    const image = expectDefined(ck.MakeImageFromEncoded(png))
+    try {
+      const pixels = expectDefined(
+        image.readPixels(0, 0, {
+          alphaType: ck.AlphaType.Unpremul,
+          colorType: ck.ColorType.RGBA_8888,
+          colorSpace: ck.ColorSpace.SRGB,
+          width: image.width(),
+          height: image.height()
+        })
+      )
+      return [pixels[3], pixels[(50 * 100 + 50) * 4 + 3]]
+    } finally {
+      image.delete()
+    }
+  }
+  try {
+    expect(sample()).toEqual([255, 255])
+    graph.updateNode(frame.id, {
+      pluginData: [
+        {
+          pluginId: 'mglabs-handoff',
+          key: 'projection',
+          value: JSON.stringify({ x: 10, y: 30, z: 45, pivotX: 50, pivotY: 50, depth: 3 })
+        }
+      ]
+    })
+    expect(sample()).toEqual([0, 255])
+    graph.updateNode(frame.id, {
+      pluginData: [{ pluginId: 'mglabs-handoff', key: 'xdAffine', value: '[0.5,-0.5,50,0,1,0]' }]
+    })
+    expect(sample()).toEqual([0, 255])
+    graph.updateNode(child.id, { visible: false })
+    expect(sample()).toEqual([0, 0])
+  } finally {
+    surface.delete()
+  }
+})

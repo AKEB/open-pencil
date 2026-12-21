@@ -69,9 +69,9 @@ export function startCloud(options: {
         : homeCloudServer.value?.id
     const serverId = IS_CLOUD_SITE
       ? cloudServers.value.find((entry) => isCloudSiteServer(entry.id))?.id
-      : IS_TAURI
+      : (IS_TAURI
         ? desktopServer
-        : null
+        : null)
     const connection = serverId ? cloudConnection(serverId) : null
     siteProfile.value = connection?.state === 'signed-in' ? connection.account : null
   })

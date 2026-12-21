@@ -75,7 +75,35 @@ test('a marketing viewer can deliver a signed-off campaign but cannot replace it
       expect(output).toContain('&lt;script&gt;hello')
     }
     ctx.setActor(actor)
-    expect((await publish(null, revision)).status).toBe(200)
+    const protectedKit = {
+      ...kit,
+      font: 'Inter',
+      format: { width: 600, height: 860, margin: 36 },
+      lockTitle: true,
+      lockAction: true,
+      lockPhoto: true,
+      artwork: data.photo
+    }
+    expect(
+      (await publish(JSON.stringify({ ...protectedKit, artwork: 'SGVsbG8=' }), revision)).status
+    ).toBe(400)
+    const large = JSON.stringify(protectedKit, null, 10)
+    expect(large.length).toBeGreaterThan(500)
+    const updated = await publish(large, revision)
+    expect(updated.status).toBe(200)
+    const nextRevision = (await updated.json()).items[0].revision
+    ctx.setActor(guest)
+    const approved = { ...data, title: kit.title, photo: '', revision: nextRevision }
+    const proof = await render(approved)
+    expect(proof.status).toBe(200)
+    const banner = await proof.text()
+    expect(banner).toContain('width="600" height="860"')
+    expect(banner).toContain('font-family="Inter"')
+    expect(banner).toContain(data.photo)
+    expect((await render({ ...approved, title: 'Sale' })).status).toBe(403)
+    expect((await render({ ...approved, photo: data.photo })).status).toBe(403)
+    ctx.setActor(actor)
+    expect((await publish(null, nextRevision)).status).toBe(200)
     ctx.setActor(guest)
     expect((await render(data)).status).toBe(404)
   } finally {

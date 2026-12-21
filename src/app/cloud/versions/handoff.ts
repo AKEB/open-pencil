@@ -422,7 +422,12 @@ export function cloudHandoff(store: EditorStore) {
       if (!response.ok) throw new Error('Presentation changed')
       target()
     },
-    async setGuest(link: string, guestId: string | null, password?: string) {
+    async setGuest(
+      link: string,
+      guestId: string | null,
+      password?: string,
+      previousGuestIds?: string[]
+    ) {
       const { discovery, server, documentId } = target()
       const endpoint = discovery.apiURL + '/presentations/'
       const token = v.parse(v.pipe(v.string(), v.uuid()), new URL(link).pathname.split('/').at(-2))
@@ -432,7 +437,12 @@ export function cloudHandoff(store: EditorStore) {
         {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ token, guestId, password })
+          body: JSON.stringify({
+            token,
+            guestId: guestId?.includes(',') ? guestId.split(',') : guestId,
+            password,
+            previousGuestIds
+          })
         }
       )
       if (!response.ok) throw new Error('Cannot update presentation access')
@@ -483,6 +493,27 @@ export function cloudHandoff(store: EditorStore) {
       target()
       versionsChanged(store)
       return result
+    },
+    async mergeHead(expectedRevisionId?: string) {
+      const { client, documentId } = target()
+      const access = await client.getDocumentAccess(documentId)
+      target()
+      if (access.permission !== 'edit' || store.state.hostRestrictions.readOnly)
+        throw new Error('Edit access required')
+      const head = await client.getDocument(documentId)
+      target()
+      if (!head.revisionId) throw new Error('Save the document first')
+      if (expectedRevisionId) {
+        const checkpoint = await client.saveDocumentVersion(documentId, {
+          expectedRevisionId,
+          name: 'Before geometry merge',
+          description: ''
+        })
+        target()
+        if (checkpoint.revisionId !== expectedRevisionId) throw new Error('Cloud revision changed')
+        versionsChanged(store)
+      }
+      return head.revisionId
     },
     async currentFile(revision: string, signal: AbortSignal) {
       const { client, documentId } = target()

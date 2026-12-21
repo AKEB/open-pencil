@@ -61,7 +61,7 @@ test('two fig saves preserve categories, note pins, native labels and unsupporte
   for (let i = 0; i < 2; i++) {
     reopened = await parseFigFile((await exportFigFile(reopened)).slice().buffer)
     const frame = [...reopened.nodes.values()].find((n) => n.name === 'Demo')
-    if (!frame) throw Error('Missing frame')
+    if (!frame) throw new Error('Missing frame')
     expect(categories(reopened).get('ui')).toEqual(group)
     expect(notes(frame).get('note:1')).toEqual(note)
     expect(notes(frame).get('fig:0')?.pins).toEqual(['geometry/width', 'fig/GRID_ROW_COUNT'])

@@ -12,7 +12,7 @@ import { mediaClip } from './media'
 import { allowsScroll, type Rule, descendants, rulesFor, sceneFor, scrollScene } from './playback'
 import { screens } from './prototype'
 import { requireNode } from './require-node'
-import { timing } from './transition'
+import { timing, transitionFallback } from './transition'
 import { png } from './versions'
 
 function supportedTrigger(rule: Rule, offline: boolean) {
@@ -105,6 +105,7 @@ export async function presentation(
   let generatedStates = 0,
     encodedBytes = 0
   const frameIds = new Set(frames.map((f) => f.id))
+  const approximations = new Set<string>()
   const omissions: { screen: string; layer: string; trigger: string; reason: string }[] = []
   for (const state of queue) await renderSlide(state)
   async function renderSlide(state: State) {
@@ -155,6 +156,9 @@ export async function presentation(
         const link: Slide['links'][number] = { ...target, x, y, w, h }
         setTrigger(link, rule)
         links.push(link)
+        const motion = result.moves.at(0)
+        const fallback = motion && transitionFallback(motion, offline)
+        if (fallback) approximations.add(frameName + ' / ' + node.name + ' · ' + fallback)
         omissions.pop()
       } catch {
         issue.reason = 'logic'
@@ -348,7 +352,13 @@ export async function presentation(
       throw new Error('Unable to complete presentation operation')
     names.push(frame.name)
   }
-  return { slides, names, skipped: omissions.length, omissions }
+  return {
+    slides,
+    names,
+    skipped: omissions.length,
+    omissions,
+    approximations: [...approximations]
+  }
 }
 
 // Keep the wire representation compatible with viewers that support only key actions.

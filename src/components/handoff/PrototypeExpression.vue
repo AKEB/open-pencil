@@ -12,7 +12,11 @@ import {
 import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 
 import { useEditorStore } from '@/app/editor/active-store'
-const props = defineProps<{ value?: VariableFormulaNode; type: FormulaValueType; ru: boolean }>()
+const {
+  value: expression,
+  type,
+  ru
+} = defineProps<{ value?: VariableFormulaNode; type: FormulaValueType; ru: boolean }>()
 const emit = defineEmits<{ change: [value: VariableFormulaNode] }>()
 const store = useEditorStore()
 const text = ref('')
@@ -22,15 +26,15 @@ const vars = useSceneComputed(() =>
 )
 const name = (id: string) => variableFormulaReference(store.graph, id)
 const source = useSceneComputed(() =>
-  props.value === undefined
+  expression === undefined
     ? ''
-    : printFormula(props.value, name, {
+    : printFormula(expression, name, {
         type: (id) => formulaTypeOf(store.graph.variables.get(id)?.type)
       })
 )
 function validate(commit = false) {
   try {
-    const value = parsePrototypeExpression(store.graph, text.value, props.type)
+    const value = parsePrototypeExpression(store.graph, text.value, type)
     error.value = ''
     if (commit && text.value !== source.value) emit('change', value)
   } catch (e) {
@@ -38,7 +42,7 @@ function validate(commit = false) {
   }
 }
 watch(
-  [source, () => props.type],
+  [source, () => type],
   () => {
     text.value = source.value
     validate()
@@ -73,7 +77,7 @@ function insert(e: Event) {
       <option value="" disabled>{{ ru ? 'Взять значение' : 'Use variable' }} · {{ type }}</option>
       <option v-for="v in vars" :key="v.id" :value="v.id">{{ name(v.id) }}</option>
     </select>
-    <span v-if="error" role="alert" class="break-words text-red-500"
+    <span v-if="error" role="alert" class="break-words text-error"
       >{{ ru ? 'Не сохранено. ' : '' }}{{ error }}</span
     >
   </div>

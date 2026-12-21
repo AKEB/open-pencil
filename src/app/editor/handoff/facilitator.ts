@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 
 import { resolveEditorProfile, type createEditor } from '@open-pencil/core'
+import { getAxisAlignedBoundsInParent } from '@open-pencil/scene-graph/coordinate'
 
 import { revise, type Draft } from './assistant'
 const topicSchema = v.pipe(
@@ -100,39 +101,54 @@ export function arrangeStickies(
     new Set(ids).size !== ids.length
   )
     throw new Error('Invalid selection')
+  const parent = editor.graph.getNode(ids[0])?.parentId
+  if (!parent) throw new Error('Missing container')
+  const container = editor.graph.getNode(parent)
+  let ancestor = container
+  while (ancestor && ancestor.id !== page) {
+    if (
+      !['FRAME', 'GROUP', 'SECTION'].includes(ancestor.type) ||
+      ancestor.layoutMode !== 'NONE' ||
+      ancestor.locked ||
+      !ancestor.visible ||
+      ancestor.internalOnly ||
+      ancestor.clipsContent
+    )
+      throw new Error('Choose an unlocked free-layout container without clipping')
+    ancestor = ancestor.parentId ? editor.graph.getNode(ancestor.parentId) : undefined
+  }
+  if (!ancestor) throw new Error('Wrong page')
+  const bounds = (node: Parameters<typeof getAxisAlignedBoundsInParent>[0][number]) =>
+    getAxisAlignedBoundsInParent([node], parent, editor.graph)
   const columns = groups.map((group) =>
     group.ids.map((id) => {
       const node = editor.graph.getNode(id)
       if (
         node?.type !== 'STICKY' ||
-        node.parentId !== page ||
+        node.parentId !== parent ||
         node.locked ||
         !node.visible ||
-        node.rotation
+        node.internalOnly
       )
-        throw new Error('Choose unlocked upright stickies on the page')
-      return node
+        throw new Error('Choose unlocked stickies in the same container')
+      return { node, box: bounds(node) }
     })
   )
-  const top = columns.flat().reduce((min, n) => Math.min(min, n.y), Infinity)
+  const top = columns.flat().reduce((min, n) => Math.min(min, n.box.y), Infinity)
   let x =
-    editor.graph
-      .getChildren(page)
-      .reduce(
-        (edge, n) =>
-          ids.includes(n.id)
-            ? edge
-            : Math.max(edge, n.x + n.width + (n.rotation ? Math.abs(n.height) : 0)),
-        0
-      ) + 64
+    editor.graph.getChildren(parent).reduce((edge, n) => {
+      if (ids.includes(n.id)) return edge
+      const box = bounds(n)
+      return Math.max(edge, box.x + box.width)
+    }, 0) + 64
   editor.undo.runBatch('Arrange sticky notes by topic', () => {
     for (const column of columns) {
       let y = top
-      for (const node of column) {
-        editor.updateNodeWithUndo(node.id, { x, y })
-        y += node.height + 24
+      for (const { node, box } of column) {
+        editor.updateNodeWithUndo(node.id, { x: x + node.x - box.x, y: y + node.y - box.y })
+        y += box.height + 24
       }
-      if (column.length) x += column.reduce((max, n) => Math.max(max, n.width), 0) + 64
+      if (column.length) x += column.reduce((max, n) => Math.max(max, n.box.width), 0) + 64
     }
   })
 }

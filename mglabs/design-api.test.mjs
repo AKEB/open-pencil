@@ -51,7 +51,11 @@ async function fixture(run) {
   set('baseline', old)
   set('measures', [{ kind: 'width' }])
   set('note:a', { text: 'Spacing', category: 'ui', pins: ['geometry/width'] })
-  const keys = { reader: crypto.randomUUID(), publisher: crypto.randomUUID() }
+  const keys = {
+    viewer: crypto.randomUUID(),
+    reader: crypto.randomUUID(),
+    publisher: crypto.randomUUID()
+  }
   const connect = (limit = 100) =>
     designAPI(
       dir,
@@ -59,7 +63,8 @@ async function fixture(run) {
       server.url.origin,
       () => keys.reader,
       () => keys.publisher,
-      limit
+      limit,
+      () => keys.viewer
     )
   const server = Bun.serve({
     hostname: '127.0.0.1',
@@ -82,12 +87,43 @@ async function fixture(run) {
     await writeFile(join(dir, '1.fig'), await exportFigFile(g))
     g.updateNode(frame.id, { width: 320 })
     await writeFile(join(dir, '2.fig'), await exportFigFile(g))
-    await run({ dir, get, keys, restart: (limit) => server.reload({ fetch: connect(limit) }) })
+    await run({
+      dir,
+      get,
+      keys,
+      g,
+      frame,
+      restart: (limit) => server.reload({ fetch: connect(limit) })
+    })
   } finally {
     await server.stop(true)
     await rm(dir, { recursive: true, force: true })
   }
 }
+test('a contractor can page through visible layers without receiving hidden drafts, annotations or a source file', () =>
+  fixture(async ({ dir, get, keys, g, frame }) => {
+    const hidden = g.createNode('FRAME', frame.id, { name: 'Payroll', visible: false })
+    g.createNode('TEXT', hidden.id, { text: 'Private contract' })
+    g.createNode('TEXT', frame.id, { text: 'Approved' })
+    await writeFile(join(dir, '3.fig'), await exportFigFile(g))
+    const url = 'versions/3/'
+    const read = async (key) => (await get(url + 'tree', key)).text()
+    expect(await read(keys.reader)).toContain('Private contract')
+    const publicTree = await read(keys.viewer)
+    expect(publicTree).toContain('Approved')
+    expect(publicTree).not.toContain('Private contract')
+    expect(publicTree).not.toContain('Payroll')
+    const page = await (await get(url + 'tree?after=3&limit=1', keys.viewer)).json()
+    expect(page.items[0].text).toBe('Approved')
+    for (const resource of ['handoff', 'variables', 'components', 'file'])
+      expect((await get(url + resource, keys.viewer)).status).toBe(403)
+    const old = keys.viewer
+    keys.viewer = crypto.randomUUID()
+    expect((await get(url + 'tree', old)).status).toBe(401)
+    expect((await get(url + 'file', keys.reader)).status).toBe(200)
+    keys.viewer = keys.reader
+    expect((await get(url + 'file', keys.reader)).status).toBe(503)
+  }))
 test('a developer pages through a single approved design, compares handoffs and downloads the exact release', () =>
   fixture(async ({ dir, get, keys, restart }) => {
     const tree = 'versions/1/tree?limit=1'

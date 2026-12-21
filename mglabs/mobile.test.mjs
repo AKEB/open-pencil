@@ -17,6 +17,7 @@ test('two publishers cannot sign for each other, a restored plan keeps current p
       mode: 'published',
       project: 'app',
       release: 'first',
+      publishedAt: 100,
       enabled: true,
       acceptOrders: true
     }
@@ -72,6 +73,7 @@ test('two publishers cannot sign for each other, a restored plan keeps current p
     expect((await send('pat', '/publish', { version: next, revision: rollback })).status).toBe(200)
     expect(read().plan.title).toBe('Old')
     expect(read().config.acceptOrders).toBeFalse()
+    expect(read().config.publishedAt).toBe(100)
     expect(read().history.map((e) => e.author)).toEqual(['pat', 'lee'])
     expect(read().history[0].restored).toBe('first')
     expect(JSON.stringify(read())).not.toContain(pat)

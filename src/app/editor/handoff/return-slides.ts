@@ -3,7 +3,7 @@ import type { Element } from '@xmldom/xmldom'
 import { createDocumentGraph } from '@open-pencil/core'
 import { BLACK } from '@open-pencil/core/constants'
 import { imageHeader, computeImageHash } from '@open-pencil/scene-graph/images'
-import { createSlide, slideRows } from '@open-pencil/scene-graph/slides'
+import { createSlide, slideRows, type SlideTransition } from '@open-pencil/scene-graph/slides'
 
 import { pigment } from './palette'
 import { first, slidePackage, slideText } from './slide-package'
@@ -170,6 +170,40 @@ function loadLayers(graph: Deck) {
   }
   return load
 }
+function slideTransition(current: Element, next?: Element): SlideTransition | null {
+  const timing = first(current, 'transition')
+  const incoming = first(next, 'transition')
+  const push = first(incoming, 'push')
+  const direction = push?.getAttribute('dir') ?? 'l'
+  const pushes = new Map<string, SlideTransition['style']>([
+    ['l', 'PUSH_FROM_RIGHT'],
+    ['r', 'PUSH_FROM_LEFT'],
+    ['d', 'PUSH_FROM_TOP'],
+    ['u', 'PUSH_FROM_BOTTOM']
+  ])
+  let style: SlideTransition['style'] = first(incoming, 'fade') ? 'DISSOLVE' : 'NONE'
+  if (push) style = pushes.get(direction) ?? 'NONE'
+  const delay = timing?.getAttribute('advTm')
+  const duration = incoming?.getAttributeNS(
+    'http://schemas.microsoft.com/office/powerpoint/2010/main',
+    'dur'
+  )
+  const speed = incoming?.getAttribute('spd')
+  const automatic = !!delay && /^\d{1,7}$/.test(delay) && Number(delay) <= 3600000
+  if (!automatic && style === 'NONE') return null
+  return {
+    style,
+    curve: 'LINEAR',
+    duration:
+      duration && /^\d{1,5}$/.test(duration)
+        ? Math.min(60, Number(duration) / 1000)
+        : (new Map([
+            ['fast', 0.3],
+            ['slow', 1]
+          ]).get(speed ?? '') ?? 0.6),
+    timing: automatic ? { type: 'AFTER_DELAY', delay: Number(delay) / 1000 } : { type: 'ON_CLICK' }
+  }
+}
 export function returnSlides(input: Uint8Array) {
   const { order, xml, pictures, notes, size } = slidePackage(input)
   const width = Number(size?.getAttribute('cx'))
@@ -184,9 +218,10 @@ export function returnSlides(input: Uint8Array) {
   const parent = initial.parentId
   const place = loadLayers(graph)
   let skipped = 0
+  const documents = order.map((part) => xml('ppt/slides/' + part))
   for (const [index, part] of order.entries()) {
     const frame = index ? createSlide(graph, parent) : initial
-    const slide = xml('ppt/slides/' + part)
+    const slide = documents[index]
     const tree = first(slide, 'spTree')
     if (!tree || !frame.slide) throw new Error('Missing slide')
     graph.updateNode(frame.id, {
@@ -198,6 +233,7 @@ export function returnSlides(input: Uint8Array) {
       slide: {
         ...frame.slide,
         skipped: ['0', 'false'].includes(slide.getAttribute('show') ?? ''),
+        transition: slideTransition(slide, documents[index + 1]),
         notes: notes(part)
       }
     })

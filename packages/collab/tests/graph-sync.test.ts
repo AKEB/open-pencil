@@ -5,6 +5,7 @@ import * as Y from 'yjs'
 
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { createSlide, createSlideGrid, createSlideRow } from '@open-pencil/scene-graph/slides'
+import { expectDefined } from '@open-pencil/test-support/assert'
 
 /** An editor with nothing to redraw and no edits of its own, as a server reading a room has. */
 function headlessEditor(graph: SceneGraph): CollabEditor {
@@ -172,8 +173,8 @@ test('concurrent first interactions, independent edits and deletion converge aft
   function merge() {
     Y.applyUpdate(a, Y.encodeStateAsUpdate(b))
     Y.applyUpdate(b, Y.encodeStateAsUpdate(a))
-    const rules = readRoom(a).getNode(id)!.prototypeRules
-    expect(readRoom(b).getNode(id)!.prototypeRules).toEqual(rules)
+    const rules = expectDefined(readRoom(a).getNode(id)).prototypeRules
+    expect(expectDefined(readRoom(b).getNode(id)).prototypeRules).toEqual(rules)
     return rules
   }
   for (const [doc, trigger] of [

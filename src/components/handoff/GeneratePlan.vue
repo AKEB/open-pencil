@@ -14,12 +14,14 @@ const {
   ru,
   example: inputExample,
   material,
+  checkLibrary,
   validate: inputValidate
 } = defineProps<{
   kind: 'workshop' | 'widget' | 'motion' | 'form' | 'paint'
   ru: boolean
   example: string
   material?: string
+  checkLibrary?: (signal: AbortSignal) => Promise<void>
   validate: (json: string) => string
 }>()
 const emit = defineEmits<{ apply: [json: string]; fresh: [] }>()
@@ -64,7 +66,20 @@ function attach() {
     error.value = true
   }
 }
+const libraryChanged = ref(false)
+async function verifyLibrary(signal: AbortSignal) {
+  libraryChanged.value = false
+  try {
+    await checkLibrary?.(signal)
+    signal.throwIfAborted()
+  } catch (error) {
+    if (!signal.aborted) libraryChanged.value = true
+    throw error
+  }
+}
 function discard() {
+  controller?.abort()
+  libraryChanged.value = false
   generation.value++
   files.value = {}
   structure.value = null
@@ -82,6 +97,7 @@ async function run() {
   const job = new AbortController()
   controller = job
   try {
+    await verifyLibrary(job.signal)
     const approved = screen.value
     const example =
       inputKind === 'form' ? reviewPlan(structure.value ?? '', inputValidate) : inputExample
@@ -107,6 +123,7 @@ async function run() {
     })
     job.signal.throwIfAborted()
     if (approved && snapshot() !== approved) throw new Error('Screen changed')
+    await verifyLibrary(job.signal)
     result.value = reviewPlan(planAnswer(answer), inputValidate)
     structure.value = null
   } catch {
@@ -120,13 +137,20 @@ function loadInstruction(value: string) {
   emit('fresh')
   input.value = value
 }
-function acceptResult() {
+async function acceptResult() {
+  if (pending.value) return
+  const job = new AbortController()
+  controller = job
+  pending.value = true
   try {
+    await verifyLibrary(job.signal)
     if (screen.value && snapshot() !== screen.value) throw new Error('Screen changed')
     emit('apply', reviewPlan(result.value, inputValidate))
     discard()
   } catch {
-    error.value = true
+    error.value = !job.signal.aborted
+  } finally {
+    pending.value = false
   }
 }
 </script>
@@ -205,7 +229,14 @@ function acceptResult() {
       {{ ru ? 'Создать план' : 'Generate plan' }}
     </button>
     <button v-else @click="controller?.abort()">{{ ru ? 'Отменить' : 'Cancel' }}</button>
-    <p v-if="error" role="alert">
+    <p v-if="libraryChanged" role="alert">
+      {{
+        ru
+          ? 'Пакет изменён или недоступен. Сверьте версию и импортируйте утверждённый пакет.'
+          : 'Library changed or unavailable. Check the version and import the approved kit.'
+      }}
+    </p>
+    <p v-else-if="error" role="alert">
       {{ ru ? 'Проверьте модель и формат ответа' : 'Check model and response format' }}
     </p>
     <template v-if="result">
@@ -217,7 +248,7 @@ function acceptResult() {
         class="w-full bg-transparent"
       />
       <button type="button" @click="discard">{{ ru ? 'Отменить план' : 'Discard plan' }}</button>
-      <button @click="acceptResult">
+      <button :disabled="pending" @click="acceptResult">
         {{ ru ? 'Заменить черновик' : 'Replace draft' }}
       </button>
     </template>

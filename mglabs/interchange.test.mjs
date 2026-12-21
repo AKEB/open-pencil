@@ -383,3 +383,120 @@ test('a Sketch product card keeps the crop and changes only its nested price. Ci
   expect(alternate.warnings.filter((w) => w.type === 'override')).toHaveLength(1)
   expect(() => sketchImport(build(symbol('card')))).toThrow(/Cyclic/)
 })
+
+test('the designer receives a shop and its external Penpot library, then sends an editable bundled copy', async () => {
+  const files = {}
+  const save = (name, value) => {
+    files[name + '.json'] = strToU8(JSON.stringify(value))
+  }
+  const zero = '00000000-0000-0000-0000-000000000000'
+  save('manifest', {
+    type: 'penpot/export-files',
+    version: 1,
+    files: [{ id: 'shop' }, { id: 'library' }]
+  })
+  for (const file of ['shop', 'library']) {
+    const prefix = 'files/' + file + '/pages/page'
+    save(prefix, { id: 'page', name: file, index: 0 })
+    save(prefix + '/' + zero, { id: zero, shapes: ['buy'] })
+    save(prefix + '/buy', {
+      id: 'buy',
+      type: 'frame',
+      x: 0,
+      y: 0,
+      width: 96,
+      height: 40,
+      name: 'Action',
+      componentId: 'btn',
+      mainInstance: file === 'library',
+      componentFile: 'library',
+      shapes: ['badge', 'label']
+    })
+    save(prefix + '/label', {
+      id: 'label',
+      type: 'text',
+      name: 'Price',
+      x: 10,
+      y: 6,
+      width: 60,
+      height: 24,
+      ...(file === 'shop' ? { shapeRef: 'label' } : {}),
+      content: {
+        type: 'root',
+        children: [
+          {
+            type: 'paragraph-set',
+            children: [
+              {
+                type: 'paragraph',
+                lineHeight: '1.5',
+                children: [
+                  {
+                    text: file === 'shop' ? 'Оплата' : 'Pay',
+                    fontSize: '16',
+                    letterSpacing: '0.5',
+                    fontFamily: 'Inter'
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    })
+    save(prefix + '/badge', {
+      id: 'badge',
+      type: 'rect',
+      name: 'Price badge',
+      x: 8.5,
+      y: 4.25,
+      width: 64,
+      height: 24,
+      shapeRef: file === 'shop' ? 'badge' : undefined,
+      componentFile: file === 'shop' ? 'library' : undefined
+    })
+  }
+  const first = penpotImport(zipSync(files))
+  expect(first.warnings.filter((w) => w.type !== 'TEXT')).toHaveLength(0)
+  const { initCodec } = await import('@open-pencil/kiwi/fig/codec')
+  const { exportFigFile, parseFigFile } = await import('@open-pencil/core/io/formats/fig')
+  await initCodec()
+  const returned = await parseFigFile((await exportFigFile(first.graph)).slice().buffer)
+  for (const document of [first.graph, returned]) {
+    const packed = penpotExport(document, 'Shop')
+    const received = unzipSync(packed.bytes)
+    const load = (name) => JSON.parse(strFromU8(received[name]))
+    const manifest = load('manifest.json')
+    expect(manifest.files).toHaveLength(2)
+    const [shopId, libId] = manifest.files.map((file) => file.id)
+    expect(manifest.relations).toEqual([[shopId, libId]])
+    expect(load('files/' + libId + '.json').isShared).toBe(true)
+    const shapes = Object.keys(received)
+      .filter((path) => path.startsWith('files/' + shopId + '/pages/'))
+      .map(load)
+    const buy = shapes.find((item) => item.componentRoot)
+    expect(buy.componentFile).toBe(libId)
+    const component = load('files/' + libId + '/components/' + buy.componentId + '.json')
+    expect(component.mainInstanceId).toBe(buy.shapeRef)
+    const graph = penpotImport(packed.bytes).graph
+    const [shop, library] = graph.getPages()
+    const master = graph.getChildren(library.id)[0]
+    expect(master.type).toBe('COMPONENT')
+    expect(graph.getChildren(shop.id)[0]).toMatchObject({
+      type: 'INSTANCE',
+      componentId: master.id
+    })
+    const child = graph.getChildren(master.id)[0]
+    expect(child).toMatchObject({ x: 8.5, y: 4.25, width: 64, height: 24 })
+    graph.updateNode(child.id, { width: 80 })
+    const caption = graph.getChildren(master.id)[1]
+    graph.updateNode(caption.id, { text: 'Confirm' })
+    graph.syncInstances(master.id)
+    const instance = graph.getChildren(shop.id)[0]
+    const translated = graph.getChildren(instance.id)[1]
+    expect(translated.text).toBe('Оплата')
+    expect(translated.lineHeight).toEqual({ unit: 'PIXELS', value: 24 })
+    expect(translated.letterSpacing).toEqual({ unit: 'PIXELS', value: 0.5 })
+    expect(graph.getChildren(instance.id)[0].width).toBe(80)
+  }
+})

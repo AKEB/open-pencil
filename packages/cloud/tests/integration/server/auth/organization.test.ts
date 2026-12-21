@@ -240,6 +240,20 @@ test('an IdP moves a signed-in employee between managed groups, retries safely a
       (await call(endpoint, patch('roles', [{ value: 'ios' }, { value: 'admin' }]))).status
     ).toBe(400)
     expect(await members()).toEqual([{ workspaceId: a, role: 'editor' }])
+    const filter = encodeURIComponent('displayName eq "design"')
+    expect(await (await call('Groups?filter=' + filter)).json()).toMatchObject({
+      totalResults: 1,
+      Resources: [{ id: a, members: [{ value: userId }] }]
+    })
+    expect(await (await call('Groups?startIndex=2&count=1')).json()).toMatchObject({
+      totalResults: 2,
+      startIndex: 2,
+      itemsPerPage: 1,
+      Resources: [{ id: b, members: [] }]
+    })
+    expect((await call('Groups?filter=invalid')).status).toBe(400)
+    expect((await call('Groups?count=-1')).status).toBe(400)
+    expect((await call('Groups', undefined, 'bad')).status).toBe(401)
     const move = patch('roles', [{ value: 'ios' }])
     for (let i = 0; i < 2; i++) expect((await call(endpoint, move)).status).toBe(204)
     expect(await members()).toEqual([{ workspaceId: b, role: 'viewer' }])
@@ -420,3 +434,142 @@ test('a directory operator proves domain control, reviews conflicts and brings o
     await close()
   }
 }, 30000)
+
+test('HR provisions an editor before first SSO, transfers and disables them without recycling identities', async () => {
+  const { database, close } = await createCloudTestDatabase()
+  try {
+    const workspaceId = crypto.randomUUID()
+    await database
+      .insertInto('workspace')
+      .values({ id: workspaceId, name: 'Team', slug: 'staff', createdBy: 'lead', ownerId: 'lead' })
+      .execute()
+    const secret = 'secret-for-directory-operator-0123456789'
+    const app = scimDirectory(
+      database,
+      [{ workspaceId, value: 'studio', role: 'editor' }],
+      ['studio.example'],
+      async () => secret
+    )
+    const send = (path: string, data: unknown) =>
+      app(
+        new Request('http://localhost/scim/v2/Users' + path, {
+          method: path ? 'PATCH' : 'POST',
+          headers: { authorization: 'Bearer ' + secret, 'Content-Type': 'application/scim+json' },
+          body: JSON.stringify(data)
+        })
+      )
+    const hire = {
+      schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
+      userName: 'new',
+      active: true,
+      emails: [{ primary: true, value: 'new@studio.example' }],
+      roles: [{ value: 'studio' }]
+    }
+    expect((await send('', { ...hire, roles: [{ value: 'admin' }] })).status).toBe(409)
+    expect(await database.selectFrom('user').select('id').execute()).toHaveLength(0)
+    const response = await send('', hire)
+    expect(response.status).toBe(201)
+    expect((await send('', hire)).status).toBe(409)
+    expect((await send('', { ...hire, userName: 'alias' })).status).toBe(409)
+    const auth = createBetterAuthAdapter(config, database, undefined, { proxySSO: true })
+    const enter = () =>
+      expectDefined(auth.signInFromProxy)(new Headers(), {
+        login: 'new',
+        email: 'new@studio.example'
+      })
+    const session = await enter()
+    const cookie = expectDefined(session.headers.getSetCookie().at(0)?.split(';')[0])
+    const headers = new Headers({ cookie })
+    const id = expectDefined(await auth.resolveSession(headers)).userId
+    expect(await response.json()).toMatchObject({ id, roles: hire.roles })
+    const patch = (path: string, value: unknown) =>
+      send('/' + id, {
+        schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+        Operations: [{ op: 'replace', path, value }]
+      })
+    expect((await patch('roles', [])).ok).toBe(true)
+    expect(
+      await database.selectFrom('workspaceMember').select('role').where('userId', '=', id).execute()
+    ).toHaveLength(0)
+    expect((await patch('active', false)).ok).toBe(true)
+    expect(await auth.resolveSession(headers)).toBeFalsy()
+    expect((await enter()).ok).toBe(false)
+  } finally {
+    await close()
+  }
+})
+
+test('an IdP discovers a hire, transfers them with one pathless change, replays delivery and ends both SSO sessions', async () => {
+  const { database, close } = await createCloudTestDatabase()
+  const teams = ['design', 'delivery'].map((value) => ({
+    value,
+    role: value === 'design' ? 'editor' : 'viewer',
+    workspaceId: crypto.randomUUID()
+  }))
+  const key = crypto.randomUUID()
+  try {
+    for (const { workspaceId: id, value } of teams)
+      await database
+        .insertInto('workspace')
+        .values({ id, name: value, slug: value, createdBy: 'lead', ownerId: 'lead' })
+        .execute()
+    const directory = scimDirectory(database, teams, ['studio.example'], async () => key)
+    const request = (path: string, method = 'GET', data?: unknown) => {
+      const init: RequestInit = {
+        method,
+        headers: { authorization: 'Bearer ' + key, 'content-type': 'application/scim+json' }
+      }
+      if (data) init.body = JSON.stringify(data)
+      return directory(new Request('https://idp.test/scim/v2/' + path, init))
+    }
+    const lookup = 'Users?filter=' + encodeURIComponent('userName eq "sara"')
+    expect(await (await request(lookup)).json()).toMatchObject({ totalResults: 0 })
+    const email = 'sara@studio.example'
+    const response = await request('Users', 'POST', {
+      schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
+      userName: 'sara',
+      active: true,
+      emails: [{ primary: true, value: email }],
+      roles: [{ value: 'design' }]
+    })
+    expect(response.status).toBe(201)
+    const url = expectDefined(response.headers.get('location')).slice('/scim/v2/'.length)
+    expect(await (await request(lookup + '&count=0')).json()).toMatchObject({
+      totalResults: 1,
+      itemsPerPage: 0,
+      Resources: []
+    })
+    const auth = createBetterAuthAdapter(config, database, undefined, { proxySSO: true })
+    const enter = () => expectDefined(auth.signInFromProxy)(new Headers(), { login: 'sara', email })
+    const device = async () =>
+      new Headers({
+        cookie: expectDefined((await enter()).headers.getSetCookie()[0]?.split(';')[0])
+      })
+    const sessions = [await device(), await device()] as const
+    const replace = (value: unknown) =>
+      request(url, 'PATCH', {
+        schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+        Operations: [{ op: 'Replace', value }]
+      })
+    expect((await replace({ active: false, unmanaged: 'ignored' })).status).toBe(400)
+    for (let i = 0; i < 2; i++)
+      expect((await replace({ roles: [{ value: 'delivery' }] })).status).toBe(204)
+    const id = expectDefined(await auth.resolveSession(sessions[0])).userId
+    const memberships = () =>
+      database
+        .selectFrom('workspaceMember')
+        .select(['workspaceId', 'role'])
+        .where('userId', '=', id)
+        .execute()
+    expect(await memberships()).toEqual([
+      { workspaceId: expectDefined(teams[1]).workspaceId, role: 'viewer' }
+    ])
+    for (const login of sessions) expect((await auth.resolveSession(login))?.userId).toBe(id)
+    expect((await replace({ active: false })).status).toBe(204)
+    expect(await memberships()).toEqual([])
+    for (const login of sessions) expect(await auth.resolveSession(login)).toBeFalsy()
+    expect((await enter()).ok).toBe(false)
+  } finally {
+    await close()
+  }
+})

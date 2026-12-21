@@ -1,7 +1,8 @@
 import AVFoundation
 import Foundation
 
-for file in CommandLine.arguments.dropFirst() {
+let scale = CommandLine.arguments.contains("--4k") ? 6 : 1
+for file in CommandLine.arguments.dropFirst() where file != "--4k" {
     let asset = AVURLAsset(url: URL(fileURLWithPath: file))
     let video = asset.tracks(withMediaType: .video)[0]
     let audio = asset.tracks(withMediaType: .audio)[0]
@@ -17,7 +18,7 @@ for file in CommandLine.arguments.dropFirst() {
         let image=CMSampleBufferGetImageBuffer(buffer)!
         CVPixelBufferLockBaseAddress(image,.readOnly)
         let bytes=CVPixelBufferGetBaseAddress(image)!.assumingMemoryBound(to: UInt8.self)
-        points.append(bytes[60*4+2])
+        points.append(bytes[60*scale*4+2])
         CVPixelBufferUnlockBaseAddress(image,.readOnly)
         count+=1
     }
@@ -34,5 +35,5 @@ for file in CommandLine.arguments.dropFirst() {
     }
     let d=asset.duration.seconds
     print(file,video.naturalSize,video.nominalFrameRate,count,d,points.first ?? 0,points.last ?? 0,loud,quiet,reader.status.rawValue)
-    if !(reader.status == .completed && count==60 && abs(d-1)<0.06 && video.naturalSize == CGSize(width:640,height:360) && abs(video.nominalFrameRate-60)<0.5 && points.first!<40 && points.last!>220 && loud && quiet) {exit(1)}
+    if !(reader.status == .completed && count==60 && abs(d-1)<0.06 && video.naturalSize == CGSize(width:640*scale,height:360*scale) && abs(video.nominalFrameRate-60)<0.5 && points.first!<40 && points.last!>220 && loud && quiet) {exit(1)}
 }

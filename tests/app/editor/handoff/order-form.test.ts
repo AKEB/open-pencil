@@ -102,3 +102,66 @@ test('a designer edits the generated submit component, title and destination ind
   expect(graph.getNode(submit.id)?.cornerRadius).toBe(16)
   expect(graph.getNode(submit.id)?.prototypeClick).toBe(destination)
 })
+
+test('a saved product list opens as editable linked cards, cart and checkout, undone in one action', async () => {
+  const editor = createEditor()
+  const plan = parseOrder({
+    title: 'Cafe',
+    products: ['Coffee', 'Tea'],
+    fields: ['Items', 'Email'],
+    button: 'Buy'
+  })
+  const page = editor.state.currentPageId
+  const original = editor.createShape('FRAME', 20, 0, 600, 500, page, 'Existing screen')
+  const checkout = insertOrder(editor, structuredClone(plan), undefined, {
+    components: {
+      button: { key: 'Button', height: 44, radius: 8 },
+      input: { key: 'Field', height: 44, radius: 8 },
+      card: { key: 'Offer', variant: 'compact', radius: 11 }
+    }
+  })
+  const roots = editor.graph.getChildren(editor.state.currentPageId)
+  const home = roots.find((n) => n.prototypeStart === 'Cafe')
+  const cart = roots.find((n) => n.name === 'Cart')
+  const card = editor.graph.getChildren(home?.id ?? '').find((n) => n.name === 'Tea')
+  expect(home?.x).toBe(668)
+  expect(cart?.x).toBe(1076)
+  expect(editor.graph.getNode(checkout)?.x).toBe(1484)
+  expect(card?.height).toBe(48)
+  expect(card?.cornerRadius).toBe(11)
+  const { sceneFor, rulesFor } = await import('@/app/editor/handoff/playback')
+  const { executeLogic } = await import('@/app/editor/handoff/logic')
+  const { expectDefined } = await import('@open-pencil/test-support/assert')
+  const { initCodec } = await import('@open-pencil/kiwi/fig/codec')
+  const { exportFigFile, parseFigFile } = await import('@open-pencil/core/io/formats/fig')
+  await initCodec()
+  const copy = await parseFigFile((await exportFigFile(editor.graph)).slice().buffer)
+  const scene = sceneFor(copy, page)
+  function click(root: string, name: string) {
+    const item = expectDefined(scene.getChildren(root).find((n) => n.name === name))
+    const rule = expectDefined(rulesFor(scene, item)[0])
+    return [...executeLogic(scene, item.id, rule.actions, () => undefined)][0].target
+  }
+  const catalog = expectDefined(home).id,
+    basket = expectDefined(cart).id
+  expect(click(catalog, 'Tea')).toBe(basket)
+  expect(click(basket, 'Catalog')).toBe(catalog)
+  expect(click(catalog, 'Coffee')).toBe(basket)
+  const bound = (root: string) =>
+    expectDefined(scene.getChildren(root).find((n) => n.boundVariables.text))
+  expect(bound(basket).text).toBe('Tea | Coffee')
+  expect(bound(checkout).text).toBe('Tea | Coffee')
+  expect(click(basket, 'Clear')).toBe(catalog)
+  expect(bound(basket).text).toBe('')
+  expect(click(catalog, 'Tea')).toBe(basket)
+  expect(bound(checkout).text).toBe('Tea')
+  expect(editor.graph.getChildren(card?.id ?? '')[0].text).toBe('Tea')
+  expect(
+    editor.graph.getChildren(cart?.id ?? '').find((n) => n.name === 'Buy')?.prototypeClick
+  ).toBe(checkout)
+  editor.undo.undo()
+  expect(editor.graph.variables.size).toBe(0)
+  expect(editor.graph.variableCollections.size).toBe(0)
+  expect(editor.graph.getChildren(page).map((n) => n.id)).toEqual([original])
+  expect(() => parseOrder({ ...plan, products: ['Tea', 'Tea'] })).toThrow()
+})

@@ -136,7 +136,7 @@ export function remapCopiedReferences(
       ...swapPropertyIds(componentPropertyDefinitions(graph, node))
     ])
     const changes = resolvedReferences(node, node, resolve, swapProperties)
-    if (node.prototypeRules?.length) {
+    if (node.prototypeRules.length) {
       changes.prototypeRules = structuredClone(node.prototypeRules)
       for (const action of prototypeActions(changes.prototypeRules))
         if (action.target) action.target = mappedIds.get(action.target) ?? action.target

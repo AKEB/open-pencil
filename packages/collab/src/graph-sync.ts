@@ -99,14 +99,17 @@ export function bindCollabGraphEvents({
   }
 
   const unbinds = [
-    editor.onEditorEvent('node:updated', (id, changes) =>
+    editor.onEditorEvent('node:updated', (id, changes) => {
+      if (typeof changes.text === 'string' && !editor.isReadOnly()) {
+        editor.onTextChanged?.(id, getSuppressGraphSync())
+      }
       record((pending) => {
         // A direct parentId write, as a checkpoint restore makes, syncs as a move when it
         // differs from the shared tree; a childIds write re-keys the children out of order.
         pending.changed.add(id)
         if ('childIds' in changes) pending.reordered.add(id)
       })
-    ),
+    }),
     editor.onEditorEvent('node:created', (node) =>
       record((pending) => {
         pending.changed.add(node.id)

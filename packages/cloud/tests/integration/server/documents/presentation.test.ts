@@ -20,9 +20,9 @@ test('presentation serves only raster screens to members and revokes the old lin
       })
     const frame = { image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', links: [] }
     expect((await send([{ ...frame, comments: ['secret'] }])).status).toBe(400)
-    {
+    for (const lifetime of [1, 4, 8, 24]) {
       const now = Date.now()
-      const temporary = await send({ hours: 1, screens: [frame] })
+      const temporary = await send({ hours: lifetime, screens: [frame] })
       expect(temporary.status).toBe(200)
       const { token } = v.parse(v.object({ token: v.string() }), await temporary.json())
       const url = '/api/presentations/' + token + '/0'
@@ -31,8 +31,8 @@ test('presentation serves only raster screens to members and revokes the old lin
         .select('expires')
         .where('token', '=', token)
         .executeTakeFirstOrThrow()
-      expect(entry.expires.getTime()).toBeGreaterThanOrEqual(now + 3600000)
-      expect(entry.expires.getTime()).toBeLessThanOrEqual(Date.now() + 3600000)
+      expect(entry.expires.getTime()).toBeGreaterThanOrEqual(now + lifetime * 3600000)
+      expect(entry.expires.getTime()).toBeLessThanOrEqual(Date.now() + lifetime * 3600000)
       for (const hours of [0, 25, 1.5, '1'])
         expect((await send({ hours, screens: [frame] })).status).toBe(400)
       expect((await ctx.app.request(url)).status).toBe(200)
@@ -303,7 +303,7 @@ test('a retrospective keeps the remaining votes on rejoin, rejects double spendi
 test.skipIf(process.env.MGLABS_APACHE_DRILL !== '1')(
   'a publisher crosses a 1 MiB Apache request limit, survives lost acknowledgement and revokes a 45-screen link',
   async () => {
-    const { proxyThroughApache } = await import('#cloud-tests/helpers/reverse-proxy')
+    const { proxyThroughApache } = await import('@open-pencil/test-support/reverse-proxy')
     const ctx = await testApp(actor, true)
     try {
       const { document } = await ctx.api.documents.create({

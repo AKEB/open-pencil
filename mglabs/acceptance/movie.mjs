@@ -32,7 +32,8 @@ const wav = soundSample()
 for (let i = 0; i < 4000; i++)
   wav.writeInt16LE(Math.round(16000 * Math.sin((i * Math.PI) / 10)), 44 + 2 * i)
 // Includes startup plus one second of raw video on slower machines.
-const movieDeadlineMs = 30000
+const uhd = process.argv[3] === '--4k'
+const movieDeadlineMs = uhd ? 150000 : 30000
 for (const engine of [chromium, webkit]) {
   const browser = await engine.launch(engine === chromium ? { channel: 'chrome' } : {})
   const timeout = setTimeout(() => void browser.close(), movieDeadlineMs)
@@ -54,34 +55,37 @@ for (const engine of [chromium, webkit]) {
       timeout: 6000
     })
     await page.getByRole('button').click()
-    const data = await page.evaluate(async (wave) => {
-      const recordMotion = window.exportMovie
-      const canvas = document.createElement('canvas')
-      canvas.width = 640
-      canvas.height = 360
-      const ctx = canvas.getContext('2d')
-      ctx.fillStyle = 'navy'
-      ctx.fillRect(0, 0, 120, 360)
-      const img = new Image()
-      img.src = canvas.toDataURL()
-      await img.decode()
-      const context = new AudioContext()
-      const sound = {
-        context,
-        file: new File([Uint8Array.from(wave)], 'tone.wav'),
-        volume: 80,
-        offset: 240,
-        trim: 20,
-        length: 300
-      }
-      const keys = [
-        { x: 0, y: 0, opacity: 1, ms: 0 },
-        { x: 70, y: 0, opacity: 1, ms: 1000 }
-      ]
-      const bytes = await recordMotion(img, keys, 'mp4', new AbortController().signal, 60, sound)
-      await context.close()
-      return Array.from(bytes)
-    }, Array.from(wav))
+    const data = await page.evaluate(
+      async ({ wave, scale }) => {
+        const recordMotion = window.exportMovie
+        const canvas = document.createElement('canvas')
+        canvas.width = 640 * scale
+        canvas.height = 360 * scale
+        const ctx = canvas.getContext('2d')
+        ctx.fillStyle = 'navy'
+        ctx.fillRect(0, 0, 120 * scale, canvas.height)
+        const img = new Image()
+        img.src = canvas.toDataURL()
+        await img.decode()
+        const context = new AudioContext()
+        const sound = {
+          context,
+          file: new File([Uint8Array.from(wave)], 'tone.wav'),
+          volume: 80,
+          offset: 240,
+          trim: 20,
+          length: 300
+        }
+        const keys = [
+          { x: 0, y: 0, opacity: 1, ms: 0 },
+          { x: 70, y: 0, opacity: 1, ms: 1000 }
+        ]
+        const bytes = await recordMotion(img, keys, 'mp4', new AbortController().signal, 60, sound)
+        await context.close()
+        return Array.from(bytes)
+      },
+      { wave: Array.from(wav), scale: uhd ? 6 : 1 }
+    )
     const file = process.argv[2] + '/' + engine.name() + '.mp4'
     assert.ok(data.length > 1000)
     await writeFile(file, Uint8Array.from(data), { flag: 'wx' })

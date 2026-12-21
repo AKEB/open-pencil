@@ -102,7 +102,11 @@ export function createTypographyState(editor: Editor) {
   /** Whether one OpenType feature is on for every text layer, MIXED when they differ. */
   function fontFeature(tag: string): MixedValue<boolean> {
     return sharedValue(
-      nodes.value.map((n) => n.fontFeatures.find((feature) => feature.tag === tag)?.enabled ?? true)
+      nodes.value.map(
+        (n) =>
+          n.fontFeatures.find((feature) => feature.tag === tag)?.enabled ??
+          ['LIGA', 'CALT', 'KERN'].includes(tag)
+      )
     )
   }
 

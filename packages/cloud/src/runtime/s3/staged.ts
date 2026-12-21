@@ -10,7 +10,7 @@ import {
   PutObjectCommand,
   type S3Client
 } from '@aws-sdk/client-s3'
-import { getSignedUrl as getSignedURL } from '@aws-sdk/s3-request-presigner'
+import * as presigner from '@aws-sdk/s3-request-presigner'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { limitAsync } from 'es-toolkit'
 import { fromUint8Array } from 'js-base64'
@@ -55,7 +55,7 @@ export function stagedUploads(client: S3Client, signer: S3Client, bucket: string
     const parts = await Promise.all(
       Array.from({ length: count }, async (_, i) => {
         const partNumber = i + 1
-        const url = await getSignedURL(
+        const url = await presigner.getSignedUrl(
           signer,
           new PutObjectCommand({
             Bucket: bucket,

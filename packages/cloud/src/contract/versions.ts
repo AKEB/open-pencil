@@ -47,6 +47,7 @@ const versionDescriptionSchema = v.pipe(
 
 /** Names the document as it is now, like Save to version history. */
 export const saveDocumentVersionSchema = v.object({
+  expectedRevisionId: v.optional(v.pipe(v.string(), v.uuid())),
   name: versionNameSchema,
   description: v.optional(versionDescriptionSchema, '')
 })
@@ -86,26 +87,26 @@ export function parseDuplicateDocumentVersion(input: unknown): DuplicateDocument
   return v.parse(duplicateDocumentVersionSchema, input)
 }
 
-const uuid = v.pipe(v.string(), v.uuid())
-export const layerQuery = v.object({
+const uuidSchema = v.pipe(v.string(), v.uuid())
+export const layerQuerySchema = v.object({
   layerId: v.pipe(v.string(), v.minLength(1), v.maxLength(200), v.regex(/^[a-zA-Z0-9:_.-]+$/))
 })
 export const setBaselineSchema = v.object({
-  ...layerQuery.entries,
-  expectedToken: v.nullable(uuid),
+  ...layerQuerySchema.entries,
+  expectedToken: v.nullable(uuidSchema),
   // null clears the pin, leaving the historical version alone.
-  revisionId: v.nullable(uuid)
+  revisionId: v.nullable(uuidSchema)
 })
 export type SetBaselineInput = v.InferOutput<typeof setBaselineSchema>
-export const baselineResponse = v.object({
+export const baselineResponseSchema = v.object({
   baseline: v.nullable(
     v.object({
-      token: uuid,
+      token: uuidSchema,
       current: v.nullable(v.boolean()),
-      versionId: v.nullable(uuid),
+      versionId: v.nullable(uuidSchema),
       createdAt: v.string(),
       createdBy: v.object({ id: v.string(), name: v.nullable(v.string()) })
     })
   )
 })
-export type DocumentBaseline = v.InferOutput<typeof baselineResponse>['baseline']
+export type DocumentBaseline = v.InferOutput<typeof baselineResponseSchema>['baseline']

@@ -56,8 +56,11 @@ export function pixelDiff(
   return { result, shifted, changed, uncertain }
 }
 
+function convincing(base: number, best: number, second: number) {
+  return base >= 6 && best < base * 0.25 && best < second * 0.9
+}
 type Region = { name: string; x: number; y: number; width: number; height: number }
-export function layerDifferences(
+export function compareRegions(
   design: Uint8ClampedArray,
   shot: Uint8ClampedArray,
   width: number,
@@ -74,14 +77,19 @@ export function layerDifferences(
   }
   const changes = []
   let budget = 12000000
+  let processed = 0
   for (const region of regions) {
     const x0 = Math.max(0, Math.floor(region.x)),
       x1 = Math.min(width, Math.ceil(region.x + region.width))
     const y0 = Math.max(0, Math.floor(region.y)),
       y1 = Math.min(height, Math.ceil(region.y + region.height))
-    if (x1 <= x0 || y1 <= y0) continue
+    if (x1 <= x0 || y1 <= y0) {
+      processed++
+      continue
+    }
     budget -= (x1 - x0) * (y1 - y0)
     if (budget < 0) break
+    processed++
     let count = 0,
       sample = -1
     for (let y = y0; y < y1; y++)
@@ -101,6 +109,7 @@ export function layerDifferences(
         x1,
         y0,
         y1,
+        outOfRange: false,
         offset: undefined as number[] | undefined
       })
   }
@@ -120,8 +129,9 @@ export function layerDifferences(
     let best = base,
       second = Infinity,
       offset
-    for (let dy = -8; dy <= 8; dy++)
-      for (let dx = -8; dx <= 8; dx++) {
+    // One guard pixel prevents a 9px miss from being reported as an 8px shift.
+    for (let dy = -9; dy <= 9; dy++)
+      for (let dx = -9; dx <= 9; dx++) {
         if (!dx && !dy) continue
         const error = score(dx, dy)
         if (error < best) {
@@ -130,7 +140,13 @@ export function layerDifferences(
           offset = [dx, dy]
         } else second = Math.min(error, second)
       }
-    if (base >= 6 && best < base * 0.25 && best < second * 0.9) item.offset = offset
+    if (offset && convincing(base, best, second)) {
+      if (offset.some((d) => Math.abs(d) > 8)) item.outOfRange = true
+      else item.offset = offset
+    }
   }
-  return changes.slice(0, 12)
+  return { items: changes.slice(0, 12), skipped: regions.length - processed, total: changes.length }
+}
+export function layerDifferences(...args: Parameters<typeof compareRegions>) {
+  return compareRegions(...args).items
 }

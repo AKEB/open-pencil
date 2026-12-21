@@ -198,18 +198,34 @@ export async function parseFigFile(
 }
 
 /** Read a local file with byte progress without buffering a second copy of the archive. */
-function readWithProgress(file: File, report: (loaded: number) => void, signal?: AbortSignal) {
-  return new Promise<ArrayBuffer>((resolve, reject) => {
-    const reader = new FileReader()
-    const abort = () => reader.abort()
-    reader.onprogress = (event) => report(event.loaded)
-    reader.onload = () => resolve(reader.result as ArrayBuffer)
-    reader.onerror = () => reject(reader.error)
-    reader.onabort = () => reject(signal?.reason)
-    reader.onloadend = () => signal?.removeEventListener('abort', abort)
-    reader.readAsArrayBuffer(file)
-    signal?.addEventListener('abort', abort, { once: true })
-  })
+async function readWithProgress(
+  file: File,
+  report: (loaded: number) => void,
+  signal?: AbortSignal
+) {
+  signal?.throwIfAborted()
+  const buffer = new Uint8Array(file.size)
+  const reader = file.stream().getReader()
+  let loaded = 0
+  const abort = () => {
+    void reader.cancel().catch(() => undefined)
+  }
+  signal?.addEventListener('abort', abort, { once: true })
+  try {
+    for (;;) {
+      const chunk = await reader.read()
+      signal?.throwIfAborted()
+      if (chunk.done) break
+      buffer.set(chunk.value, loaded)
+      loaded += chunk.value.length
+      report(loaded)
+    }
+    if (loaded !== file.size) throw new Error('Incomplete file')
+    return buffer.buffer
+  } finally {
+    signal?.removeEventListener('abort', abort)
+    reader.releaseLock()
+  }
 }
 
 export async function readFigFile(

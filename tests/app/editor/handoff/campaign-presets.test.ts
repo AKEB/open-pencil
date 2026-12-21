@@ -59,3 +59,33 @@ test('a studio reuses each bundled layout, replaces its photo and heading, keeps
   editor.setReadOnly(true)
   expect(() => insertKit(editor, JSON.stringify(campaignKits[0]))).toThrow()
 })
+
+test('a team shares a portrait campaign with approved artwork, a protected CTA and one editable headline', () => {
+  const editor = createEditor()
+  const input = {
+    ...campaignKits[0],
+    format: { width: 600, height: 900, margin: 30 },
+    lockAction: true,
+    lockPhoto: true,
+    font: 'Inter',
+    artwork:
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  }
+  const payload = JSON.stringify(readKit(JSON.stringify(input)))
+  const [id] = insertKit(editor, payload)
+  expect(editor.graph.getNode(id)).toMatchObject({ width: 600, height: 900 })
+  expect(copySlots(editor.graph, id).map((s) => s.label)).toEqual(['title'])
+  expect(photoSlots(editor.graph, id)).toHaveLength(0)
+  expect(editor.graph.getChildren(id).find((n) => n.name === '@slot/title')?.fontFamily).toBe(
+    'Inter'
+  )
+  expect(
+    editor.graph.getChildren(id).find((n) => n.name === '@photo/product')?.fills[0].imageHash
+  ).toBeTruthy()
+  expect(() => insertKit(editor, payload, toUint8Array(input.artwork))).toThrow()
+  expect(() =>
+    readKit(JSON.stringify({ ...input, format: { ...input.format, margin: 100 } }))
+  ).toThrow()
+  editor.undo.undo()
+  expect(editor.graph.getNode(id)).toBeFalsy()
+})

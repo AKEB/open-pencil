@@ -12,7 +12,7 @@ import * as v from 'valibot'
 
 import { cardStyles } from './cards'
 import { presentationControls } from './controls'
-import { installGuestRoutes } from './guests'
+import { installGuestRoutes, invited } from './guests'
 import { navigation, guestBookmark } from './navigation'
 import { player } from './player'
 const partSchema = v.strictObject({
@@ -341,7 +341,7 @@ export function presentations(
       // A legacy guest bookmark opens the revocation-aware shell. Screen fetches
       // inside it stay opaque and never receive Cloud credentials in script.
       const bookmark = guestBookmark(
-        row.guestId === c.get('actor').userId,
+        invited(row.guestId, c.get('actor').userId),
         c.req.header('sec-fetch-dest'),
         index,
         c.req.query()

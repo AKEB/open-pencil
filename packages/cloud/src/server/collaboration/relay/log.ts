@@ -46,7 +46,7 @@ export async function openRoomLog(
 ): Promise<{ state: RoomState; log: RoomLog }> {
   const saved = await store.load(room)
   if (saved.snapshotFormat !== undefined && saved.snapshotFormat > TREE_FORMAT)
-    throw Error('Newer collaboration snapshot')
+    throw new Error('Newer collaboration snapshot')
   const delta =
     saved.snapshotFormat === TREE_FORMAT ? undefined : upgradeRoom(saved.snapshot, saved.updates)
   if (delta) {

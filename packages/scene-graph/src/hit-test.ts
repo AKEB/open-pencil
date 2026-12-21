@@ -236,15 +236,8 @@ function hitTestChildren(
     if (!child || child.internalOnly || !child.visible || (child.locked && !walk.locked)) continue
     // Where its masks cut a layer away, a click falls through to what lies under it (Figma, live).
     if (!inside(run)) continue
-    if (
-      walk.hotspots &&
-      (child.prototypeClick || child.prototypeRules?.length) &&
-      containsPoint(px, py, child, graph, transformCache)
-    ) {
-      if (CONTAINER_TYPES.has(child.type))
-        return hitTestChildren(graph, px, py, child.id, walk) ?? child
-      return child
-    }
+    const hotspot = hitHotspot(graph, px, py, child, walk)
+    if (hotspot) return hotspot
     if (CONTAINER_TYPES.has(child.type)) {
       if (OPAQUE_CONTAINER_TYPES.has(child.type) && !walk.deep) {
         // A plain click takes an instance or component anywhere in its box, with a fill or
@@ -560,4 +553,18 @@ export function hitTestDropTarget(
   const scope = graph.nodes.get(scopeId ?? graph.rootId)
   if (!scope) return null
   return dropTargetIn(graph, px, py, scope, excludeIds, dropRules(options), new Map())
+}
+
+function hitHotspot(graph: SceneGraph, px: number, py: number, child: SceneNode, walk: HitWalk) {
+  const { transformCache } = walk
+  if (
+    walk.hotspots &&
+    (child.prototypeClick || child.prototypeRules.length) &&
+    containsPoint(px, py, child, graph, transformCache)
+  ) {
+    if (CONTAINER_TYPES.has(child.type))
+      return hitTestChildren(graph, px, py, child.id, walk) ?? child
+    return child
+  }
+  return null
 }

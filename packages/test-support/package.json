@@ -1,12 +1,13 @@
 {
   "name": "@open-pencil/test-support",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "private": true,
   "description": "Test helpers shared by more than one owner's tests: assertions, paths, test doubles, the heavy-test switch, and .fig and font fixtures. Owner-specific helpers stay in that owner's tests/helpers.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./reverse-proxy": "./src/reverse-proxy.ts",
     "./assert": "./src/assert.ts",
     "./collab/memory-transport": "./src/collab/memory-transport.ts",
     "./dom-css": "./src/dom-css.ts",

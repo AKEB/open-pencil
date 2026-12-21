@@ -207,6 +207,7 @@ try {
   const trusted = (url, options) => fetch(url, { ...options, tls: { ca: readFileSync(cert) } })
   const endpoint = {
     MGLABS_PAYLOAD_ORIGIN: origin,
+    MGLABS_PAYLOAD_ALLOWED_ORIGINS: JSON.stringify([origin]),
     MGLABS_PAYLOAD_SCOPE: 'shop/published/one/orders',
     MGLABS_PAYLOAD_KEY: token,
     MGLABS_PAYLOAD_AUTH: 'users'

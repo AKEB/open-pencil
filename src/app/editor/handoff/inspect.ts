@@ -1,3 +1,5 @@
+import { compact } from 'es-toolkit'
+
 import type { SceneGraph, SceneNode, Fill } from '@open-pencil/scene-graph'
 import { colorToHex8 } from '@open-pencil/scene-graph/color'
 import { layoutSizing } from '@open-pencil/scene-graph/layout'
@@ -52,7 +54,7 @@ function variableRow(graph: SceneGraph, nodeId: string, key: string, id: string)
     key: variable.name,
     value,
     swatch,
-    detail: [key, collection?.name, modeName, variable.codeSyntax?.WEB].filter(Boolean).join(' · ')
+    detail: compact([key, collection?.name, modeName, variable.codeSyntax?.WEB]).join(' · ')
   }
 }
 
@@ -71,147 +73,159 @@ export function inspectProperties(graph: SceneGraph, n: SceneNode) {
     )
     if (properties.length) sections.push({ id, properties })
   }
-  const box: Record<string, string> = { width: px(n.width), height: px(n.height) }
-  const parent = graph.getNode(n.parentId ?? '')
-  if (parent && parent.layoutMode !== 'NONE' && n.layoutPositioning !== 'ABSOLUTE') {
-    for (const axis of ['HORIZONTAL', 'VERTICAL'] as const) {
-      const size = axis === 'HORIZONTAL' ? 'width' : 'height'
-      const mode = layoutSizing(graph, n, axis)
-      if (mode === 'HUG') box[size] = 'fit-content'
-      if (mode === 'FILL') {
-        if (parent.layoutMode === axis) {
-          box.flex = '1 1 0%'
-          box['min-' + size] = '0'
-          delete box[size]
-        } else box[size] = '100%'
+  function geometry() {
+    const box: Record<string, string> = { width: px(n.width), height: px(n.height) }
+    const parent = graph.getNode(n.parentId ?? '')
+    if (parent && parent.layoutMode !== 'NONE' && n.layoutPositioning !== 'ABSOLUTE') {
+      for (const axis of ['HORIZONTAL', 'VERTICAL'] as const) {
+        const size = axis === 'HORIZONTAL' ? 'width' : 'height'
+        const mode = layoutSizing(graph, n, axis)
+        if (mode === 'HUG') box[size] = 'fit-content'
+        if (mode === 'FILL') {
+          if (parent.layoutMode === axis) {
+            box.flex = '1 1 0%'
+            box['min-' + size] = '0'
+            Reflect.deleteProperty(box, size)
+          } else box[size] = '100%'
+        }
       }
     }
-  }
-  if (n.rotation) box.transform = 'rotate(' + n.rotation + 'deg)'
-  if (n.opacity !== 1) box.opacity = String(n.opacity)
-  if (n.independentCorners)
-    box['border-radius'] = [
-      n.topLeftRadius,
-      n.topRightRadius,
-      n.bottomRightRadius,
-      n.bottomLeftRadius
-    ]
-      .map(px)
-      .join(' ')
-  else if (n.cornerRadius) box['border-radius'] = px(n.cornerRadius)
-  group(
-    'geometry',
-    [
-      { key: 'X', value: px(n.x) },
-      { key: 'Y', value: px(n.y) }
-    ],
-    box
-  )
-  if (n.layoutMode !== 'NONE') {
-    const grid = n.layoutMode === 'GRID'
-    const layout: Record<string, string> = {
-      display: grid ? 'grid' : 'flex',
-      padding: [n.paddingTop, n.paddingRight, n.paddingBottom, n.paddingLeft].map(px).join(' ')
-    }
-    if (grid) {
-      for (const [key, tracks] of [
-        ['columns', n.gridTemplateColumns],
-        ['rows', n.gridTemplateRows]
-      ] as const) {
-        if (tracks.length)
-          layout['grid-template-' + key] = tracks
-            .map((t) =>
-              t.sizing === 'AUTO'
-                ? 'auto'
-                : t.sizing === 'FR'
-                  ? Math.max(0, t.value) + 'fr'
-                  : px(t.value)
-            )
-            .join(' ')
-      }
-      layout.gap = px(n.gridRowGap) + ' ' + px(n.gridColumnGap)
-    }
-    if (!grid) {
-      if (n.layoutMode === 'VERTICAL') layout['flex-direction'] = 'column'
-      layout['justify-content'] = align[n.primaryAxisAlign]
-      layout['align-items'] = align[n.counterAxisAlign]
-      if (n.layoutWrap === 'WRAP') layout['flex-wrap'] = 'wrap'
-    }
-    const spacing: PropertyRow[] = []
-    if (n.itemSpacing < 0) spacing.push({ key: 'itemSpacing', value: px(n.itemSpacing) })
-    else if (!grid && n.primaryAxisAlign !== 'SPACE_BETWEEN') layout.gap = px(n.itemSpacing)
-    if (n.layoutWrap === 'WRAP' && n.counterAxisSpacing != null && n.counterAxisSpacing >= 0)
-      layout[n.layoutMode === 'VERTICAL' ? 'column-gap' : 'row-gap'] = px(n.counterAxisSpacing)
-    group('layout', spacing, layout)
-  }
-  if (n.type === 'TEXT') {
-    const pieces = styleRunPieces(n.styleRuns, n.text.length)
-    const ranges = pieces.map(({ start, end, style }) => ({
-      start,
-      end,
-      values: typography({ ...n, ...style })
-    }))
-    const first = ranges[0]?.values ?? typography(n)
-    const shared = Object.fromEntries(
-      Object.entries(first).filter(([key, value]) => ranges.every((r) => r.values[key] === value))
+    if (n.rotation) box.transform = 'rotate(' + n.rotation + 'deg)'
+    if (n.opacity !== 1) box.opacity = String(n.opacity)
+    if (n.independentCorners)
+      box['border-radius'] = [
+        n.topLeftRadius,
+        n.topRightRadius,
+        n.bottomRightRadius,
+        n.bottomLeftRadius
+      ]
+        .map(px)
+        .join(' ')
+    else if (n.cornerRadius) box['border-radius'] = px(n.cornerRadius)
+    group(
+      'geometry',
+      [
+        { key: 'X', value: px(n.x) },
+        { key: 'Y', value: px(n.y) }
+      ],
+      box
     )
-    const differences: PropertyRow[] = []
-    for (const { start, end, values } of ranges) {
-      const diff = Object.entries(values).filter(([k]) => !(k in shared))
-      if (diff.length)
-        differences.push({
-          key: n.text.slice(start, Math.min(end, start + 48)),
-          value: diff.map(([k, v]) => k + ': ' + v + ';').join('\n'),
-          detail: start + 1 + '–' + end
-        })
-    }
-    group('text', differences, shared)
   }
-  const paints: PropertyRow[] = []
-  const paintCSS: Record<string, string> = {}
-  const visible = n.fills.filter((f) => f.visible)
-  visible.forEach((f, i) => {
-    if (f.type === 'SOLID' && visible.length === 1) {
-      if (n.type !== 'TEXT') paintCSS['background-color'] = solid(f)
-      return
-    }
-    if (f.type === 'SOLID')
-      paints.push({ key: 'fill ' + (i + 1), value: solid(f), swatch: solid(f) })
-    else {
-      paints.push({ key: 'fill ' + (i + 1), value: f.type })
-      for (const stop of f.gradientStops ?? []) {
-        const color = colorToHex8(stop.color, stop.color.a * f.opacity)
-        paints.push({
-          key: Number((stop.position * 100).toFixed(1)) + '%',
-          value: color,
-          swatch: color
-        })
+  function layoutProperties() {
+    if (n.layoutMode !== 'NONE') {
+      const grid = n.layoutMode === 'GRID'
+      const layout: Record<string, string> = {
+        display: grid ? 'grid' : 'flex',
+        padding: [n.paddingTop, n.paddingRight, n.paddingBottom, n.paddingLeft].map(px).join(' ')
       }
+      if (grid) {
+        for (const [key, tracks] of [
+          ['columns', n.gridTemplateColumns],
+          ['rows', n.gridTemplateRows]
+        ] as const) {
+          if (tracks.length)
+            layout['grid-template-' + key] = tracks
+              .map((t) =>
+                t.sizing === 'AUTO'
+                  ? 'auto'
+                  : (t.sizing === 'FR'
+                    ? Math.max(0, t.value) + 'fr'
+                    : px(t.value))
+              )
+              .join(' ')
+        }
+        layout.gap = px(n.gridRowGap) + ' ' + px(n.gridColumnGap)
+      }
+      if (!grid) {
+        if (n.layoutMode === 'VERTICAL') layout['flex-direction'] = 'column'
+        layout['justify-content'] = align[n.primaryAxisAlign]
+        layout['align-items'] = align[n.counterAxisAlign]
+        if (n.layoutWrap === 'WRAP') layout['flex-wrap'] = 'wrap'
+      }
+      const spacing: PropertyRow[] = []
+      if (n.itemSpacing < 0) spacing.push({ key: 'itemSpacing', value: px(n.itemSpacing) })
+      else if (!grid && n.primaryAxisAlign !== 'SPACE_BETWEEN') layout.gap = px(n.itemSpacing)
+      if (n.layoutWrap === 'WRAP' && n.counterAxisSpacing != null && n.counterAxisSpacing >= 0)
+        layout[n.layoutMode === 'VERTICAL' ? 'column-gap' : 'row-gap'] = px(n.counterAxisSpacing)
+      group('layout', spacing, layout)
     }
-  })
-  for (const s of n.strokes.filter((s) => s.visible)) {
-    const color = s.type === 'SOLID' ? solid(s) : undefined
-    paints.push({
-      key: 'stroke',
-      value: color ?? s.type,
-      swatch: color,
-      detail: px(s.weight) + ' · ' + s.align
-    })
   }
-  group('paint', paints, paintCSS)
-  const effects: PropertyRow[] = []
-  const shadows: string[] = []
-  for (const e of n.effects.filter((e) => e.visible)) {
-    if (e.type === 'DROP_SHADOW' || e.type === 'INNER_SHADOW') {
-      shadows.push(
-        (e.type === 'INNER_SHADOW' ? 'inset ' : '') +
-          [px(e.offset.x), px(e.offset.y), px(e.radius), px(e.spread), colorToHex8(e.color)].join(
-            ' '
-          )
+  function textProperties() {
+    if (n.type === 'TEXT') {
+      const pieces = styleRunPieces(n.styleRuns, n.text.length)
+      const ranges = pieces.map(({ start, end, style }) => ({
+        start,
+        end,
+        values: typography({ ...n, ...style })
+      }))
+      const first = ranges[0]?.values ?? typography(n)
+      const shared = Object.fromEntries(
+        Object.entries(first).filter(([key, value]) => ranges.every((r) => r.values[key] === value))
       )
-    } else effects.push({ key: e.type, value: px(e.radius) })
+      const differences: PropertyRow[] = []
+      for (const { start, end, values } of ranges) {
+        const diff = Object.entries(values).filter(([k]) => !(k in shared))
+        if (diff.length)
+          differences.push({
+            key: n.text.slice(start, Math.min(end, start + 48)),
+            value: diff.map(([k, v]) => k + ': ' + v + ';').join('\n'),
+            detail: start + 1 + '–' + end
+          })
+      }
+      group('text', differences, shared)
+    }
   }
-  group('effects', effects, shadows.length ? { 'box-shadow': shadows.join(', ') } : {})
+  function appearance() {
+    const paints: PropertyRow[] = []
+    const paintCSS: Record<string, string> = {}
+    const visible = n.fills.filter((f) => f.visible)
+    visible.forEach((f, i) => {
+      if (f.type === 'SOLID' && visible.length === 1) {
+        if (n.type !== 'TEXT') paintCSS['background-color'] = solid(f)
+        return
+      }
+      if (f.type === 'SOLID')
+        paints.push({ key: 'fill ' + (i + 1), value: solid(f), swatch: solid(f) })
+      else {
+        paints.push({ key: 'fill ' + (i + 1), value: f.type })
+        for (const stop of f.gradientStops ?? []) {
+          const color = colorToHex8(stop.color, stop.color.a * f.opacity)
+          paints.push({
+            key: Number((stop.position * 100).toFixed(1)) + '%',
+            value: color,
+            swatch: color
+          })
+        }
+      }
+    })
+    for (const s of n.strokes.filter((s) => s.visible)) {
+      const color = s.type === 'SOLID' ? solid(s) : undefined
+      paints.push({
+        key: 'stroke',
+        value: color ?? s.type,
+        swatch: color,
+        detail: px(s.weight) + ' · ' + s.align
+      })
+    }
+    group('paint', paints, paintCSS)
+    const effects: PropertyRow[] = []
+    const shadows: string[] = []
+    for (const e of n.effects.filter((e) => e.visible)) {
+      if (e.type === 'DROP_SHADOW' || e.type === 'INNER_SHADOW') {
+        shadows.push(
+          (e.type === 'INNER_SHADOW' ? 'inset ' : '') +
+            [px(e.offset.x), px(e.offset.y), px(e.radius), px(e.spread), colorToHex8(e.color)].join(
+              ' '
+            )
+        )
+      } else effects.push({ key: e.type, value: px(e.radius) })
+    }
+    group('effects', effects, shadows.length ? { 'box-shadow': shadows.join(', ') } : {})
+  }
+  geometry()
+  layoutProperties()
+  textProperties()
+  appearance()
   const variables = Object.entries(n.boundVariables).map(([key, id]) =>
     variableRow(graph, n.id, key, id)
   )

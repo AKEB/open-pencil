@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { ref, useTemplateRef, watch, onScopeDispose } from 'vue'
 
+import { chargeLocalRequest, localOnly } from '@/app/ai/models/local-policy'
 import { useEditorStore } from '@/app/editor/active-store'
 import { applyHealing, healMask } from '@/app/editor/handoff/heal'
+import { requestInpaint, compositeEdit } from '@/app/editor/handoff/inpaint'
 import { bitmap, canvas2D, savePNG } from '@/app/editor/handoff/photo-bitmap'
 import { thumbnail } from '@/app/editor/handoff/photo-search'
 
@@ -30,7 +32,61 @@ let source: ImageData | undefined,
   mask: CanvasRenderingContext2D | undefined,
   epoch = 0,
   stroke: number | undefined
+const endpoint: string | undefined =
+  localOnly && import.meta.env.VITE_MGLABS_AI_ALLOW_MEDIA === 'on'
+    ? import.meta.env.VITE_MGLABS_INPAINT_ORIGIN
+    : undefined
+const prompt = ref('')
+let pending: AbortController | undefined
+const LOCAL_INPAINT_TIMEOUT_MS = 120000
+async function generate() {
+  if (!endpoint || !mask || !source || !display.value || busy.value || !marked.value) return
+  const original = source
+  const { width, height } = original
+  const job = ++epoch
+  const abort = new AbortController()
+  pending = abort
+  busy.value = true
+  try {
+    const selection = mask.getImageData(0, 0, width, height)
+    const buffer = canvas2D()
+    buffer.canvas.width = width
+    buffer.canvas.height = height
+    buffer.putImageData(original, 0, 0)
+    const image = await savePNG(buffer.canvas)
+    const matte = new ImageData(width, height)
+    for (let i = 0; i < matte.data.length; i += 4) {
+      matte.data.fill(selection.data[i + 3], i, i + 3)
+      matte.data[i + 3] = 255
+    }
+    buffer.putImageData(matte, 0, 0)
+    const bytes = await requestInpaint(
+      endpoint,
+      { image, mask: await savePNG(buffer.canvas), width, height, prompt: prompt.value },
+      AbortSignal.any([abort.signal, AbortSignal.timeout(LOCAL_INPAINT_TIMEOUT_MS)]),
+      chargeLocalRequest,
+      globalThis.fetch.bind(globalThis)
+    )
+    const result = await bitmap(bytes)
+    if (job !== epoch || !display.value || store.graph.getNode(id)?.fills[0]?.imageHash !== hash)
+      return
+    const pixels = compositeEdit(original, selection, result, preserveAlpha.value)
+    canvas2D(display.value).putImageData(new ImageData(pixels, width, height), 0, 0)
+    preview.value = true
+    failed.value = false
+  } catch {
+    if (job === epoch) failed.value = true
+  } finally {
+    if (job === epoch) {
+      busy.value = false
+      pending = undefined
+    }
+  }
+}
 function reset() {
+  pending?.abort()
+  pending = undefined
+  prompt.value = ''
   epoch++
   source = undefined
   mask = undefined
@@ -56,7 +112,7 @@ async function load() {
     if (!key || !bytes) throw new Error('Photo missing')
     const img = await bitmap(bytes)
     const canvas = display.value
-    if (!canvas || job !== epoch) return
+    if (!canvas || job !== epoch || store.graph.getNode(id)?.fills[0]?.imageHash !== key) return
     hash = key
     source = img
     mask = canvas2D()
@@ -70,9 +126,13 @@ async function load() {
     if (job === epoch) busy.value = false
   }
 }
-watch([() => id, () => store.state.sceneVersion], () => {
-  if (loaded.value && store.graph.getNode(id)?.fills[0]?.imageHash !== hash) reset()
-})
+watch(() => id, reset, { flush: 'sync' })
+watch(
+  () => store.state.sceneVersion,
+  () => {
+    if (loaded.value && store.graph.getNode(id)?.fills[0]?.imageHash !== hash) reset()
+  }
+)
 function clear() {
   if (!source || !mask || !display.value) return
   mask.clearRect(0, 0, source.width, source.height)
@@ -98,7 +158,8 @@ function point(event: PointerEvent) {
     ctx.lineWidth = Math.max(1, (brush.value * Math.min(canvas.width, canvas.height)) / 100)
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
-    ctx.strokeStyle = '#ff377a96'
+    // The overlay is translucent for the editor, the model needs full coverage.
+    ctx.strokeStyle = ctx === mask ? '#ffffff' : '#ff377a96'
     if (start) {
       ctx.beginPath()
       ctx.moveTo(x, y)
@@ -182,7 +243,25 @@ async function apply() {
         {{ ru ? 'Загрузить оригинал' : 'Load original' }}
       </button>
       <PhotoMatches v-if="marked && !preview" :key="revision" :id="id" :ru="ru" :query="query" />
-      <button v-if="marked && !preview" @click="render">
+      <fieldset v-if="endpoint && marked && !preview" :disabled="busy">
+        <label
+          >{{ ru ? 'Генеративная замена по маске' : 'Generative replacement'
+          }}<input maxlength="500" v-model="prompt" class="w-full border"
+        /></label>
+        <small
+          >{{
+            ru
+              ? 'Модель получит исходное фото целиком, маску и описание.'
+              : 'The model receives the full photo, mask and prompt.'
+          }}
+          {{ endpoint }}</small
+        >
+        <button :disabled="!prompt.trim()" @click="generate">
+          {{ ru ? 'Передать локальной модели и показать' : 'Send to local model and preview' }}
+        </button>
+      </fieldset>
+      <button v-if="busy && pending" @click="reset">{{ ru ? 'Отменить' : 'Cancel' }}</button>
+      <button v-if="marked && !preview" :disabled="busy" @click="render">
         {{ ru ? 'Показать без объекта' : 'Preview repair' }}
       </button>
       <button v-if="preview" :disabled="busy" @click="apply">

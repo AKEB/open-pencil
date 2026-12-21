@@ -4,7 +4,7 @@ import { ref, useTemplateRef, onBeforeUnmount } from 'vue'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
 
 import { useEditorStore } from '@/app/editor/active-store'
-import { pixelDiff, layerDifferences } from '@/app/editor/handoff/pixels'
+import { pixelDiff, compareRegions } from '@/app/editor/handoff/pixels'
 import { descendants } from '@/app/editor/handoff/playback'
 
 const { id: inputId, ru: inputRu } = defineProps<{ id: string; ru: boolean }>()
@@ -13,7 +13,9 @@ const preview = useTemplateRef('preview')
 const tolerance = ref(20),
   message = ref(''),
   busy = ref(false)
-const differences = ref<ReturnType<typeof layerDifferences>>([])
+const differences = ref<ReturnType<typeof compareRegions>['items']>([])
+const skipped = ref(0),
+  total = ref(0)
 let job = 0
 let file: File | undefined
 onBeforeUnmount(() => {
@@ -28,6 +30,8 @@ async function run() {
   busy.value = true
   message.value = ''
   differences.value = []
+  skipped.value = 0
+  total.value = 0
   const revision = store.state.sceneVersion
   const bitmaps: ImageBitmap[] = []
   canvas.width = 1
@@ -62,20 +66,21 @@ async function run() {
     const base = pixels(design)
     const actual = pixels(shot).data
     const root = getAxisAlignedWorldBounds(n, store.graph)
-    const regions = descendants(store.graph, n)
-      .filter((c) => !c.childIds.length)
-      .slice(0, 500)
-      .map((c) => {
-        const b = getAxisAlignedWorldBounds(c, store.graph)
-        return {
-          name: c.name,
-          x: ((b.x - root.x) * w) / root.width,
-          y: ((b.y - root.y) * h) / root.height,
-          width: (b.width * w) / root.width,
-          height: (b.height * h) / root.height
-        }
-      })
-    differences.value = layerDifferences(base.data, actual, w, tolerance.value, regions)
+    const all = descendants(store.graph, n).filter((c) => !c.childIds.length)
+    const regions = all.slice(0, 500).map((c) => {
+      const b = getAxisAlignedWorldBounds(c, store.graph)
+      return {
+        name: c.name,
+        x: ((b.x - root.x) * w) / root.width,
+        y: ((b.y - root.y) * h) / root.height,
+        width: (b.width * w) / root.width,
+        height: (b.height * h) / root.height
+      }
+    })
+    const report = compareRegions(base.data, actual, w, tolerance.value, regions)
+    differences.value = report.items
+    skipped.value = all.length - regions.length + report.skipped
+    total.value = report.total
     const diff = pixelDiff(base.data, actual, w, tolerance.value)
     base.data.set(diff.result)
     context.putImageData(base, 0, 0)
@@ -129,13 +134,24 @@ async function run() {
       /></label>
       <canvas ref="preview" class="w-full" height="1" />
       <output>{{ message }}</output>
+      <small v-if="skipped" role="status"
+        >{{ ru ? 'Лимит сравнения. Не проверено областей' : 'Comparison limit. Unchecked areas' }} ·
+        {{ skipped }}</small
+      >
+      <small v-if="total"
+        >{{ ru ? 'Показано отличий' : 'Differences shown' }} · {{ differences.length }} /
+        {{ total }}</small
+      >
       <small v-if="differences.length">{{
         ru
-          ? 'До 12 областей слоёв. Сдвиг приблизительный, в пикселях сравнения.'
-          : 'Up to 12 layer areas. Estimated shift in comparison pixels.'
+          ? 'До 12 областей слоёв. Оценка сдвига в пределах ±8 px по каждой оси.'
+          : 'Up to 12 layer areas. Estimated shift within ±8 px per axis.'
       }}</small>
       <div v-for="(item, i) in differences" :key="i" data-test-id="layer-difference">
         {{ item.name }} · {{ item.count }} px ·
+        <strong v-if="item.outOfRange"
+          >{{ ru ? 'Возможный сдвиг за пределами ±8 px' : 'Possible shift beyond ±8 px' }} ·
+        </strong>
         {{
           item.offset
             ? 'Δ x, y ≈ ' + item.offset.join(', ')
