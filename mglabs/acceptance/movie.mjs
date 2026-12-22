@@ -33,7 +33,8 @@ for (let i = 0; i < 4000; i++)
   wav.writeInt16LE(Math.round(16000 * Math.sin((i * Math.PI) / 10)), 44 + 2 * i)
 // Includes startup plus one second of raw video on slower machines.
 const uhd = process.argv[3] === '--4k'
-const movieDeadlineMs = uhd ? 150000 : 30000
+const duration = process.argv.includes('--long') ? 30000 : 1000
+const movieDeadlineMs = (uhd ? 150000 : 30000) + duration * 3
 for (const engine of [chromium, webkit]) {
   const browser = await engine.launch(engine === chromium ? { channel: 'chrome' } : {})
   const timeout = setTimeout(() => void browser.close(), movieDeadlineMs)
@@ -56,7 +57,7 @@ for (const engine of [chromium, webkit]) {
     })
     await page.getByRole('button').click()
     const data = await page.evaluate(
-      async ({ wave, scale }) => {
+      async ({ wave, scale, duration }) => {
         const recordMotion = window.exportMovie
         const canvas = document.createElement('canvas')
         canvas.width = 640 * scale
@@ -72,19 +73,19 @@ for (const engine of [chromium, webkit]) {
           context,
           file: new File([Uint8Array.from(wave)], 'tone.wav'),
           volume: 80,
-          offset: 240,
+          offset: duration - 760,
           trim: 20,
           length: 300
         }
         const keys = [
           { x: 0, y: 0, opacity: 1, ms: 0 },
-          { x: 70, y: 0, opacity: 1, ms: 1000 }
+          { x: 70, y: 0, opacity: 1, ms: duration }
         ]
         const bytes = await recordMotion(img, keys, 'mp4', new AbortController().signal, 60, sound)
         await context.close()
         return Array.from(bytes)
       },
-      { wave: Array.from(wav), scale: uhd ? 6 : 1 }
+      { wave: Array.from(wav), duration, scale: uhd ? 6 : 1 }
     )
     const file = process.argv[2] + '/' + engine.name() + '.mp4'
     assert.ok(data.length > 1000)

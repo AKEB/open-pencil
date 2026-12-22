@@ -148,3 +148,20 @@ test('a newer edit remains visible to reviewers after an old baseline is restore
     expect(reviewChanges(g, frame, false)).toBeUndefined()
   }
 })
+
+test('T174 T175 T220 | compare two versions, pan and zoom together, fade to baseline and return side by side', async () => {
+  const { comparisonView } = await import('@/app/editor/handoff/versions')
+  const pair = (overlay: boolean, percent: number) =>
+    comparisonView(1000, 500, 2, 30, -40, overlay, percent)
+  const [left, right] = pair(false, 10)
+  expect(left.style).toEqual({})
+  expect(left.box).toBe(right.box)
+  const coords = left.box.split(' ').map(Number)
+  for (const [i, n] of [250, 70, 560, 280].entries()) expect(coords[i]).toBeCloseTo(n, 5)
+  const [base, current] = pair(true, 36)
+  expect(base.style.opacity).toBe(1)
+  expect(current.style.opacity).toBe(0.36)
+  expect(base.style.gridArea).toBe(current.style.gridArea)
+  expect(pair(true, 0)[1].style.opacity).toBe(0)
+  expect(pair(false, 0)[1]).toEqual(right)
+})

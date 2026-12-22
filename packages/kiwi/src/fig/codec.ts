@@ -462,6 +462,7 @@ export interface NodeChange {
   prototypeStartNodeID?: GUID
 
   overlayPositionType?: string
+  overlayRelativePosition?: Vector
   overlayBackgroundInteraction?: string
   overlayBackgroundAppearance?: {
     backgroundType?: string

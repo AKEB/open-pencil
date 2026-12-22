@@ -429,3 +429,21 @@ test('keeps the file it has when the same font is read or downloaded again', asy
   expect(manager.renderFamily(family, 'Regular')).toBe(family)
   expect(manager.renderShardFamilies(family, 'Regular')).toEqual([])
 })
+
+test('176 | losing access to a company font drops its bytes and a subsequent brand revision does not render the old face', async () => {
+  const manager = offlineManager()
+  const family = 'Team · Sans'
+  await manager.markLoaded(family, 'Regular', new Uint8Array(24).fill(1).buffer, 'local')
+  await manager.markLoaded(family, 'Bold', new Uint8Array(24).fill(2).buffer)
+  manager.withdrawHostFace(family, 'Regular')
+  manager.withdrawHostFace(family, 'Bold')
+  expect(manager.loadedData(family, 'Regular')).toBeNull()
+  expect(manager.loadedData(family, 'Bold')).not.toBeNull()
+  const missing = manager.renderFamily(family, 'Regular')
+  expect(missing).not.toBe(family)
+  const next = new Uint8Array(24).fill(3).buffer
+  await manager.markLoaded(family, 'Regular', next, 'local')
+  expect(manager.loadedData(family, 'Regular')).toBe(next)
+  expect(manager.renderFamily(family, 'Regular')).not.toBe(missing)
+  expect(manager.renderFamily(family, 'Regular')).not.toBe(family)
+})

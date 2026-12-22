@@ -474,3 +474,25 @@ test('shopper transitions keep custom cubic controls and spring parameters after
   expect(result.prototypeMotion?.easingFunction).toEqual([0.25, 0, 0.75, 1])
   expect(result.prototypeRules[0].actions[0].easingFunction).toEqual([160, 20, 1])
 })
+
+test('T125 | a cart keeps manual overlay coordinates after a second .fig save', async () => {
+  await initCodec()
+  const editor = createEditor()
+  try {
+    const frame = editor.graph.createNode('FRAME', editor.state.currentPageId, {
+      prototypeOverlay: { anchor: 'MANUAL', position: { x: 20, y: 36 }, outside: true, dim: 0.5 }
+    })
+    const read = async (graph: typeof editor.graph) =>
+      parseFigFile((await exportFigFile(graph)).slice().buffer)
+    const one = await read(editor.graph)
+    expect(one.getNode(frame.id)?.prototypeOverlay).toEqual(frame.prototypeOverlay)
+    one.updateNode(frame.id, {
+      prototypeOverlay: { anchor: 'MANUAL', position: { x: 47, y: 92 }, outside: false, dim: 0.5 }
+    })
+    expect((await read(one)).getNode(frame.id)?.prototypeOverlay).toEqual(
+      one.getNode(frame.id)?.prototypeOverlay
+    )
+  } finally {
+    editor.dispose()
+  }
+})

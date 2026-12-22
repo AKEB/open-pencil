@@ -44,6 +44,7 @@ import * as publisher from './migrations/040_publisher'
 import * as domainClaim from './migrations/041_domain_claim'
 import * as studioTeams from './migrations/042_studio_teams'
 import * as layerTouch from './migrations/043_layer_touch'
+import * as briefEditor from './migrations/044_brief_editor'
 import type { CloudDatabase } from './tables'
 
 /**
@@ -97,7 +98,8 @@ const migrations: Record<string, CloudMigration> = {
   '040_publisher': publisher,
   '041_domain_claim': domainClaim,
   '042_studio_teams': studioTeams,
-  '043_layer_touch': layerTouch
+  '043_layer_touch': layerTouch,
+  '044_brief_editor': briefEditor
 }
 
 /** Cloud's migrations, in order. */

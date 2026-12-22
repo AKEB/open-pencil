@@ -245,7 +245,7 @@ export function createEditor(options?: EditorOptions) {
   const canvasViews = createCanvasViewActions(ctx)
   const clipboardBridge = createClipboardBridge(clipboard, selection)
   const componentBridge = createComponentBridge(components, selection, structure, pages)
-  const structureBridge = createStructureBridge(structure, selection)
+  const structureBridge = createStructureBridge(structure, selection, nodes.flushNudge)
   const frameNavigation = createFrameNavigationBridge(ctx, selection, viewport)
   const undoBridge = createUndoBridge(undoActions, selection, nodes.flushNudge)
   const lintFixBridge = createLintFixBridge(ctx, nodes, structure, clipboard)

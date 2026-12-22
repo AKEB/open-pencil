@@ -7,6 +7,7 @@ import { SceneGraph } from '@open-pencil/scene-graph'
 import { hasInstanceOverride, recordInstanceOverride } from '@open-pencil/scene-graph/instances'
 import { pixelLength } from '@open-pencil/scene-graph/text'
 import { expectDefined } from '@open-pencil/test-support/assert'
+import { registerTestFont } from '@open-pencil/test-support/fonts/bundled'
 
 beforeAll(async () => {
   await initCodec()
@@ -74,6 +75,8 @@ test('an instance text the plugin API sets to truncate keeps truncating after re
   const api = new FigmaAPI(graph)
   const proxy = expectDefined(api.getNodeById(label.id))
   if (proxy.type !== 'TEXT') throw new Error('Expected the label')
+  await registerTestFont('Inter')
+  await api.loadFontAsync({ family: 'Inter', style: 'Regular' })
   proxy.textAutoResize = 'TRUNCATE'
   // Figma records only the truncation: the box was already fixed.
   expect(

@@ -102,3 +102,40 @@ test('an author selects two actual FIG versions and cannot merge into a locked d
     expect(card.width).toBe(320)
   })
 })
+
+test('178 | two authors resolve a price conflict and move a button together, reject a stale replay and undo both changes', async () => {
+  await withSyncedStores(
+    async ({ hostStore: host, peerStore: peer, hostSync }) => {
+      const g = host.graph
+      const card = g.createNode('FRAME', host.state.currentPageId, { name: 'Sale' })
+      const price = g.createNode('TEXT', card.id, { text: '100' })
+      const buy = g.createNode('RECTANGLE', card.id, { x: 10 })
+      hostSync.syncAllNodesToYjs()
+      await settleGraphSync()
+      const base = geometry(g, card)
+      const incoming = structuredClone(base)
+      expectDefined(incoming.get(price.id)).text = '90'
+      expectDefined(incoming.get(buy.id)).position.x = 60
+      peer.updateNodeWithUndo(price.id, { text: '120' }, 'New price')
+      await settleGraphSync()
+      const preview = reviewRoom(host, card.id, base, incoming)
+      expect(preview.changes.filter((c) => c.conflict).map((c) => c.field)).toEqual(['text'])
+      expect(applyRoomReview(host, preview, { 0: 'incoming', 1: 'incoming' })).toBe(true)
+      await settleGraphSync()
+      for (const s of [host, peer]) {
+        expect(s.graph.getNode(price.id)?.text).toBe('90')
+        expect(s.graph.getNode(buy.id)?.x).toBe(60)
+      }
+      expect(() => applyRoomReview(host, preview, { 0: 'incoming', 1: 'incoming' })).toThrow(
+        'Stale'
+      )
+      host.undo.undo()
+      await settleGraphSync()
+      for (const s of [host, peer]) {
+        expect(s.graph.getNode(price.id)?.text).toBe('120')
+        expect(s.graph.getNode(buy.id)?.x).toBe(10)
+      }
+    },
+    { bindGraphEvents: true }
+  )
+})

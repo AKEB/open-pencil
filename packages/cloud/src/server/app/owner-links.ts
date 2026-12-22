@@ -1,5 +1,6 @@
 import type { CloudAPIEnvironment } from '#cloud/server/api'
 import type { CloudDatabase } from '#cloud/server/db'
+import { advanceCollaborationEpoch } from '#cloud/server/sharing/access'
 import { documentParams } from '#cloud/server/validation'
 import { Hono } from 'hono'
 import type { Kysely } from 'kysely'
@@ -58,6 +59,51 @@ export function ownerLinks(db: Kysely<CloudDatabase>) {
             .executeTakeFirst()
       if (!result) return c.body(null, 409)
       return c.json(data)
+    })
+  })
+  const guestSchema = v.strictObject({
+    email: v.pipe(v.string(), v.trim(), v.toLowerCase(), v.email(), v.maxLength(254))
+  })
+  app.post('/:documentId/owner-links/revoke-guest', documentParams, async (c) => {
+    c.header('Cache-Control', 'private, no-store')
+    if (!c.req.header('content-type')?.startsWith('application/json')) return c.body(null, 415)
+    const input = v.safeParse(guestSchema, await c.req.json().catch(() => null))
+    if (!input.success) return c.body(null, 400)
+    const { documentId } = c.req.valid('param')
+    const owner = c.get('actor').userId
+    const { email } = input.output
+    return db.transaction().execute(async (tx) => {
+      const spaces = tx.selectFrom('workspace').select('id').where('ownerId', '=', owner).forShare()
+      const docs = tx.selectFrom('document').select('id').where('workspaceId', 'in', spaces)
+      if (
+        !(await docs.where('id', '=', documentId).where('deletedAt', 'is', null).executeTakeFirst())
+      )
+        return c.notFound()
+      const guest = tx
+        .selectFrom('user')
+        .select((eb) => eb.cast<string>('id', 'text').as('id'))
+        .where((eb) => eb(eb.fn<string>('lower', ['email']), '=', email))
+      const now = new Date()
+      const invitations = await tx
+        .updateTable('documentInvitation')
+        .set({ revokedAt: now })
+        .where('emailNormalized', '=', email)
+        .where('documentId', 'in', docs)
+        .where('acceptedAt', 'is', null)
+        .where('revokedAt', 'is', null)
+        .executeTakeFirst()
+      const changed = await tx
+        .updateTable('documentGrant')
+        .set({ revokedAt: now, updatedAt: now, briefEditor: false })
+        .where('userId', 'in', guest)
+        .where('userId', '!=', owner)
+        .where('documentId', 'in', docs)
+        .where('revokedAt', 'is', null)
+        .returning('documentId')
+        .execute()
+      for (const id of changed.map((row) => row.documentId).sort())
+        await advanceCollaborationEpoch(tx, id)
+      return c.json({ grants: changed.length, invitations: Number(invitations.numUpdatedRows) })
     })
   })
   return app

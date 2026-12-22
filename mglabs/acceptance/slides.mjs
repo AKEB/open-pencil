@@ -12,6 +12,7 @@ import { slideRows } from '@open-pencil/scene-graph/slides'
 
 import { editableDeck } from '@/app/editor/handoff/outline'
 import { returnSlides } from '@/app/editor/handoff/return-slides'
+import { slidePackage } from '@/app/editor/handoff/slide-package'
 await initCodec()
 const file = process.argv[2]
 if (process.argv[3]) {
@@ -84,3 +85,9 @@ if (process.argv[3]) {
     flag: 'wx'
   })
 }
+
+const report = slidePackage(await readFile(file))
+process.stdout.write(
+  JSON.stringify({ slides: report.order.length, external: report.external }) + '\n'
+)
+assert.equal(report.external.length, 0, 'Linked resources require offline review')

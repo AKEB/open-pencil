@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test'
 
 import { createCloudTestDatabase } from '#cloud-tests/helpers/database'
+import { fixtureHTTP } from '#cloud-tests/helpers/fixture-http'
 import { createMemoryObjectStore } from '#cloud-tests/helpers/objects'
 import { connectTestClient, until } from '#cloud-tests/helpers/relay'
-import { listen } from '#cloud/runtime/node/listen'
 import { scimDirectory } from '#cloud/runtime/node/scim'
 import {
   createCollaborationRelay,
@@ -205,10 +205,10 @@ test('an IdP moves a signed-in employee between managed groups, retries safely a
       { workspaceId: b, value: 'ios', role: 'viewer' }
     ]
     const app = scimDirectory(database, roles, ['studio.example'], async () => current)
-    const server = await listen(app, 0, '127.0.0.1')
+    const server = await fixtureHTTP(app)
     stop = server.close
     const call = (path: string, body?: unknown, token = current) =>
-      fetch('http://127.0.0.1:' + server.url.port + '/scim/v2/' + path, {
+      server.request('/scim/v2/' + path, {
         method: body ? 'PATCH' : 'GET',
         headers: { authorization: 'Bearer ' + token, 'Content-Type': 'application/scim+json' },
         body: body ? JSON.stringify(body) : undefined
@@ -446,7 +446,7 @@ test('HR provisions an editor before first SSO, transfers and disables them with
     const secret = 'secret-for-directory-operator-0123456789'
     const app = scimDirectory(
       database,
-      [{ workspaceId, value: 'studio', role: 'editor' }],
+      [{ workspaceId, value: 'studio', role: 'editor', viewerValue: 'review' }],
       ['studio.example'],
       async () => secret
     )
@@ -487,6 +487,14 @@ test('HR provisions an editor before first SSO, transfers and disables them with
         schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
         Operations: [{ op: 'replace', path, value }]
       })
+    const memberships = () =>
+      database.selectFrom('workspaceMember').select('role').where('userId', '=', id).execute()
+    expect((await patch('roles', [{ value: 'studio' }, { value: 'review' }])).status).toBe(409)
+    expect(await memberships()).toEqual([{ role: 'editor' }])
+    for (let i = 0; i < 2; i++) {
+      expect((await patch('roles', [{ value: 'review' }])).ok).toBe(true)
+      expect(await memberships()).toEqual([{ role: 'viewer' }])
+    }
     expect((await patch('roles', [])).ok).toBe(true)
     expect(
       await database.selectFrom('workspaceMember').select('role').where('userId', '=', id).execute()

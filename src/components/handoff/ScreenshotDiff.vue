@@ -266,6 +266,9 @@ async function run(start = 0) {
       }}</small>
       <div v-for="(item, i) in differences" :key="i" data-test-id="layer-difference">
         {{ item.name }} · {{ item.count }} px ·
+        <span v-if="!item.offset && !item.outOfRange">{{
+          ru ? 'Сдвиг не определён · ' : 'Shift undetermined · '
+        }}</span>
         <strong v-if="item.outOfRange"
           >{{
             (ru ? 'Возможный сдвиг за пределами ±' : 'Possible shift beyond ±') +

@@ -63,3 +63,15 @@ test('catalogue label scrolls to the top then stays pinned until scrolling back,
     expect(g.getNode(label.id)?.y).toBe(90)
   }
 })
+
+import { unsupportedMedia } from '@/app/editor/handoff/offline'
+test('179 | warn once for an unsupported video format before downloading a three-screen flow', () => {
+  const slide = (mime: string) => ({
+    image: '',
+    links: [],
+    media: { data: 'data:' + mime + ';base64,YQ==', cue: 0 }
+  })
+  const deck = [slide('video/webm'), slide('video/mp4'), slide('video/webm')]
+  expect(unsupportedMedia(deck, (mime) => mime === 'video/mp4')).toEqual(['video/webm'])
+  expect(unsupportedMedia(deck, () => true)).toEqual([])
+})

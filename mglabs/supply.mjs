@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, verify, createPublicKey } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -14,8 +14,15 @@ export function profile(env) {
   return settings
 }
 
-export async function inventory(folder, version) {
-  const entries = (await readFile(join(folder, 'SHA256SUMS'), 'utf8')).trim().split(/\r?\n/)
+export function verifyManifest(data, signature, pinnedKey) {
+  const key = createPublicKey(pinnedKey)
+  if (key.asymmetricKeyType !== 'ed25519' || !verify(null, data, key, signature))
+    throw new Error('Untrusted installer manifest')
+}
+export async function inventory(folder, version, trust) {
+  const bytes = await readFile(join(folder, 'SHA256SUMS'))
+  if (trust) verifyManifest(bytes, trust.signature, trust.pinnedKey)
+  const entries = bytes.toString('utf8').trim().split(/\r?\n/)
   const required = new Set([
     'windows-x64.exe',
     'windows-arm64.exe',
@@ -38,9 +45,18 @@ export async function inventory(folder, version) {
   return { version, licenses: { editor: 'MIT', cloud: 'Apache-2.0' }, artifacts }
 }
 if (import.meta.main) {
-  const folder = process.argv[2]
+  const [folder, keyFile, signatureFile] = process.argv.slice(2)
+  if (Boolean(keyFile) !== Boolean(signatureFile))
+    throw new Error('Provide a public key and detached signature')
+  const trust = keyFile
+    ? { pinnedKey: await readFile(keyFile), signature: await readFile(signatureFile) }
+    : undefined
   const version = (await import('../package.json', { with: { type: 'json' } })).default.version
   process.stdout.write(
-    JSON.stringify(folder ? await inventory(folder, version) : profile(process.env), null, 2) + '\n'
+    JSON.stringify(
+      folder ? await inventory(folder, version, trust) : profile(process.env),
+      null,
+      2
+    ) + '\n'
   )
 }

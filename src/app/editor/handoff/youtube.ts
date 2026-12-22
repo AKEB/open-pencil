@@ -1,6 +1,9 @@
 // Only the stable ID becomes document data. Never round-trip embeds, tokens or tracking parameters.
-export function playerURL(id?: string) {
-  return id && /^[A-Za-z0-9_-]{11}$/.test(id)
+export function playerURL(
+  id?: string,
+  policy: string = import.meta.env.VITE_MGLABS_EXTERNAL_VIDEO ?? 'on'
+) {
+  return policy === 'on' && id && /^[A-Za-z0-9_-]{11}$/.test(id)
     ? 'https://www.youtube-nocookie.com/embed/' + id
     : null
 }

@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { describe, expect, test, vi } from 'bun:test'
 
+import { parseFigFile } from '@open-pencil/core/io/formats/fig'
 import { asDouble } from '@open-pencil/test-support/doubles'
 
 import * as saveTargets from '@/app/document/io/save/targets'
@@ -173,6 +174,47 @@ describe('close_document and save_document never prompt', () => {
   })
 
   /** Save As installs this handle, then the first open fails and later opens write. */
+  test('T002 T016 | a clean profile saves the price offline, closes, and a second reader reopens it after a simulated month without a key', async () => {
+    const chunks: Uint8Array<ArrayBuffer>[] = []
+    const handle = asDouble<FileSystemFileHandle>({
+      kind: 'file',
+      name: 'Checkout.fig',
+      getFile: async () => asDouble<File>({ lastModified: 0 }),
+      createWritable: async () =>
+        asDouble<FileSystemWritableFileStream>(
+          new WritableStream<Uint8Array>({
+            write(bytes) {
+              chunks.push(new Uint8Array(bytes))
+            }
+          })
+        )
+    })
+    const tab = createTab()
+    tab.store.setDocumentSource(handle.name, 'fig', handle)
+    const graph = tab.store.graph
+    const page = graph.getPages()[0]
+    const order = graph.createNode('FRAME', page.id, { name: 'Checkout' })
+    graph.createNode('TEXT', order.id, { text: '149 ₽', name: 'Price' })
+    await request('save_document', { document_id: tab.id })
+    expect(tab.store.hasUnsavedChanges()).toBe(false)
+    await request('close_document', { document_id: tab.id, unsaved: 'discard' })
+    const file = new File(chunks, handle.name)
+    expect(file.size).toBeGreaterThan(100)
+    const read = async () => {
+      const opened = await parseFigFile(await file.arrayBuffer())
+      const frame = opened.getChildren(opened.getPages()[0].id).find((n) => n.name === 'Checkout')
+      if (!frame) throw new Error('Lost checkout')
+      return opened.getChildren(frame.id).find((n) => n.name === 'Price')?.text
+    }
+    expect(await read()).toBe('149 ₽')
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 32 * 86400000)
+    try {
+      expect(await read()).toBe('149 ₽')
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   function pickedHandle(name: string) {
     const calls = { createWritable: 0, written: 0 }
     let fail = true

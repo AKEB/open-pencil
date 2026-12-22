@@ -57,6 +57,7 @@ const mappingSchema = v.pipe(
     v.strictObject({
       value: v.pipe(v.string(), v.nonEmpty(), v.maxLength(128)),
       role: v.picklist(['viewer', 'editor']),
+      viewerValue: v.optional(v.pipe(v.string(), v.nonEmpty(), v.maxLength(128))),
       workspaceId: v.pipe(v.string(), v.uuid())
     })
   ),
@@ -161,15 +162,35 @@ async function revokeDirectAccess(tx: Tx, userId: string, workspaceId: string) {
     )
     .execute()
 }
+function acceptsRole(rules: Mapping, value: string) {
+  return rules.some((rule) => rule.value === value || rule.viewerValue === value)
+}
+function checkViewerRoles(rules: Mapping) {
+  const names = new Set(rules.map((rule) => rule.value))
+  for (const rule of rules) {
+    if (!rule.viewerValue) continue
+    if (rule.role !== 'editor' || names.has(rule.viewerValue)) throw new DirectoryConflictError()
+    names.add(rule.viewerValue)
+  }
+}
+function requestedRole(rule: Mapping[number], roles: Set<string>, active: boolean) {
+  if (!active) return null
+  if (rule.viewerValue && roles.has(rule.viewerValue)) {
+    if (roles.has(rule.value)) throw new DirectoryConflictError()
+    return 'viewer'
+  }
+  return roles.has(rule.value) ? rule.role : null
+}
 async function reconcile(tx: Tx, person: Resource, rules: Mapping, apply: boolean) {
   const identity = identityOf(person)
   const user = await resolveAccount(tx, identity)
   const userId = user.id
   const roles = new Set(person.roles.map((x) => x.value))
-  if (person.roles.some((item) => !rules.some((rule) => rule.value === item.value)))
+  if (person.roles.some((item) => !acceptsRole(rules, item.value)))
     throw new DirectoryConflictError()
   const changes = []
-  for (const { value, workspaceId, role } of rules) {
+  for (const rule of rules) {
+    const { workspaceId } = rule
     const membership = await tx
       .selectFrom('workspaceMember')
       .select('role')
@@ -179,7 +200,7 @@ async function reconcile(tx: Tx, person: Resource, rules: Mapping, apply: boolea
       .executeTakeFirst()
     if (membership?.role === 'admin') throw new DirectoryConflictError()
     const before = membership?.role ?? null
-    const after = person.active && roles.has(value) ? role : null
+    const after = requestedRole(rule, roles, person.active)
     if (before === after) continue
     changes.push({ workspaceId, before, after })
     if (!apply) continue
@@ -217,6 +238,7 @@ export async function importDirectory(
   const rules = v
     .parse(mappingSchema, mapping)
     .toSorted((a, b) => a.workspaceId.localeCompare(b.workspaceId))
+  checkViewerRoles(rules)
   const list = v.parse(listSchema, input)
   const ids = new Set(rules.map((item) => item.workspaceId))
   const names = list.Resources.map((person) => {
@@ -251,6 +273,7 @@ export async function importDirectory(
 // The push adapter shares the file importer's identity, ownership and audit rules.
 export function managedTeams(input: unknown) {
   const rules = v.parse(mappingSchema, input)
+  checkViewerRoles(rules)
   if (
     new Set(rules.map((r) => r.workspaceId)).size !== rules.length ||
     new Set(rules.map((r) => r.value)).size !== rules.length
@@ -311,9 +334,12 @@ export function accountDirectory(db: Kysely<CloudDatabase>, rules: Mapping, doma
         rules.map((r) => r.workspaceId)
       )
       .execute()
-    const roles = rules
-      .filter((r) => memberships.some((m) => m.workspaceId === r.workspaceId && m.role === r.role))
-      .map((r) => ({ value: r.value }))
+    const roles = rules.flatMap((r) => {
+      const m = memberships.find((item) => item.workspaceId === r.workspaceId)
+      if (m?.role === r.role) return [{ value: r.value }]
+      if (m?.role === 'viewer' && r.viewerValue) return [{ value: r.viewerValue }]
+      return []
+    })
     return {
       id: row.id,
       userName: row.login,
@@ -390,8 +416,7 @@ export function accountDirectory(db: Kysely<CloudDatabase>, rules: Mapping, doma
       }
     },
     async change(ids: string[], change: Change) {
-      if (change.roles?.some((name) => !rules.some((r) => r.value === name)))
-        throw new InvalidChangeError()
+      if (change.roles?.some((name) => !acceptsRole(rules, name))) throw new InvalidChangeError()
       await db
         .transaction()
         .setIsolationLevel('serializable')
@@ -401,17 +426,18 @@ export function accountDirectory(db: Kysely<CloudDatabase>, rules: Mapping, doma
             if (change.group && !before.active) throw new DirectoryConflictError()
             const roles = new Set(change.roles ?? before.roles.map((r) => r.value))
             if (change.group) {
-              if (change.group.add) roles.add(change.group.value)
-              else roles.delete(change.group.value)
+              if (change.group.add) {
+                const alias = rules.find((r) => r.value === change.group?.value)?.viewerValue
+                if (alias) roles.delete(alias)
+                roles.add(change.group.value)
+              } else roles.delete(change.group.value)
             }
             const active = change.active ?? before.active
             if (!active && change.roles?.length) throw new InvalidChangeError()
             let scope = rules
             if (change.group) scope = rules.filter((r) => r.value === change.group?.value)
             else if (active && !change.roles) scope = []
-            const nextRoles = Array.from(roles).filter((name) =>
-              scope.some((r) => r.value === name)
-            )
+            const nextRoles = Array.from(roles).filter((name) => acceptsRole(scope, name))
             await reconcile(
               tx,
               { ...before, active, roles: nextRoles.map((value) => ({ value })) },

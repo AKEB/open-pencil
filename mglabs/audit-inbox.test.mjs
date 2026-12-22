@@ -26,3 +26,27 @@ test('151 | concurrent deliveries after a lost acknowledgment keep one revocatio
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+import { deliver, verifyReceipt } from './siem.mjs'
+test('171 | an acknowledgment for a different revocation never advances the checkpoint', async () => {
+  const ids = []
+  const revoke = { id: 'one', deliveryOrder: 1, action: 'guest.revoked' }
+  const send = (items, receipt) =>
+    deliver(
+      0,
+      () => ({ items, next: String(items.length), more: false }),
+      (_, id) =>
+        verifyReceipt(
+          new Response(null, { headers: receipt ? { 'Idempotency-Key': receipt } : {} }),
+          id,
+          true
+        ),
+      (n) => ids.push(n)
+    )
+  await expect(send([revoke, { ...revoke, deliveryOrder: 2 }], 'one')).rejects.toThrow()
+  await expect(send([revoke], 'two')).rejects.toThrow()
+  await expect(send([revoke])).rejects.toThrow()
+  expect(ids).toEqual([])
+  await send([revoke], 'one')
+  expect(ids).toEqual([1])
+})

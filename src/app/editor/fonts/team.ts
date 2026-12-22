@@ -37,14 +37,28 @@ function attributes(style: string) {
 }
 let ready: Promise<HostFontFamily[]> | undefined
 let revision = 0
+const activeFaces = new Map<FontFace, { family: string; style: string; id: string }>()
+function reconcileFaces(entries: v.InferOutput<typeof indexSchema>) {
+  for (const [face, entry] of activeFaces) {
+    if (
+      entries.some((e) => e.id === entry.id && e.style === entry.style && e.family === entry.family)
+    )
+      continue
+    document.fonts.delete(face)
+    activeFaces.delete(face)
+    fontManager.withdrawHostFace(entry.family, entry.style)
+  }
+}
 
 /** The authenticated same-origin service is opt-in. Never persist a font or a credential here. */
 export function teamFonts(refresh = false): Promise<HostFontFamily[]> {
   if (ready && !refresh) return ready
   const request = ++revision
+  fontManager.setHostFontCatalog([])
   ready = catalog()
     .then((entries) => {
       if (request !== revision) return []
+      reconcileFaces(entries)
       const families = new Set(entries.map((entry) => entry.family))
       const result = [...families].map((family) => ({
         family,
@@ -56,14 +70,17 @@ export function teamFonts(refresh = false): Promise<HostFontFamily[]> {
       return result
     })
     .catch(() => {
-      if (request === revision) fontManager.setHostFontCatalog([])
+      if (request === revision) {
+        reconcileFaces([])
+        fontManager.setHostFontCatalog([])
+      }
       return []
     })
   fontManager.setHostFontLoader(async (family, style = 'Regular') => {
     if (!family.startsWith('Team · ')) return null
     // Recheck membership before each new face, even if the picker was opened earlier.
     const entry = (await catalog()).find((item) => item.family === family && item.style === style)
-    if (!entry) return null
+    if (!entry || request !== revision) return null
     const response = await fetch('/team-fonts/' + entry.id + '.ttf', {
       ...options,
       signal: AbortSignal.timeout(FACE_TIMEOUT_MS)
@@ -86,6 +103,7 @@ export function teamFonts(refresh = false): Promise<HostFontFamily[]> {
     }).load()
     if (request !== revision) return null
     document.fonts.add(loaded)
+    activeFaces.set(loaded, entry)
     return bytes
   })
   return ready

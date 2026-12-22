@@ -1,20 +1,15 @@
 import { test, expect } from 'bun:test'
 
 import { createCloudTestDatabase } from '#cloud-tests/helpers/database'
+import { fixtureHTTP } from '#cloud-tests/helpers/fixture-http'
 import { auditFeed } from '#cloud/runtime/node/audit-feed'
-import { listen } from '#cloud/runtime/node/listen'
 import * as v from 'valibot'
 
 test('SIEM resumes a page after an outage, includes late records and rejects the retired key', async () => {
   const { database, close } = await createCloudTestDatabase()
   const old = crypto.randomUUID()
   let key: string = old
-  const service = () =>
-    listen(
-      auditFeed(database, async () => key),
-      0,
-      '127.0.0.1'
-    )
+  const service = () => fixtureHTTP(auditFeed(database, async () => key))
   let http = await service()
   try {
     const actorUserId = crypto.randomUUID()
@@ -40,7 +35,7 @@ test('SIEM resumes a page after an outage, includes late records and rejects the
       )
     )
     const get = (cursor: string, token = key) =>
-      fetch('http://127.0.0.1:' + http.url.port + '/api/v1/audit?limit=2&after=' + cursor, {
+      http.request('/api/v1/audit?limit=2&after=' + cursor, {
         headers: { authorization: 'Bearer ' + token }
       })
     const read = async (cursor: string) => {

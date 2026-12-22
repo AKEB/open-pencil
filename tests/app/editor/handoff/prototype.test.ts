@@ -127,3 +127,28 @@ test('variant action inherited from a master only changes the addressed instance
   expect(g.getNode(b.id)?.componentId).toBe(off.id)
   expect(a.componentId).toBe(off.id)
 })
+
+test('T120 | the visitor opens a help page once, no automatic or credential-bearing links', async () => {
+  const { openPrototypeLink } = await import('@/app/editor/handoff/playback')
+  const seen: string[][] = []
+  const open = (...args: string[]) => seen.push(args)
+  expect(openPrototypeLink('https://help.example/pay', true, open)).toBe(true)
+  expect(openPrototypeLink('https://help.example/pay', false, open)).toBe(false)
+  expect(openPrototypeLink('https://user@help.example', true, open)).toBe(false)
+  expect(seen).toEqual([['https://help.example/pay', '_blank', 'noopener,noreferrer']])
+})
+test('T121 | jump directly to the price below the fold while the heading stays visible', async () => {
+  const { scrollScene, scrollDistance } = await import('@/app/editor/handoff/playback')
+  const g = new SceneGraph()
+  const frame = g.createNode('FRAME', g.getPages()[0].id, {
+    y: 52,
+    height: 300,
+    prototypeScroll: 'VERTICAL'
+  })
+  const header = g.createNode('TEXT', frame.id, { y: 0, prototypeFixed: true })
+  const price = g.createNode('TEXT', frame.id, { y: 680, height: 35 })
+  g.createNode('RECTANGLE', frame.id, { y: 1000, height: 80 })
+  expect(scrollScene(g, frame, scrollDistance(g, frame, price), 0)).toBe(680)
+  expect(price.y).toBe(0)
+  expect(header.y).toBe(0)
+})

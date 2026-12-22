@@ -248,3 +248,18 @@ test('two page owners resolve a common component, inspect the decision and resto
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('178 | retrying an approved sale cannot overwrite the new price after reconnection', async () => {
+  await initCodec()
+  const source = new SceneGraph()
+  const id = source.createNode('TEXT', source.getPages()[0].id, { text: '100' }).id
+  const data = await exportFigFile(source)
+  const [base, main, branch] = await Promise.all(
+    [1, 2, 3].map(() => parseFigFile(data.slice().buffer))
+  )
+  branch.updateNode(id, { text: '90' })
+  const selection = review(base, main, branch)
+  main.updateNode(id, { text: '120' })
+  await expect(mergeReviewed(await exportFigFile(main), selection)).rejects.toThrow('Stale')
+  expect(main.getNode(id).text).toBe('120')
+})

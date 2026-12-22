@@ -5,6 +5,8 @@ import { testApp } from '#cloud-tests/integration/server/documents/publication-c
 
 import { repoPath } from '@open-pencil/test-support/paths'
 
+const emulate = process.argv.includes('--emulate-model')
+const preload = emulate ? ['--preload', repoPath('mglabs', 'acceptance', 'model-fixture.mjs')] : []
 const ctx = await testApp()
 try {
   const alice = ctx.api.documents
@@ -79,7 +81,7 @@ try {
   assert.equal(request, instruction)
   assert.notEqual(theme, hidden)
   assert.equal((await (await templates(copy, 'brandLayout')).json()).items.length, 1)
-  const client = Bun.spawn([process.execPath, repoPath('mglabs', 'team-reuse.mjs')], {
+  const client = Bun.spawn([process.execPath, ...preload, repoPath('mglabs', 'team-reuse.mjs')], {
     stdin: new Blob([JSON.stringify({ theme, request })]),
     stderr: 'inherit',
     stdout: 'inherit'
@@ -93,7 +95,9 @@ try {
   for (const kind of ['formPrompt', 'brandLayout'])
     assert.equal((await templates(copy, kind)).status, 404)
   process.stdout.write(
-    'PASS team reuse with Qwen3, two identities, independent form, theme, conflict and withdrawal\n'
+    'PASS team reuse with ' +
+      (emulate ? 'emulated OpenAI endpoint' : 'Qwen3') +
+      ', two identities, independent form, theme, conflict and withdrawal\n'
   )
 } finally {
   await ctx.runtime.close()

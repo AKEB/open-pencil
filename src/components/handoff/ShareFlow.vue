@@ -5,8 +5,8 @@ import { cloudHandoff } from '@/app/cloud/integration'
 import { downloadBlob } from '@/app/document/io/browser'
 import { useEditorStore } from '@/app/editor/active-store'
 import { counters } from '@/app/editor/handoff/counters'
-import { offlineHTML } from '@/app/editor/handoff/offline'
-import { presentation } from '@/app/editor/handoff/presentation'
+import { offlineHTML, browserMedia } from '@/app/editor/handoff/offline'
+import { presentation, offlineStateLimit } from '@/app/editor/handoff/presentation'
 
 const { start: inputStart, ru: inputRu } = defineProps<{ start: string; ru: boolean }>()
 const store = useEditorStore()
@@ -127,6 +127,11 @@ function playbackDetails(approximations: string[]) {
       : '\nRecipients get all table rows.'
   return summary
 }
+function mediaSummary(missing: string[]) {
+  const bound = inputRu ? '\nЛимит динамических состояний — ' : '\nDynamic state limit — '
+  const message = inputRu ? '\nЭтот браузер не поддерживает ' : '\nUnsupported in this browser — '
+  return bound + offlineStateLimit + (missing.length ? message + missing.join(', ') : '')
+}
 async function run(mode: 'html' | 'publish' | 'revoke') {
   busy.value = true
   status.value = ''
@@ -181,12 +186,17 @@ async function run(mode: 'html' | 'publish' | 'revoke') {
       )
     }
     let summary = summaryText()
+    if (mode === 'html') {
+      summary += mediaSummary(browserMedia(slides))
+    }
     if (bounds.length) summary += '\n' + bounds.join('\n')
     summary += playbackDetails(approximations)
     includeTables.value = false
     if (mode === 'html' && omissions.some((o) => o.reason === 'limit')) {
       status.value = inputRu
-        ? 'Не все состояния поместились. Сократите сценарий перед выгрузкой.'
+        ? 'Превышен лимит динамических состояний (' +
+          offlineStateLimit +
+          '). Сократите сценарий перед выгрузкой.'
         : 'Too many states. Shorten the flow before exporting.'
       return
     }

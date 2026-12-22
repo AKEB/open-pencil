@@ -159,3 +159,49 @@ test('a competing deletion after read-back prevents a successful recovery report
   )
   assert.equal(scans, 2)
 })
+
+test('T013 T210 | no partial publication on a corrupt tail, resume 2099 assets without overwriting verified images', async () => {
+  const source = Array.from({ length: 2099 }, (_, i) => Buffer.from('Artwork ' + i))
+  const index = source
+    .map((data, i) => ['object/' + i, sha(data), data.length].join('|'))
+    .join('\n')
+  const archive = Buffer.concat(source),
+    bucket = new Map()
+  const run = (opts = {}) =>
+    restore({
+      manifest: index,
+      total: archive.length,
+      expected: source.length,
+      read: async (offset, size) => archive.subarray(offset, offset + size),
+      fetchCopy: async (key) => bucket.get(key),
+      put: async (key, value) => {
+        assert.ok(!bucket.has(key))
+        bucket.set(key, Buffer.from(value))
+      },
+      listKeys: async function* () {
+        yield* bucket.keys()
+      },
+      ...opts
+    })
+  archive[archive.length - 1] ^= 1
+  await assert.rejects(run())
+  assert.equal(bucket.size, 0)
+  archive[archive.length - 1] ^= 1
+  await assert.rejects(
+    run({
+      progress(n) {
+        if (n === 1024) throw new Error('Offline')
+      }
+    }),
+    /Offline/
+  )
+  assert.equal(bucket.size, 1024)
+  assert.deepEqual(await run(), { verified: 2099, uploaded: 1075, bytes: archive.length })
+  assert.deepEqual(await run({ auditOnly: true }), {
+    uploaded: 0,
+    verified: 2099,
+    missing: 0,
+    bytes: archive.length
+  })
+  source.forEach((b, i) => assert.deepEqual(bucket.get('object/' + i), b))
+})

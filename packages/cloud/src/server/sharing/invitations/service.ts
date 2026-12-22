@@ -287,6 +287,7 @@ export function createInvitationService(
           })
           .onConflict((conflict) =>
             conflict.columns(['documentId', 'userId']).doUpdateSet({
+              briefEditor: false,
               permission: invitation.permission,
               createdBy: invitation.invitedBy,
               revokedAt: null,

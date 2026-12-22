@@ -106,7 +106,7 @@ function review() {
       if (!change.conflict) choices.value[change.index] = 'incoming'
     preview.value = result
     if (!result.changes.length)
-      message.value = ru ? 'Нет переносимых изменений геометрии.' : 'No mergeable geometry changes.'
+      message.value = ru ? 'Нет доступных изменений.' : 'No mergeable changes.'
   })
 }
 function merge() {
@@ -116,10 +116,12 @@ function merge() {
     const latest = await api.mergeHead(head)
     signal.throwIfAborted()
     if (head !== latest) throw new Error('Cloud revision changed')
-    const decisions = item.changes.map(({ name, ...row }) => ({
-      ...row,
-      choice: choices.value[row.index]
-    }))
+    const decisions = item.changes.map(({ name, ...row }) => {
+      const choice = choices.value[row.index]
+      if (row.field === 'text')
+        return { index: row.index, key: row.key, field: row.field, conflict: row.conflict, choice }
+      return { ...row, choice }
+    })
     const data = new Blob(
       [
         JSON.stringify(
@@ -135,10 +137,11 @@ function merge() {
     preview.value = undefined
     message.value = ru
       ? 'Применено в комнате. Для возврата отмените последнее действие.'
-      : 'Merged into the room. Undo to restore the previous geometry.'
+      : 'Merged into the room. Undo to restore the previous values.'
   })
 }
-function format(v: number | { parent: string; x: number; y: number }) {
+function format(v: string | number | { parent: string; x: number; y: number }) {
+  if (typeof v === 'string') return JSON.stringify(v)
   if (typeof v === 'number') return String(v)
   return (preview.value?.scene.get(v.parent)?.name ?? v.parent) + ' (' + v.x + ', ' + v.y + ')'
 }
@@ -148,13 +151,13 @@ function format(v: number | { parent: string; x: number; y: number }) {
     v-if="remote && selected"
     class="max-h-64 shrink-0 overflow-auto border-b border-border p-2 text-xs"
   >
-    <summary>{{ ru ? 'Слияние геометрии из Cloud' : 'Merge geometry from Cloud' }}</summary>
+    <summary>{{ ru ? 'Слияние слоёв из Cloud' : 'Merge layers from Cloud' }}</summary>
     <fieldset class="grid min-w-0 gap-2 py-2" :disabled="busy">
       <p>
         {{
           ru
-            ? 'Сравните выделенный объект в двух версиях с текущим. До 500 слоёв без автолейаута. Размеры фигур и фреймов, позиции дочерних слоёв и перенос одного слоя в конец фрейма. Текст и оформление останутся текущими.'
-            : 'Compare the selection across two saved versions and this room. Up to 500 free-layout layers. Merge shape and frame sizes, child positions and one move to the end of a frame. Text and appearance stay local.'
+            ? 'Сравните выделенный объект в двух версиях с текущим. До 500 слоёв без автолейаута. Размеры фигур и фреймов, позиции дочерних слоёв и перенос одного слоя в конец фрейма. Можно сравнить простой текст без переменных и смешанных стилей до 4 000 знаков. Оформление останется текущим.'
+            : 'Compare the selection across two saved versions and this room. Up to 500 free-layout layers. Merge shape and frame sizes, child positions and one move to the end of a frame. Compare up to 4,000 characters of plain text without bindings or mixed styles. Appearance stays local.'
         }}
       </p>
       <button type="button" @click="list()">{{ ru ? 'Загрузить версии' : 'Load versions' }}</button>

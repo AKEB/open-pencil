@@ -91,7 +91,19 @@ const palette = computed(() => {
   )?.value
   return [...new Set(raw?.split(',', 12).filter((c) => /^#[\da-f]{6}$/.test(c)))]
 })
+const reviewPalette = ref<string>()
+watch(
+  incoming,
+  () => {
+    reviewPalette.value = palette.value.join(',')
+  },
+  { flush: 'sync' }
+)
+const paletteChanged = computed(
+  () => !!incoming.value.trim() && reviewPalette.value !== palette.value.join(',')
+)
 function importPalette() {
+  if (paletteChanged.value) return
   const merged = uniq([
     ...palette.value,
     ...incoming.value
@@ -249,8 +261,25 @@ function place(stamp?: string) {
           placeholder="#aabbcc, #112233"
           @input="invalidColors = false"
         />
-        <button type="button" :disabled="!incoming.trim()" @click="importPalette">
+        <button type="button" :disabled="!incoming.trim() || paletteChanged" @click="importPalette">
           {{ ru ? 'Добавить цвета' : 'Add colours' }}
+        </button>
+      </div>
+      <p>
+        {{
+          ru
+            ? 'Добавляются только новые цвета. Изменения исходной доски не переносятся.'
+            : 'Only new colours are added. Later changes on the source board are not synced.'
+        }}
+      </p>
+      <div v-if="paletteChanged" role="alert">
+        {{
+          ru
+            ? 'Палитра изменилась. Сверьте цвета перед добавлением.'
+            : 'Palette changed. Check the colours before adding.'
+        }}
+        <button type="button" @click="reviewPalette = palette.join(',')">
+          {{ ru ? 'Цвета проверены' : 'Reviewed colours' }}
         </button>
       </div>
       <span v-if="invalidColors" role="alert">

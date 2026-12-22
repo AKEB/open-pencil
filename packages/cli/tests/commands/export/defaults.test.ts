@@ -12,7 +12,7 @@ setDefaultTimeout(30_000)
 
 const io = new IORegistry(BUILTIN_IO_FORMATS)
 
-async function createFigFixture() {
+async function createFigFixture(paintFrame = false, hidden = false) {
   const dir = await mkdtemp(join(tmpdir(), 'open-pencil-export-cli-'))
   const figPath = join(dir, 'card.fig')
   const graph = makeSceneGraph('Export Page')
@@ -21,6 +21,11 @@ async function createFigFixture() {
     width: 1280,
     height: 720
   })
+  if (hidden) firstFrame.visible = false
+  if (paintFrame)
+    firstFrame.fills = [
+      { type: 'SOLID', color: { r: 0, g: 0.5, b: 1, a: 1 }, opacity: 1, visible: true }
+    ]
   const rect = createRect(graph, firstFrame.id, {
     name: 'Export Card',
     x: 0,
@@ -52,7 +57,7 @@ async function createFigFixture() {
 
   const result = await io.writeDocument('fig', graph)
   await Bun.write(figPath, result.data as Uint8Array)
-  return { dir, figPath }
+  return { dir, figPath, rectId: rect.id }
 }
 
 test('FIG export preserves the whole document by default', async () => {
@@ -283,4 +288,71 @@ test('export CLI can write external standalone HTML assets', async () => {
   expect(html).not.toContain('<style>')
   expect(css).toContain('.flex')
   expect(css).toContain('.op-stage')
+})
+
+test('T190 T195 T196 T198 | one unattended export delivers three exact sizes from a single source', async () => {
+  const { dir, figPath } = await createFigFixture(true)
+  const before = await Bun.file(figPath).arrayBuffer()
+  const path = join(dir, 'card.preview.png')
+  const run = (scale: string, output = path) =>
+    runCLI(['export', figPath, '--format', 'png', '--scale', scale, '-o', output])
+  const result = await run('1,1.5,2')
+  expect(result.exitCode).toBe(0)
+  for (const scale of [1, 1.5, 2]) {
+    const bytes = await Bun.file(join(dir, 'card.preview@' + scale + 'x.png')).arrayBuffer()
+    const header = new DataView(bytes)
+    expect(header.getUint32(0)).toBe(0x89504e47)
+    expect(header.getUint32(16)).toBe(1280 * scale)
+    expect(header.getUint32(20)).toBe(720 * scale)
+  }
+  expect(await Bun.file(path).exists()).toBe(false)
+  for (const bad of ['1,1.0', '1,', '2,0', '1,NaN']) {
+    expect((await run(bad, join(dir, 'bad.png'))).exitCode).not.toBe(0)
+    expect(await Bun.file(join(dir, 'bad@1x.png')).exists()).toBe(false)
+  }
+  expect((await run('1,2', join(figPath, 'bad.png'))).exitCode).not.toBe(0)
+  expect(await Bun.file(figPath).arrayBuffer()).toEqual(before)
+}, 90000)
+test('F140 T191 T194 | marketing receives actual JPEG and WebP encodings without renaming files', async () => {
+  const { dir, figPath } = await createFigFixture()
+  for (const format of ['jpg', 'webp']) {
+    const output = join(dir, 'offer.' + format)
+    const result = await runCLI(['export', figPath, '-f', format, '-o', output])
+    expect(result.exitCode).toBe(0)
+    const data = new DataView(await Bun.file(output).arrayBuffer())
+    if (format === 'jpg') {
+      expect(data.getUint16(0)).toBe(0xffd8)
+      expect(data.getUint16(data.byteLength - 2)).toBe(0xffd9)
+    } else {
+      expect(data.getUint32(0)).toBe(0x52494646)
+      expect(data.getUint32(8)).toBe(0x57454250)
+    }
+  }
+}, 90000)
+
+test('T214 | a developer gets only the selected layer in an IDE report, hidden ancestors deny export', async () => {
+  for (const hidden of [false, true]) {
+    const { dir, figPath, rectId } = await createFigFixture(false, hidden)
+    const target = join(dir, 'card.inspect.json')
+    const result = await runCLI(['export', figPath, '--node', rectId, '--format', 'inspect'], {
+      cwd: dir
+    })
+    if (hidden) {
+      expect(result.exitCode).not.toBe(0)
+      expect(await Bun.file(target).exists()).toBe(false)
+      continue
+    }
+    expect(result.exitCode).toBe(0)
+    const text = await Bun.file(target).text()
+    expect(JSON.parse(text)).toMatchObject({
+      version: 1,
+      layer: 'Export Card',
+      fields: expect.arrayContaining([
+        { key: 'width', value: '160px' },
+        { key: 'height', value: '80px' }
+      ])
+    })
+    expect(text).not.toContain('Second Card')
+    expect(text).not.toContain('First slide')
+  }
 })

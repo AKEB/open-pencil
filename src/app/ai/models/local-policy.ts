@@ -1,5 +1,7 @@
 import { usageStorage } from '@/app/cache'
 import type { FetchFunction } from '@/app/http/types'
+
+import { rejectAttachments } from './attachments'
 export function localUsage() {
   return usage(usageStorage)
 }
@@ -43,26 +45,6 @@ export function reserve(
   storage.setItem(key, JSON.stringify([...requests, now.toISOString()]))
 }
 
-// Discriminate an attachment from ordinary user text such as "image".
-function rejectAttachments(name: string, value: unknown) {
-  const fileKey =
-    /^(?:file_id|file_data|file_url|image_url|audio_url|video_url|input_audio|input_image|input_video|input_file|attachments)$/i.test(
-      name
-    )
-  if (fileKey && value != null && !(Array.isArray(value) && value.length === 0))
-    throw new Error('Model attachments disabled')
-  if (typeof value === 'string') {
-    const part = name === 'type' && /^(?:input_)?(?:image|audio|file|video)(?:_url)?$/i.test(value)
-    if (
-      part ||
-      /data:(?:image|audio|video|application)\//i.test(value) ||
-      /data:[^,\s]*;base64,/i.test(value)
-    )
-      throw new Error('Model attachments disabled')
-  }
-  return value
-}
-
 export function localFetch(
   base: string,
   send: FetchFunction,
@@ -91,7 +73,11 @@ export function localFetch(
     init.signal?.throwIfAborted()
     if (!allowMedia) JSON.parse(init.body, rejectAttachments)
     await charge()
-    return send(target, { ...init, redirect: 'error', credentials: 'omit' })
+    init.signal?.throwIfAborted()
+    const headers = new Headers(init.headers)
+    if (url.hostname === '127.0.0.1' && url.port === '11435' && !headers.has('Idempotency-Key'))
+      headers.set('Idempotency-Key', crypto.randomUUID())
+    return send(target, { ...init, headers, redirect: 'error', credentials: 'omit' })
   }
 }
 export function policyFetch(base: string, send: FetchFunction | undefined) {

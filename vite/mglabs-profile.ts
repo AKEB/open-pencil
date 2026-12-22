@@ -27,6 +27,7 @@ export function capabilities(env: Record<string, string | undefined>, target: 'c
     if (value !== 'on' && value !== 'off') throw new Error('Invalid ' + name)
     return value === 'on'
   }
+  enabled('EXTERNAL_VIDEO', true)
   const generation = enabled('AI_LOCAL_ONLY'),
     media = enabled('AI_ALLOW_MEDIA')
   if (generation) validateBudget(setting('AI_DAILY_REQUESTS'))
@@ -36,7 +37,10 @@ export function capabilities(env: Record<string, string | undefined>, target: 'c
   validateEndpoints(photo, site, media)
   const signer = setting('WIDGET_SIGNER'),
     catalog = setting('WIDGET_CATALOG')
-  if ((signer !== undefined || setting('WIDGET_REVOKED') !== undefined) && (!signer || !catalog))
+  if (
+    (signer !== undefined || catalog !== undefined || setting('WIDGET_REVOKED') !== undefined) &&
+    (!signer || !catalog)
+  )
     throw new Error('Signed catalog incomplete')
   const flags = {
     prototype: enabled('PROTOTYPE_EDIT'),
@@ -71,6 +75,13 @@ export function profilePlugin(
   return {
     name: 'mglabs-profile',
     apply: 'build',
+    transformIndexHtml(html) {
+      const name = env.VITE_MGLABS_DEPLOYMENT_NAME
+      if (name === undefined) return html
+      if (!/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,63}$/u.test(name))
+        throw new Error('Invalid deployment title')
+      return html.replace('<title>OpenPencil</title>', '<title>' + name + '</title>')
+    },
     generateBundle() {
       if (env.VITE_MGLABS_PROTOTYPE_EDIT === undefined && env.VITE_MGLABS_REQUIRED === undefined)
         return

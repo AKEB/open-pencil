@@ -22,6 +22,41 @@ const rule = ref<Rule>()
 const draft = ref<Rule['mode']>('inherit')
 const busy = ref(false)
 const failed = ref(false)
+const guest = ref(''),
+  report = ref('')
+const countsSchema = v.strictObject({ grants: v.number(), invitations: v.number() })
+async function revokeGuest() {
+  if (busy.value || !guest.value.trim()) return
+  const current = ++seq
+  busy.value = true
+  failed.value = false
+  report.value = ''
+  try {
+    const result = await cloudServerFetch(target.server.id)(
+      target.discovery.apiURL + '/v1/documents/' + target.documentId + '/owner-links/revoke-guest',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: guest.value.trim() }),
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(OWNER_RULE_TIMEOUT_MS)
+      }
+    )
+    if (!result.ok) throw new Error('Revoke failed')
+    const { grants, invitations } = v.parse(countsSchema, await result.json())
+    if (current !== seq) return
+    report.value = ru.value
+      ? `Отозвано доступов к файлам — ${grants}, приглашений — ${invitations}.`
+      : `Revoked ${grants} file grants and ${invitations} invitations.`
+    guest.value = ''
+    emit('changed')
+  } catch {
+    if (current === seq) failed.value = true
+  } finally {
+    if (current === seq) busy.value = false
+  }
+}
 let seq = 0
 async function request(change?: Rule) {
   const current = ++seq
@@ -54,6 +89,8 @@ async function request(change?: Rule) {
 watch(
   () => target,
   () => {
+    guest.value = ''
+    report.value = ''
     rule.value = undefined
     void request()
   },
@@ -87,6 +124,29 @@ watch(
       >
         {{ ru ? 'Применить ко всем моим командам' : 'Apply to all my workspaces' }}
       </button>
+      <details>
+        <summary>{{ ru ? 'Отозвать прямой доступ гостя' : 'Revoke direct guest access' }}</summary>
+        <p>
+          {{
+            ru
+              ? 'Во всех моих командах будут отозваны личные доступы к файлам и приглашения к ним. Членство в командах и общие ссылки сохранятся.'
+              : 'Removes personal document grants and pending file invitations across all my workspaces. Team memberships and shared links remain active.'
+          }}
+        </p>
+        <label
+          >{{ ru ? 'Почта гостя' : 'Guest email'
+          }}<input
+            v-model="guest"
+            type="email"
+            :disabled="busy"
+            autocomplete="off"
+            @input="report = ''"
+        /></label>
+        <button type="button" :disabled="busy || !guest.trim()" @click="revokeGuest">
+          {{ ru ? 'Отозвать во всех моих командах' : 'Revoke across my workspaces' }}
+        </button>
+        <p role="status">{{ report }}</p>
+      </details>
       <p v-if="failed" role="alert">
         {{
           ru

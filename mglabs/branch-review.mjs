@@ -256,11 +256,22 @@ export function review(base, main, branch, choices = {}) {
     reviewFields({ id, a, b, c, unused, choices, conflicts, changes })
   }
   if (unused.size) throw new Error('Unknown or stale field decision')
-  return { changes, conflicts }
+  const expected = changes.map(({ id, field }) =>
+    structuredClone(readField(main.getNode(id), field))
+  )
+  return { changes, conflicts, expected }
+}
+function verifyFields(b, result) {
+  for (const [i, { id, field }] of result.changes.entries()) {
+    const node = b.getNode(id)
+    if (!node || !same(readField(node, field), result.expected[i]))
+      throw new Error('Stale field ' + field)
+  }
 }
 export async function mergeReviewed(mainBytes, result) {
   if (result.conflicts.length) throw new Error('Unresolved conflicts')
   const b = await parseFigFile(Uint8Array.from(mainBytes).buffer)
+  verifyFields(b, result)
   for (const { id, field, value, move } of result.changes)
     if (field === 'parentId') {
       if (

@@ -6,6 +6,8 @@ import { expectDefined } from '@open-pencil/test-support/assert'
 import { createMemoryRooms } from '@open-pencil/test-support/collab/memory-transport'
 
 import { openRoomSession, type RoomSession } from '@/app/collab/session'
+import { reviewChanges } from '@/app/editor/handoff/review'
+import { snapshot } from '@/app/editor/handoff/versions'
 import { createEditorStore, type EditorStore } from '@/app/editor/session'
 
 const ROOM = 'dddddddddddddddddddddddddddddddd'
@@ -255,4 +257,81 @@ test('a quick price question is visible only in presence and leaves both design 
     await settle()
     expect(guestSession.peers.value.some((p) => p.cursorNote)).toBe(false)
   })
+})
+
+test('F083 | a reviewer applauds for eight seconds without changing a board or creating a permanent comment', async () => {
+  await withRoom(async ({ host, guest, hostSession, guestSession, settle }) => {
+    const revisions = [host.state.sceneVersion, guest.state.sceneVersion]
+    hostSession.updateCursor(32, 48, host.state.currentPageId)
+    const sent = Date.now()
+    expect(hostSession.postCursorNote('👏')).toBe(true)
+    await settle()
+    const received = () =>
+      guestSession.peers.value.find((p) => p.clientId === hostSession.clientId)?.cursorNote
+    expect(received()?.text).toBe('👏')
+    expect(received()?.pageId).toBe(host.state.currentPageId)
+    expect(received()?.expires).toBeGreaterThanOrEqual(sent + 8000)
+    await Bun.sleep(8200)
+    await settle()
+    expect(received()).toBeFalsy()
+    expect([host.state.sceneVersion, guest.state.sceneVersion]).toEqual(revisions)
+    expect(threadIds(guest)).toEqual(['t1'])
+  })
+}, 15000)
+
+test('T172 F075 | a remote price edit keeps its author and flags the approved cart for review', async () => {
+  let frameId = '',
+    priceId = ''
+  await withRoom(
+    async ({ host, guest, hostSession, guestSession, settle }) => {
+      const frame = expectDefined(host.graph.getNode(frameId))
+      expect(reviewChanges(host.graph, frame, false)).toBeUndefined()
+      expect(guest.graph.getNode(priceId)?.text).toBe('10')
+      const received: string[] = [],
+        authored: string[] = []
+      const stopOwner = hostSession.onLocalLayer?.((id) => received.push(id))
+      const stopAuthor = guestSession.onLocalLayer?.((id) => authored.push(id))
+      try {
+        expect(stopOwner).toBeDefined()
+        guest.graph.updateNode(priceId, { text: '11' })
+        await settle()
+        expect(host.graph.getNode(priceId)?.text).toBe('11')
+        expect(authored).toContain(priceId)
+        expect(authored).not.toContain(frameId)
+        expect(received).not.toContain(priceId)
+        for (const store of [host, guest]) {
+          const copy = expectDefined(store.graph.getNode(frameId))
+          expect(copy.status).toBe('ready-for-dev')
+          expect(reviewChanges(store.graph, copy, false)).toMatchObject({
+            count: 1,
+            baselineAuthor: 'Designer'
+          })
+        }
+      } finally {
+        stopOwner?.()
+        stopAuthor?.()
+      }
+    },
+    (host) => {
+      const frame = host.graph.createNode('FRAME', host.graph.getPages()[0].id, {
+        status: 'ready-for-dev',
+        name: 'Cart'
+      })
+      frameId = frame.id
+      priceId = host.graph.createNode('TEXT', frame.id, { name: 'Price', text: '10' }).id
+      host.writeHandoff([
+        {
+          id: frame.id,
+          key: 'baseline',
+          value: JSON.stringify({
+            version: crypto.randomUUID(),
+            date: new Date().toISOString(),
+            author: 'Designer',
+            image: 'data:image/png;base64,AA==',
+            layers: snapshot(host.graph, frame).layers
+          })
+        }
+      ])
+    }
+  )
 })

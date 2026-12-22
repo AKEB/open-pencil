@@ -3,6 +3,19 @@ import { captions } from './captions'
 import type { FormRegion } from './fields'
 import type { Slide } from './presentation'
 
+export function browserMedia(slides: Slide[]) {
+  const player = document.createElement('video')
+  return unsupportedMedia(slides, (type) => !!player.canPlayType(type))
+}
+export function unsupportedMedia(slides: Slide[], supports: (type: string) => boolean) {
+  const types = new Set<string>()
+  for (const slide of slides) {
+    if (!slide.media) continue
+    const mime = slide.media.data.slice(5).split(';', 1)[0]
+    if (!supports(mime)) types.add(mime)
+  }
+  return [...types]
+}
 function player(media: Slide['media'], count: number) {
   if (!media) return ''
   const { data, cue, to } = media
@@ -57,6 +70,8 @@ function textInputs(fields: FormRegion[] = []) {
     .join('')
 }
 function eventData(l: Slide['links'][number]) {
+  if (l.pointer === 'enter' || l.pointer === 'leave' || l.pointer === 'press')
+    return ' hidden data-pointer="' + l.pointer + '"'
   let event = ''
   if (l.timer !== undefined) event = ' hidden data-delay="' + Number(l.timer) + '"'
   else if (l.key !== undefined) event = ' hidden data-key="' + Number(l.key) + '"'
@@ -92,13 +107,20 @@ export function offlineHTML(slides: Slide[]) {
             throw new Error('Invalid transition')
           const event = eventData(l)
           const from = ['LEFT', 'RIGHT', 'TOP', 'BOTTOM'].find((edge) => edge === l.from) ?? ''
-          return `<button data-from="${from}"${event} data-release="${l.release ? 1 : 0}" data-curve="${l.curve ?? 'linear'}"  aria-label="${l.to < 0 ? 'Back' : 'Screen ' + (l.to + 1)}" data-drag="${l.drag ? 1 : 0}" data-to="${l.to}" data-layer="${l.overlay ? (l.swap ? 2 : 1) : 0}" data-motion="${Number(l.motion ?? 0)}" style="left:${l.x}%;top:${l.y}%;width:${l.w}%;height:${l.h}%"></button>`
+          return `<button data-push="${l.push ? 1 : 0}" data-from="${from}"${event} data-release="${l.release ? 1 : 0}" data-curve="${l.curve ?? 'linear'}"  aria-label="${l.to < 0 ? 'Back' : 'Screen ' + (l.to + 1)}" data-drag="${l.drag ? 1 : 0}" data-to="${l.to}" data-layer="${l.overlay ? (l.swap ? 2 : 1) : 0}" data-motion="${Number(l.motion ?? 0)}" style="left:${l.x}%;top:${l.y}%;width:${l.w}%;height:${l.h}%"></button>`
         })
         .join('')
-      return `<main data-left="${Number(slide.left ?? -1)}" data-right="${Number(slide.right ?? -1)}" data-up="${Number(slide.up ?? -1)}" data-down="${Number(slide.down ?? -1)}" data-outside="${slide.outside ? 1 : 0}" data-dim="${Number(slide.dim ?? 0.4)}" ${index ? 'hidden' : ''}><img alt="Screen ${index + 1}" src="${slide.image}">${buttons}${textInputs(slide.fields)}${player(slide.media, slides.length)}</main>`
+      const anchor = slide.anchor ?? 'CENTER'
+      function edge(first: boolean, last: boolean) {
+        if (first) return 'start'
+        return last ? 'end' : 'center'
+      }
+      const vertical = edge(anchor.startsWith('TOP'), anchor.startsWith('BOTTOM'))
+      const horizontal = edge(anchor.endsWith('LEFT'), anchor.endsWith('RIGHT'))
+      return `<main data-width="${Number(slide.designWidth ?? 0)}" data-x="${Number(slide.position?.x ?? 0)}" data-y="${Number(slide.position?.y ?? 0)}" data-manual="${slide.position ? 1 : 0}" data-place="${vertical} ${horizontal}" data-left="${Number(slide.left ?? -1)}" data-right="${Number(slide.right ?? -1)}" data-up="${Number(slide.up ?? -1)}" data-down="${Number(slide.down ?? -1)}" data-outside="${slide.outside ? 1 : 0}" data-dim="${Number(slide.dim ?? 0.4)}" ${index ? 'hidden' : ''}><img alt="Screen ${index + 1}" src="${slide.image}">${buttons}${textInputs(slide.fields)}${player(slide.media, slides.length)}</main>`
     })
     .join('')
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>Prototype</title><style>[data-records] tr[aria-selected=true]{background:#dbeafe}[data-records] table{width:100%;border-collapse:collapse;font:14px system-ui}[data-records] input{background:white;position:sticky;top:0;width:100%;padding:5px}[data-records] td,[data-records] th{padding:4px;border:1px solid #ddd}body{margin:0;display:grid;place-items:center;background:#202124;min-height:100vh}main{position:relative;grid-area:1/1}main.modal{box-shadow:0 0 0 200vmax color(srgb 0 0 0 / var(--dim));z-index:1}main[inert]{pointer-events:none}#restart{z-index:50}img{display:block;max-width:100vw;max-height:100vh}button{position:absolute;background:transparent;border:0;cursor:pointer;padding:0}button[data-drag="1"]{touch-action:none;cursor:grab}button:hover,button:focus-visible{background:#0088ff30}#restart{position:fixed;right:8px;top:8px;background:#222;color:white;padding:6px;border-radius:6px}.record-cards table,.record-cards tbody{display:block;width:100%}.record-cards tbody tr:not([hidden]){display:grid;gap:4px;margin:8px;padding:10px;border:1px solid #cbd5e1;border-radius:10px;cursor:pointer}.record-cards td{border:none;overflow-wrap:anywhere}.record-cards td:first-child{font-weight:bold}.record-cards td::before{content:attr(data-title);color:#475569;margin-inline-end:8px}.record-cards thead{display:none}.record-cards tr[aria-selected=true]{background:#dbeafe}</style>${body}<button id="restart">Restart</button><script>
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>Prototype</title><style>[data-records] tr[aria-selected=true]{background:#dbeafe}[data-records] table{width:100%;border-collapse:collapse;font:14px system-ui}[data-records] input{background:white;position:sticky;top:0;width:100%;padding:5px}[data-records] td,[data-records] th{padding:4px;border:1px solid #ddd}body{margin:0;display:grid;place-items:center;background:#202124;min-height:100vh}main{position:relative;grid-area:1/1}main.modal{box-shadow:0 0 0 200vmax color(srgb 0 0 0 / var(--dim));z-index:1}main[inert]{pointer-events:none}#restart{z-index:50}img{display:block;max-width:100vw;max-height:100vh}button{position:absolute;background:transparent;border:0;cursor:pointer;padding:0}button[data-drag="1"]{touch-action:none;cursor:grab}body.hints main:not([inert]) button,button:hover,button:focus-visible{background:#0088ff30}#restart{position:fixed;right:8px;top:8px;background:#222;color:white;padding:6px;border-radius:6px}.record-cards table,.record-cards tbody{display:block;width:100%}.record-cards tbody tr:not([hidden]){display:grid;gap:4px;margin:8px;padding:10px;border:1px solid #cbd5e1;border-radius:10px;cursor:pointer}.record-cards td{border:none;overflow-wrap:anywhere}.record-cards td:first-child{font-weight:bold}.record-cards td::before{content:attr(data-title);color:#475569;margin-inline-end:8px}.record-cards thead{display:none}.record-cards tr[aria-selected=true]{background:#dbeafe}</style>${body}<button id="restart">Restart</button><script>
 const slides=[...document.querySelectorAll('main')],stack=[];let active=[0],lastWheel=-Infinity;
 for(const input of document.querySelectorAll('[data-records] input')){
  const rows=input.parentNode.querySelectorAll('tbody tr')
@@ -134,6 +156,7 @@ for(const input of document.querySelectorAll('[data-records] input')){
   select.add(new Option(th.textContent,''))
   const choices=Array.from(new Set(Array.from(rows,row=>row.cells[i].textContent)))
   choices.forEach((c,j)=>select.add(new Option(c||'∅',String(j+1))))
+  select.selectedIndex=0
   select.addEventListener('change',filter)
   select.addEventListener('keydown',e=>e.stopPropagation())
   bar.append(select)
@@ -142,7 +165,7 @@ for(const input of document.querySelectorAll('[data-records] input')){
  function filter(){
   const q=input.value.trim().toLowerCase()
   for(const row of rows){
-   row.hidden=filters.some(({select,choices},i)=>select.value&&choices[Number(select.value)-1]!==row.cells[i].textContent)||
+   row.hidden=filters.some(({select,choices},i)=>select.selectedIndex>0&&choices[select.selectedIndex-1]!==row.cells[i].textContent)||
      !Array.from(row.cells).some(c=>c.textContent.toLowerCase().includes(q))
   }
  }
@@ -176,7 +199,49 @@ for(const [i,slide] of slides.entries()){
  el.addEventListener('ended',advance)
 }
 window.addEventListener('pagehide',()=>document.querySelectorAll('video').forEach(v=>v.pause()))
-function show(next,ms=0,curve="linear",side=""){
+const inside=new Set()
+function pointerAction(e,kind){
+ const top=slides[active.at(-1)]
+ if(!top.contains(e.target)&&kind!=='exit')return
+ const rect=top.getBoundingClientRect()
+ if(!rect.width||!rect.height)return
+ const x=100*(e.clientX-rect.left)/rect.width,y=100*(e.clientY-rect.top)/rect.height
+ for(const b of top.querySelectorAll('[data-pointer]')){
+  const left=parseFloat(b.style.left),upper=parseFloat(b.style.top)
+  const hit=kind!=='exit'&&x>=left&&x<left+parseFloat(b.style.width)&&y>=upper&&y<upper+parseFloat(b.style.height)
+  const was=inside.has(b)
+  if(kind!=='press'){if(hit)inside.add(b);else inside.delete(b)}
+  if(b.dataset.pointer===(kind==='press'?(hit?'press':''):hit===was?'':hit?'enter':'leave')){
+    b.click()
+    return true
+  }
+ }
+}
+for(const s of slides)s.addEventListener('pointerleave',e=>{
+ if(!gesture&&s===slides[active.at(-1)]&&e.pointerType!=='touch')pointerAction(e,'exit')
+})
+function placeDialogs(){
+ const base=slides[active[0]]
+ const rect=base.getBoundingClientRect()
+ const scale=Number(base.dataset.width)>0?rect.width/Number(base.dataset.width):1
+ for(const index of active.slice(1)){
+   const el=slides[index]
+   if(el.dataset.manual!=='1')continue
+   el.style.position='fixed'
+   el.style.placeSelf='start'
+   el.style.left=rect.left+Number(el.dataset.x)*scale+'px'
+   el.style.top=rect.top+Number(el.dataset.y)*scale+'px'
+ }
+}
+window.addEventListener('resize',placeDialogs)
+window.addEventListener('load',placeDialogs)
+let outgoing
+function show(next,ms=0,curve="linear",side="",push=false){
+ const prior=slides[active.at(-1)]
+ outgoing?.remove()
+ outgoing=null
+ inside.clear()
+ resetDrag()
  clearTimeout(timeout)
  const timer=slides[next.at(-1)].querySelector('[data-delay]')
  if(timer&&autoSteps<100)timeout=setTimeout(()=>{autoSteps++;timer.click()},Number(timer.dataset.delay))
@@ -192,16 +257,32 @@ function show(next,ms=0,curve="linear",side=""){
     s.hidden=depth<0;
     s.inert=depth!==active.length-1;
     s.classList.toggle('modal',depth>0);
+    if(depth<=0){s.style.position='';s.style.left='';s.style.top=''}
+    s.style.placeSelf=depth>0?s.dataset.place:''
     s.style.zIndex=String(depth);
     s.style.setProperty('--dim',s.dataset.dim)
   });
+  placeDialogs()
   const current=slides[active.at(-1)]
   current.getAnimations().forEach(animation=>animation.cancel())
   const x=100*(Number(side==='RIGHT')-Number(side==='LEFT'))
   const y=100*(Number(side==='BOTTOM')-Number(side==='TOP'))
   const frames=x||y?[{transform:'translate('+x+'%,'+y+'%)'},{transform:'none'}]:[{opacity:0},{opacity:1}]
-  if(ms>0&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
-    current.animate(frames,{duration:ms,easing:CSS.supports('animation-timing-function',curve)?curve:'linear'})
+  if(ms>0&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    const timing={duration:ms,easing:CSS.supports('animation-timing-function',curve)?curve:'linear'}
+    if(push&&(x||y)&&prior!==current&&prior.hidden){
+      const ghost=prior.cloneNode(true)
+      outgoing=ghost
+      ghost.hidden=false
+      ghost.inert=true
+      ghost.setAttribute('aria-hidden','true')
+      ghost.style.zIndex=current.style.zIndex
+      current.before(ghost)
+      const a=ghost.animate([{transform:'none'},{transform:'translate('+(-x)+'%,'+(-y)+'%)'}],timing)
+      a.onfinish=a.oncancel=()=>ghost.remove()
+    }
+    current.animate(frames,timing)
+  }
 }
 function back(){show(active.length>1?active.slice(0,-1):stack.pop()??[0])}
 function scrollPage(d,horizontal=false){
@@ -210,6 +291,7 @@ function scrollPage(d,horizontal=false){
 }
 let gesture
 document.addEventListener('pointerdown',e=>{
+ if(e.isPrimary&&e.button===0&&pointerAction(e,'press')){e.preventDefault();return}
  if(gesture&&gesture.id!==e.pointerId){resetDrag();return}
  if(e.isPrimary&&e.button===0&&(e.target.dataset.drag==='1'||e.target.dataset.release==='1')){
   gesture={id:e.pointerId,x:e.clientX,y:e.clientY,button:e.target}
@@ -221,6 +303,7 @@ function resetDrag(){
  gesture=null
 }
 document.addEventListener('pointermove',e=>{
+ if(!gesture&&e.pointerType!=='touch'&&e.isPrimary)pointerAction(e,'move')
  if(gesture?.id===e.pointerId&&gesture.button.dataset.release==='1'){
   if(Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)>=14)gesture.cancelled=true
   return
@@ -248,14 +331,15 @@ document.addEventListener('click',e=>{
   if(active.length>1&&!top.contains(e.target)&&top.dataset.outside==='1')back()
   return
  }
+ if(e.target.closest('main')!==slides[active.at(-1)])return
  const {to,layer,motion}=e.target.dataset,target=Number(to)
  if(target<0){back();return}
  if(Number(layer)){
   if(active.includes(target)||active.length>=13)return
-  show([...(layer==='2'&&active.length>1?active.slice(0,-1):active),target],Number(motion),e.target.dataset.curve,e.target.dataset.from)
+  show([...(layer==='2'&&active.length>1?active.slice(0,-1):active),target],Number(motion),e.target.dataset.curve,e.target.dataset.from,e.target.dataset.push==='1')
  }else{
   stack.push([active[0]]);if(stack.length>Math.max(200,slides.length))stack.shift()
-  show([target],Number(motion),e.target.dataset.curve,e.target.dataset.from)
+  show([target],Number(motion),e.target.dataset.curve,e.target.dataset.from,e.target.dataset.push==='1')
  }
 })
 document.addEventListener('wheel',e=>{if(e.target.closest?.('[data-records]'))return;if((e.deltaX||e.deltaY)&&performance.now()-lastWheel>160){const horizontal=e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY);scrollPage(horizontal?(e.deltaX||e.deltaY):e.deltaY,horizontal);lastWheel=performance.now()}})
@@ -263,6 +347,7 @@ document.addEventListener('keydown',e=>{if(e.target instanceof HTMLMediaElement)
  if(e.target instanceof HTMLInputElement){if(e.key==='Escape')e.target.blur();return}if(e.ctrlKey||e.altKey||e.metaKey||e.repeat)return
  const match=[...slides[active.at(-1)].querySelectorAll('[data-key]')].find(el=>Number(el.dataset.key)===e.keyCode)
  if(match){e.preventDefault();match.click();return}
+ if(e.key==='h'||e.key==='H')document.body.classList.toggle('hints')
  if(e.key==='ArrowRight')scrollPage(1,true)
  if(e.key==='ArrowLeft')scrollPage(-1,true)
  if(e.key==='Escape')back();if(e.key==='PageDown')scrollPage(1);if(e.key==='PageUp')scrollPage(-1)})

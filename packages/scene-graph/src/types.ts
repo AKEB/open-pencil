@@ -967,7 +967,12 @@ export interface SceneNode {
     easing: string
     easingFunction?: number[]
   } | null
-  prototypeOverlay: { anchor: string; outside: boolean; dim: number } | null
+  prototypeOverlay: {
+    anchor: string
+    outside: boolean
+    dim: number
+    position?: Vector
+  } | null
   prototypeFixed: boolean
   prototypeScroll: 'NONE' | 'HORIZONTAL' | 'VERTICAL' | 'BOTH' | null
   prototypePosition: string | null

@@ -1,5 +1,6 @@
 import type { PrototypeAction, SceneNode } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
+import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import { canPlayVideo } from '@/app/document/io/browser'
 import type { EditorStore } from '@/app/editor/active-store'
@@ -17,17 +18,35 @@ import { timing, transitionFallback } from './transition'
 import { png } from './versions'
 
 function supportedTrigger(rule: Rule, offline: boolean) {
-  if (offline && ['MOUSE_UP', 'GAMEPAD_BUTTON'].includes(rule.trigger)) return true
+  if (
+    offline &&
+    [
+      'MOUSE_UP',
+      'GAMEPAD_BUTTON',
+      'MOUSE_ENTER',
+      'MOUSE_IN',
+      'ON_HOVER',
+      'MOUSE_LEAVE',
+      'MOUSE_OUT',
+      'ON_PRESS',
+      'MOUSE_DOWN'
+    ].includes(rule.trigger)
+  )
+    return true
   return ['ON_CLICK', 'DRAG', 'AFTER_TIMEOUT', 'ON_KEY_DOWN'].includes(rule.trigger)
 }
 function setTrigger(link: Slide['links'][number], rule: Rule) {
   if (rule.trigger === 'DRAG') link.drag = true
+  if (['MOUSE_ENTER', 'MOUSE_IN', 'ON_HOVER'].includes(rule.trigger)) link.pointer = 'enter'
+  if (['MOUSE_LEAVE', 'MOUSE_OUT'].includes(rule.trigger)) link.pointer = 'leave'
+  if (['MOUSE_DOWN', 'ON_PRESS'].includes(rule.trigger)) link.pointer = 'press'
   if (rule.trigger === 'MOUSE_UP') link.release = true
   if (rule.trigger === 'GAMEPAD_BUTTON') link.controller = rule.key ?? 0
   if (rule.trigger === 'ON_KEY_DOWN') link.key = rule.key ?? 13
   if (rule.trigger === 'AFTER_TIMEOUT')
     link.timer = Math.min(600000, Math.max(100, rule.delay ?? 800))
 }
+export const offlineStateLimit = 80
 export type Slide = {
   fields?: FormRegion[]
   media?: {
@@ -45,6 +64,9 @@ export type Slide = {
   down?: number
   outside?: boolean
   dim?: number
+  anchor?: string
+  designWidth?: number
+  position?: Vector
   links: {
     x: number
     y: number
@@ -55,12 +77,14 @@ export type Slide = {
     timer?: number
     drag?: boolean
     release?: boolean
+    pointer?: 'enter' | 'leave' | 'press'
     controller?: number
     curve?: string
     from?: string
     overlay?: boolean
     swap?: boolean
     motion?: number
+    push?: boolean
   }[]
 }
 
@@ -215,6 +239,7 @@ export async function presentation(
           overlay,
           swap: move.kind === 'SWAP',
           curve: timing(move),
+          push: move.motion?.startsWith('PUSH_FROM_'),
           from: move.motion?.split('_FROM_')[1],
           motion:
             move.motion === 'INSTANT_TRANSITION'
@@ -262,7 +287,7 @@ export async function presentation(
       if (to === queue.length) {
         issue.reason = 'limit'
         if (!offline && to >= 100) return -1
-        if (offline && dirty && ++generatedStates > 80) return -1
+        if (offline && dirty && ++generatedStates > offlineStateLimit) return -1
         keys.set(hash, to)
         queue.push({
           id: target,
@@ -317,6 +342,12 @@ export async function presentation(
     configureViewport(slide, frame)
     function configureViewport(slide: Slide, frame: SceneNode) {
       if (offline || frame.prototypeOverlay) {
+        if (offline) {
+          slide.designWidth = frame.width
+          slide.anchor = frame.prototypeOverlay?.anchor
+          if (slide.anchor === 'MANUAL')
+            slide.position = frame.prototypeOverlay?.position ?? { x: 0, y: 0 }
+        }
         slide.outside = frame.prototypeOverlay?.outside ?? false
         slide.dim = frame.prototypeOverlay?.dim ?? 0.4
       }
@@ -340,7 +371,7 @@ export async function presentation(
               0
             )
           if (more < 1) continue
-          if (++generatedStates > 80 || (!offline && queue.length >= 100)) {
+          if (++generatedStates > offlineStateLimit || (!offline && queue.length >= 100)) {
             const issue = { screen: frameName, layer: n.name, trigger: 'SCROLL', reason: 'limit' }
             omissions.push(issue)
             break

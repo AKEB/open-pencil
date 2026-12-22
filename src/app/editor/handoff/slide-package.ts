@@ -15,6 +15,7 @@ export function slidePackage(input: Uint8Array) {
   const files = unzipSync(input, {
     filter: ({ name, originalSize }) => {
       if (
+        !/(?:^|\/)_[rR]els\/[\w.-]*\.rels$/i.test(name) &&
         !/^ppt\/media\/[\w.-]+\.(?:png|jpe?g)$/i.test(name) &&
         !/^ppt\/(?:presentation\.xml|_rels\/presentation\.xml\.rels|slides\/(?:slide\d+\.xml|_rels\/slide\d+\.xml\.rels)|notesSlides\/notesSlide\d+\.xml)$/.test(
           name
@@ -44,6 +45,18 @@ export function slidePackage(input: Uint8Array) {
     }).parseFromString(text, 'text/xml').documentElement
     if (!root) throw new Error('No root')
     return root
+  }
+  const external: string[] = []
+  for (const name of names) {
+    if (!name.endsWith('.rels')) continue
+    for (const rel of items(xml(name), 'Relationship')) {
+      const target = rel.getAttribute('Target') ?? ''
+      if (
+        rel.getAttribute('TargetMode')?.toLowerCase() === 'external' ||
+        /^(?:[a-z][\w+.-]*:|[/\\]{2})/i.test(target.trim())
+      )
+        external.push(name + '#' + (rel.getAttribute('Id') ?? '?'))
+    }
   }
   const doc = xml('ppt/presentation.xml')
   const refs = items(xml('ppt/_rels/presentation.xml.rels'), 'Relationship')
@@ -110,7 +123,7 @@ export function slidePackage(input: Uint8Array) {
       }
     return links
   }
-  return { order, xml, pictures, notes, size: first(doc, 'sldSz') }
+  return { order, external, xml, pictures, notes, size: first(doc, 'sldSz') }
 }
 export function slideText(shape: Element) {
   return items(shape, 'p')

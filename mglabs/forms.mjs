@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { encode, fromUint8Array } from 'js-base64'
 import * as v from 'valibot'
 
+import { readKit, selectBrand } from '../src/app/editor/handoff/design-kit.ts'
 import { calendarDay, parseOrder } from '../src/app/editor/handoff/order-form.ts'
 import { deckTheme } from '../src/app/editor/handoff/palette.ts'
 import { formCredential } from './credentials.mjs'
@@ -23,6 +24,13 @@ export const settings = v.strictObject({
   publishedAt: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
   expiresAt: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
   payload: v.optional(id),
+  library: v.optional(
+    v.strictObject({
+      name: v.pipe(v.string(), v.trim(), v.nonEmpty(), v.maxLength(128)),
+      brand: v.pipe(v.string(), v.trim(), v.nonEmpty(), v.maxLength(128)),
+      version: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(2147483647))
+    })
+  ),
   theme: v.optional(
     v.pipe(
       v.unknown(),
@@ -38,10 +46,23 @@ function access(request, token) {
   )
 }
 const policy = "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
-function page(html, theme) {
+function page(html, { theme, controls }) {
   const headers = { 'Content-Type': 'text/html;charset=UTF-8' }
   if (!theme) return response(200, html, headers)
-  const css = `body{margin:6vh auto;max-width:30rem;padding:1.5rem;background:${theme.background};color:${theme.foreground};font:1rem/1.5 "${theme.font}",sans-serif}input,button{box-sizing:border-box;display:block;width:100%;font:inherit;padding:.6rem;border:1px solid currentColor;border-radius:.4rem}button{background:${theme.accent};color:${theme.background};cursor:pointer}a{color:${theme.accent}}`
+  const geometry = controls
+    ? ['input', 'button']
+        .map(
+          (tag) =>
+            tag +
+            '{min-height:' +
+            controls[tag].height +
+            'px;border-radius:' +
+            controls[tag].radius +
+            'px}'
+        )
+        .join('')
+    : ''
+  const css = `body{margin:6vh auto;max-width:30rem;padding:1.5rem;background:${theme.background};color:${theme.foreground};font:1rem/1.5 "${theme.font}",sans-serif}input,button{box-sizing:border-box;display:block;width:100%;font:inherit;padding:.6rem;border:1px solid currentColor;border-radius:.4rem}button{background:${theme.accent};color:${theme.background};cursor:pointer}a{color:${theme.accent}}${geometry}`
   const hash = fromUint8Array(digest(css))
   return response(200, html.replace('<h1>', '<style>' + css + '</style><h1>'), {
     ...headers,
@@ -114,13 +135,29 @@ function reviewOrder(secret, spec, state, scope, submission, values, confirmatio
     '<button>' +
     escapeHTML(spec.confirmation.button) +
     '</button></form><a href="/">Start over</a>'
-  return page(html, state.theme)
+  return page(html, state)
 }
 
 export function live(state) {
   return state.enabled && (state.expiresAt === undefined || Date.now() < state.expiresAt)
 }
-export function forms(file, read, credential, origin) {
+function resolveKit(config, approved) {
+  const state = v.parse(settings, config)
+  const ref = state.library
+  if (!ref) return state
+  if (!approved) throw new Error('Trusted kit required')
+  const kit = readKit(approved())
+  if (kit.name !== ref.name || kit.version !== ref.version) return null
+  const selected = selectBrand(kit, ref.brand)
+  if (state.theme && JSON.stringify(state.theme) !== selected.theme) return null
+  return {
+    ...state,
+    theme: deckTheme(selected.theme),
+    controls: selected.components,
+    kitHash: digest(JSON.stringify(kit)).toString('hex')
+  }
+}
+export function forms(file, read, credential, origin, approved) {
   const initial = v.parse(settings, read().config)
   const get =
     credential && typeof credential === 'object'
@@ -185,17 +222,24 @@ export function forms(file, read, credential, origin) {
       db.query('SELECT blueprint FROM releases WHERE scope=?').get(scope).blueprint === blueprint
     )
   })
+  function packageSpec(state, spec) {
+    return JSON.stringify(
+      state.theme || state.library
+        ? { spec, theme: state.theme, library: state.library, kitHash: state.kitHash }
+        : spec
+    )
+  }
   async function handle(request) {
     if (!access(request, token()))
       return response(401, '', { 'WWW-Authenticate': 'Basic realm="Pilot"' })
     const { config, plan } = read()
-    const state = v.parse(settings, config)
+    const state = resolveKit(config, approved)
+    if (!state) return response(409, 'Library changed')
     if (!live(state) || identity !== state.project + '/' + state.mode) return response(404)
     const scope = identity + '/' + state.release
     if (!eligible(scope, state.publishedAt !== undefined, state.publishedAt)) return response(404)
     const spec = parseOrder(plan)
-    if (!publish(scope, JSON.stringify(state.theme ? { spec, theme: state.theme } : spec)))
-      return response(409, 'Release changed')
+    if (!publish(scope, packageSpec(state, spec))) return response(409, 'Release changed')
     const { method } = request
     const url = new URL(request.url)
     if (url.origin !== origin) return response(403)
@@ -203,19 +247,18 @@ export function forms(file, read, credential, origin) {
     const shop =
       method === 'GET' && spec.products ? catalogRoute(url, spec, state.release) : undefined
     if (shop === null) return response(404)
-    if (shop?.html) return page(shop.html, state.theme)
+    if (shop?.html) return page(shop.html, state)
+    function input(label, i) {
+      if (i === 0 && shop?.checkout)
+        return '" readonly value="' + escapeHTML(shop.checkout) + '"></label></p>'
+      return spec.dateField === label
+        ? '" type="date" max="9999-12-31" required></label></p>'
+        : '" maxlength="200" required></label></p>'
+    }
     const fields = spec.fields
       .map(
         (label, i) =>
-          '<p><label>' +
-          label.replaceAll('&', '&amp;') +
-          ' <input name="f' +
-          i +
-          (i === 0 && shop?.checkout
-            ? '" readonly value="' + escapeHTML(shop.checkout) + '"></label></p>'
-            : (spec.dateField === label
-              ? '" type="date" max="9999-12-31" required></label></p>'
-              : '" maxlength="200" required></label></p>'))
+          '<p><label>' + label.replaceAll('&', '&amp;') + ' <input name="f' + i + input(label, i)
       )
       .join('')
     if (method === 'GET' && (url.pathname === '/' || shop?.checkout)) {
@@ -235,7 +278,7 @@ export function forms(file, read, credential, origin) {
         '<button>' +
         spec.button.replaceAll('&', '&amp;') +
         '</button></form>'
-      const result = page(html, state.theme)
+      const result = page(html, state)
       if (header) result.headers.set('Set-Cookie', header)
       return result
     }
@@ -287,7 +330,8 @@ export function forms(file, read, credential, origin) {
     const fresh = read()
     if (JSON.stringify(parseOrder(fresh.plan)) !== JSON.stringify(spec))
       return response(409, 'Release changed')
-    const current = v.parse(settings, fresh.config)
+    const current = resolveKit(fresh.config, approved)
+    if (!current || current.kitHash !== state.kitHash) return response(409, 'Library changed')
     if (
       !eligible(scope) ||
       !live(current) ||
@@ -297,6 +341,7 @@ export function forms(file, read, credential, origin) {
       return response(409)
     if (
       JSON.stringify(current.theme) !== JSON.stringify(state.theme) ||
+      JSON.stringify(current.library) !== JSON.stringify(state.library) ||
       current.payload !== state.payload
     )
       return response(409)
@@ -348,7 +393,10 @@ if (import.meta.main) {
           plan: JSON.parse(readFileSync(plan, 'utf8'))
         }),
     { env: process.env },
-    endpoint.origin
+    endpoint.origin,
+    process.env.MGLABS_FORM_KIT
+      ? () => readFileSync(process.env.MGLABS_FORM_KIT, 'utf8')
+      : undefined
   )
   Bun.serve({ ...endpoint.server, maxRequestBodySize: 20000, fetch: service.fetch })
 }

@@ -19,6 +19,17 @@ export function externalLink(value: string | undefined) {
   return undefined
 }
 
+export function openPrototypeLink(
+  value: string | undefined,
+  explicit: boolean,
+  open: (href: string, target: string, features: string) => void
+) {
+  const url = externalLink(value)
+  if (!explicit || !url) return false
+  open(url, '_blank', 'noopener,noreferrer')
+  return true
+}
+
 export function descendants(graph: SceneGraph, root: SceneNode) {
   const list: SceneNode[] = []
   function visit(n: SceneNode) {

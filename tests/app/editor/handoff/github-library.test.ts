@@ -141,3 +141,45 @@ test('a repository disappears during a successful download, the unapproved bytes
   await expect(preview('design')).rejects.toThrow()
   expect(JSON.parse(await preview('mobile'))).toEqual({ source: 'mobile' })
 })
+
+test('180 | a private GitLab release survives a changed manifest, a moved branch and a revoked token without replacing the previous link', async () => {
+  const { gitlabLibrary } = await import('@/app/editor/handoff/mapping')
+  const { createHash } = await import('node:crypto')
+  const { encode } = await import('js-base64')
+  const body = JSON.stringify({ components: [{ layer: 'Pay' }] })
+  const pin = 'a'.repeat(40)
+  let version = pin,
+    active = true,
+    content = body
+  const get = () =>
+    gitlabLibrary(
+      'https://gitlab.test/team/design',
+      'main',
+      'temporary',
+      pin,
+      'dev/kit.json',
+      async (url, init) => {
+        expect(new URL(url).pathname).toBe(
+          '/api/v4/projects/team%2Fdesign/repository/files/dev%2Fkit.json'
+        )
+        expect(new Headers(init.headers).get('private-token')).toBe('temporary')
+        if (!active) return new Response('', { status: 403 })
+        return Response.json({
+          encoding: 'base64',
+          content: encode(content),
+          content_sha256: createHash('sha256').update(body).digest('hex'),
+          commit_id: version
+        })
+      }
+    )
+  const link = await get()
+  content = '{}'
+  await expect(get()).rejects.toThrow()
+  content = body
+  version = 'b'.repeat(40)
+  await expect(get()).rejects.toThrow()
+  version = pin
+  active = false
+  await expect(get()).rejects.toThrow()
+  expect(link).toEqual({ revision: pin, json: body })
+})

@@ -27,3 +27,17 @@ test('a speaker can attach one clip, never a playlist, arbitrary iframe or track
     expect(clipId(link)).toBeNull()
   expect(playerURL('a?autoplay=1')).toBeNull()
 })
+
+test('F188 | a company forbids external video on an existing presentation while its local slide still opens', async () => {
+  const { offlineDeck } = await import('@/app/editor/handoff/deck')
+  const video = '0123456789A'
+  expect(playerURL(video, 'on')).toBeTruthy()
+  for (const policy of ['off', 'OFF', 'invalid', '']) expect(playerURL(video, policy)).toBeNull()
+  const deck = await offlineDeck(
+    ['local'],
+    async () => 'data:image/png;base64,YQ==',
+    () => true
+  )
+  expect(deck).toContain('data:image/png;base64,YQ==')
+  expect(deck).not.toContain('youtube')
+})

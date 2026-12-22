@@ -101,3 +101,17 @@ export async function proxyThroughApache(
     throw error
   }
 }
+
+/** A size-limited Fetch handler. With the memory-http preload this needs no TCP socket. */
+export function proxyWithLimit(handler: (request: Request) => Response | Promise<Response>) {
+  const proxy = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      if (request.body && (await request.clone().arrayBuffer()).byteLength > 1024 * 1024)
+        return new Response(null, { status: 413 })
+      return handler(request)
+    }
+  })
+  return { url: proxy.url.origin, close: () => proxy.stop(true) }
+}

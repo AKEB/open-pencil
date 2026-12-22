@@ -59,3 +59,23 @@ test('a local-only author can discuss an image by name, but attached files and a
   await post([{ role: 'user', content: [{ type: 'input_text', text: 'image' }] }])
   expect(spent).toBe(1)
 })
+
+test('182 | cancellation during accounting never forwards the brief, and the gateway receives the retry identity', async () => {
+  const controller = new AbortController()
+  const base = 'http://127.0.0.1:11435/v1'
+  const sent: (string | null)[] = []
+  const call = localFetch(
+    base,
+    async (_, init) => {
+      sent.push(new Headers(init?.headers).get('Idempotency-Key'))
+      return new Response()
+    },
+    async () => controller.abort()
+  )
+  const request = { method: 'POST', body: '{}', headers: { 'Idempotency-Key': 'previous' } }
+  await expect(
+    call(base + '/chat/completions', { ...request, signal: controller.signal })
+  ).rejects.toThrow()
+  await call(base + '/chat/completions', request)
+  expect(sent).toEqual(['previous'])
+})

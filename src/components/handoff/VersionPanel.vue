@@ -8,6 +8,7 @@ import { isCloudBinding } from '@/app/cloud/integration'
 import { useEditorStore } from '@/app/editor/active-store'
 import {
   baseline,
+  comparisonView,
   snapshot,
   png,
   compare,
@@ -86,11 +87,48 @@ const VersionViewport = defineComponent({
     return () => h('svg', {}, slots.default?.())
   }
 })
-const box = computed(() => {
-  const { w, h } = size.value
-  const k = 1.12 / zoom.value
-  return [(w * (1 - k)) / 2 + x.value, (h * (1 - k)) / 2 + y.value, w * k, h * k].join(' ')
-})
+const viewports = computed(() =>
+  comparisonView(
+    size.value.w,
+    size.value.h,
+    zoom.value,
+    x.value,
+    y.value,
+    overlap.value,
+    blend.value
+  )
+)
+function navigate(e: KeyboardEvent) {
+  if (e.altKey || e.metaKey || e.ctrlKey) return
+  const step = (e.shiftKey ? 80 : 16) / zoom.value
+  switch (e.key) {
+    case 'ArrowLeft':
+      x.value -= step
+      break
+    case 'ArrowRight':
+      x.value += step
+      break
+    case 'ArrowUp':
+      y.value -= step
+      break
+    case 'ArrowDown':
+      y.value += step
+      break
+    case '+':
+    case '=':
+      enlarge(1.25)
+      break
+    case '-':
+      enlarge(0.8)
+      break
+    case '0':
+      reset()
+      break
+    default:
+      return
+  }
+  e.preventDefault()
+}
 function reset() {
   zoom.value = 1
   x.value = 0
@@ -128,14 +166,13 @@ function invalidate() {
   if (dialog.value?.open) dialog.value.close()
 }
 function reportCaptureError(e: unknown) {
-  error.value =
-    e instanceof Error && e.message === 'size'
-      ? (ru
-        ? 'Снимок больше 2,2 МБ'
-        : 'Snapshot exceeds 2.2 MB')
-      : (ru
-        ? 'Экран изменился или недоступен. Повторите попытку.'
-        : 'Screen changed or unavailable. Try again.')
+  if (e instanceof Error && e.message === 'size') {
+    error.value = ru ? 'Снимок больше 2,2 МБ' : 'Snapshot exceeds 2.2 MB'
+    return
+  }
+  error.value = ru
+    ? 'Экран изменился или недоступен. Повторите попытку.'
+    : 'Screen changed or unavailable. Try again.'
 }
 async function capture(id: string, root: Version['layers'][number]) {
   if (!root.width || !root.height) throw new Error('Empty screen')
@@ -307,7 +344,7 @@ async function run(write: boolean, previous?: Version, caption = '') {
           <div
             v-for="(version, i) in views"
             :key="i"
-            :style="overlap ? { gridArea: '1 / 1', opacity: i ? blend / 100 : 1 } : {}"
+            :style="viewports[i].style"
             class="flex min-h-0 flex-col gap-2"
           >
             <strong :class="{ invisible: overlap }"
@@ -317,7 +354,10 @@ async function run(write: boolean, previous?: Version, caption = '') {
               · {{ version.layers[0].name }}</strong
             >
             <VersionViewport
-              :viewBox="box"
+              :viewBox="viewports[i].box"
+              tabindex="0"
+              :aria-label="version.layers[0].name"
+              @keydown="navigate"
               class="min-h-0 w-full flex-1 cursor-grab touch-none rounded-lg bg-black/10 active:cursor-grabbing"
               @wheel.prevent="enlarge($event.deltaY > 0 ? 0.9 : 1.1)"
               @pointerdown="startPan"
@@ -359,7 +399,9 @@ async function run(write: boolean, previous?: Version, caption = '') {
             </option>
           </select>
           <span>{{
-            ru ? 'Колесо — масштаб, перетаскивание — сдвиг' : 'Scroll to zoom, drag to pan'
+            ru
+              ? 'Колесо или ± — масштаб, стрелки — сдвиг, 0 — сброс'
+              : 'Wheel or ± to zoom, arrows to pan, 0 to reset'
           }}</span>
         </div>
         <div class="max-h-[22vh] overflow-auto">

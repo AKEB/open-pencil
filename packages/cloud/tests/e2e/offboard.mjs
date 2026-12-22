@@ -30,7 +30,7 @@ const config = parseCloudServerConfig({
 const key = crypto.randomUUID()
 const directory = scimDirectory(
   runtime.database,
-  [{ workspaceId, value: 'design', role: 'editor' }],
+  [{ workspaceId, value: 'design', role: 'editor', viewerValue: 'review' }],
   ['studio.example'],
   async () => key
 )
@@ -39,8 +39,8 @@ const server = createServer()
 const attached = attachCollaborationRelay(server, relay(), 1048576)
 const sockets = []
 const timeout = setTimeout(() => {
-  throw new Error('Offboarding test exceeded 85 seconds')
-}, 85000)
+  throw new Error('Offboarding test exceeded 145 seconds')
+}, 145000)
 try {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -49,11 +49,15 @@ try {
     auth.signInFromProxy(new Headers(), { login: 'ada', email: 'ada@studio.example' })
   const response = await login()
   const cookie = new Headers({ cookie: response.headers.getSetCookie().at(0).split(';')[0] })
+  const desktop = new Headers({
+    cookie: (await login()).headers.getSetCookie().at(0).split(';')[0]
+  })
+  assert.notEqual(desktop.get('cookie'), cookie.get('cookie'))
   const employee = await auth.resolveSession(cookie)
   assert.ok(employee)
-  const patch = async (path, value) => {
+  const patch = async (path, value, endpoint = scim) => {
     const res = await fetch(
-      'http://127.0.0.1:' + scim.url.port + '/scim/v2/Users/' + employee.userId,
+      'http://127.0.0.1:' + endpoint.url.port + '/scim/v2/Users/' + employee.userId,
       {
         method: 'PATCH',
         headers: { authorization: 'Bearer ' + key, 'Content-Type': 'application/scim+json' },
@@ -92,11 +96,25 @@ try {
   )
   const [ada, lead, review] = await Promise.all([editor, colleague, viewer].map(open))
   for (const { socket } of [ada, lead, review]) assert.equal(socket.readyState, WebSocket.OPEN)
+  const second = await open(
+    await tickets.issueUserTicket(await auth.resolveSession(desktop), documentId)
+  )
+  assert.equal(second.socket.readyState, WebSocket.OPEN)
+  const transfer = performance.now()
+  for (let i = 0; i < 2; i++) await patch('roles', [{ value: 'review' }])
+  const downgraded = await tickets.issueUserTicket(employee, documentId)
+  assert.equal(downgraded.permission, 'view')
+  await until(() => [ada, second].every((c) => c.socket.readyState === WebSocket.CLOSED), 60000)
+  const transferMs = Math.ceil(performance.now() - transfer)
+  const reader = await open(downgraded)
+  assert.equal(reader.socket.readyState, WebSocket.OPEN)
   const started = performance.now()
   await patch('active', false)
-  await until(() => ada.socket.readyState === WebSocket.CLOSED, 60000)
+  await patch('active', false)
+  await until(() => reader.socket.readyState === WebSocket.CLOSED, 60000)
   const elapsed = Math.ceil(performance.now() - started)
   assert.ok(elapsed <= 60000)
+  assert.equal(await auth.resolveSession(desktop), null)
   assert.equal(await auth.resolveSession(cookie), null)
   assert.equal((await login()).status, 403)
   await assert.rejects(tickets.issueUserTicket(employee, documentId))
@@ -123,6 +141,8 @@ try {
   order.destroy()
   process.stdout.write(
     JSON.stringify({
+      transferMs,
+      sessions: 2,
       revocationMs: elapsed,
       reentry: false,
       oldTicketAccepted: false,
@@ -134,6 +154,7 @@ try {
   for (const s of sockets) s.close()
   await attached.close()
   server.close()
+
   await scim.close()
   await runtime.close()
 }

@@ -122,6 +122,22 @@ const saved = await exportFigFile(graph)
 await writeFile(dir + '/order.fig', saved)
 const reopened = await parseFigFile(saved.slice().buffer)
 assert.equal(card(reopened).layoutGrids[0].count, 4)
+function structure(scene) {
+  const visit = (id) => {
+    const n = scene.getNode(id)
+    return {
+      type: n.type,
+      name: n.name,
+      size: [n.width, n.height],
+      fills: n.fills.map((f) => f.type),
+      effects: n.effects.map((f) => f.type),
+      mask: n.mask,
+      children: n.childIds.map(visit)
+    }
+  }
+  return visit(frame.id)
+}
+assert.deepEqual(structure(reopened), structure(graph))
 const images = [graph, reopened].map((g) =>
   renderNodesToSVG(g, g.getPages()[0].id, [frame.id], { xmlDeclaration: false })
 )
@@ -129,75 +145,121 @@ for (const [i, svg] of images.entries()) {
   assert.ok(svg)
   await writeFile(dir + '/' + i + '.svg', svg)
 }
-for (const engine of [chromium, webkit]) {
-  const browser = await engine.launch(engine === chromium ? { channel: 'chrome' } : {})
-  try {
-    const page = await browser.newPage()
-    for (const scale of [1, 2]) {
-      const result = await page.evaluate(
-        async ({ images, scale }) => {
-          const canvas = document.createElement('canvas')
-          canvas.width = 240 * scale
-          canvas.height = 120 * scale
-          const ctx = canvas.getContext('2d', { willReadFrequently: true })
-          const png = []
-          const pixels = []
-          for (const svg of images) {
-            const image = new Image()
-            image.src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
-            try {
-              await image.decode()
-            } finally {
-              URL.revokeObjectURL(image.src)
-            }
-            ctx.clearRect(0, 0, canvas.width, canvas.height)
-            ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
-            const snapshot = await new Promise((resolve) => {
-              canvas.toBlob(resolve)
-            })
-            png.push(Array.from(new Uint8Array(await snapshot.arrayBuffer())))
-            pixels.push(ctx.getImageData(0, 0, canvas.width, canvas.height).data)
-          }
-          const sample = (x, y) => {
-            const off = 4 * (y * scale * canvas.width + x * scale)
-            return Array.from(pixels[1].slice(off, off + 4))
-          }
-          let changed = 0,
-            alpha = 0
-          for (let i = 0; i < pixels[0].length; i++)
-            if (pixels[0][i] !== pixels[1][i]) {
-              changed++
-              if (i % 4 === 3) alpha++
-            }
-          return {
-            changed,
-            alpha,
-            png,
-            left: sample(15, 50),
-            right: sample(85, 50),
-            corner: sample(2, 2),
-            rim: sample(146, 16),
-            hole: sample(180, 50),
-            outside: sample(228, 96)
-          }
-        },
-        { images, scale }
-      )
-      const { png, ...stats } = result
-      for (const [i, data] of png.entries())
-        await writeFile(
-          dir + '/' + engine.name() + '-' + scale + 'x-' + i + '.png',
-          Uint8Array.from(data)
-        )
-      process.stdout.write(JSON.stringify({ engine: engine.name(), scale, ...stats }) + '\n')
-      assert.equal(stats.changed, 0)
-      for (const pixel of [stats.corner, stats.hole, stats.outside]) assert.equal(pixel[3], 0)
-      assert.deepEqual(stats.rim, [255, 0, 0, 255])
-      assert.ok(stats.left[0] > stats.right[0] && stats.right[2] > stats.left[2])
-      assert.equal(stats.left[3], 255)
-      assert.equal(stats.right[3], 255)
-    }
-  } finally {
-    await browser.close()
-  }
+function verify(stats) {
+  assert.equal(stats.changed, 0)
+  for (const pixel of [stats.corner, stats.hole, stats.outside]) assert.equal(pixel[3], 0)
+  assert.deepEqual(stats.rim, [255, 0, 0, 255])
+  assert.ok(stats.left[0] > stats.right[0] && stats.right[2] > stats.left[2])
+  assert.equal(stats.left[3], 255)
+  assert.equal(stats.right[3], 255)
 }
+function convert(args) {
+  const result = Bun.spawnSync(args)
+  assert.equal(result.exitCode, 0, result.stderr.toString())
+  return result.stdout
+}
+if (process.argv.includes('--raster')) {
+  for (const scale of [1, 1.5, 2]) {
+    const pixels = images.map((_, i) => {
+      const input = dir + '/' + i + '.svg',
+        output = dir + '/' + i + '-' + scale + '.png'
+      convert([
+        'rsvg-convert',
+        '-w',
+        String(240 * scale),
+        '-h',
+        String(120 * scale),
+        '-o',
+        output,
+        input
+      ])
+      const bytes = convert(['magick', output, '-depth', '8', 'rgba:-'])
+      assert.equal(bytes.length, 240 * 120 * 4 * scale * scale)
+      return bytes
+    })
+    const sample = (x, y) => {
+      const off = 4 * (Math.floor(y * scale) * 240 * scale + Math.floor(x * scale))
+      return Array.from(pixels[1].subarray(off, off + 4))
+    }
+    const stats = {
+      engine: 'librsvg',
+      scale,
+      changed: pixels[0].reduce((n, b, i) => n + Number(b !== pixels[1][i]), 0),
+      left: sample(15, 50),
+      right: sample(85, 50),
+      corner: sample(2, 2),
+      rim: sample(146, 16),
+      hole: sample(180, 50),
+      outside: sample(228, 96)
+    }
+    process.stdout.write(JSON.stringify(stats) + '\n')
+    verify(stats)
+  }
+} else
+  for (const engine of [chromium, webkit]) {
+    const browser = await engine.launch(engine === chromium ? { channel: 'chrome' } : {})
+    try {
+      const page = await browser.newPage()
+      for (const scale of [1, 1.5, 2]) {
+        const result = await page.evaluate(
+          async ({ images, scale }) => {
+            const canvas = document.createElement('canvas')
+            canvas.width = 240 * scale
+            canvas.height = 120 * scale
+            const ctx = canvas.getContext('2d', { willReadFrequently: true })
+            const png = []
+            const pixels = []
+            for (const svg of images) {
+              const image = new Image()
+              image.src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+              try {
+                await image.decode()
+              } finally {
+                URL.revokeObjectURL(image.src)
+              }
+              ctx.clearRect(0, 0, canvas.width, canvas.height)
+              ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+              const snapshot = await new Promise((resolve) => {
+                canvas.toBlob(resolve)
+              })
+              png.push(Array.from(new Uint8Array(await snapshot.arrayBuffer())))
+              pixels.push(ctx.getImageData(0, 0, canvas.width, canvas.height).data)
+            }
+            const sample = (x, y) => {
+              const off = 4 * (Math.floor(y * scale) * canvas.width + Math.floor(x * scale))
+              return Array.from(pixels[1].slice(off, off + 4))
+            }
+            let changed = 0,
+              alpha = 0
+            for (let i = 0; i < pixels[0].length; i++)
+              if (pixels[0][i] !== pixels[1][i]) {
+                changed++
+                if (i % 4 === 3) alpha++
+              }
+            return {
+              changed,
+              alpha,
+              png,
+              left: sample(15, 50),
+              right: sample(85, 50),
+              corner: sample(2, 2),
+              rim: sample(146, 16),
+              hole: sample(180, 50),
+              outside: sample(228, 96)
+            }
+          },
+          { images, scale }
+        )
+        const { png, ...stats } = result
+        for (const [i, data] of png.entries())
+          await writeFile(
+            dir + '/' + engine.name() + '-' + scale + 'x-' + i + '.png',
+            Uint8Array.from(data)
+          )
+        process.stdout.write(JSON.stringify({ engine: engine.name(), scale, ...stats }) + '\n')
+        verify(stats)
+      }
+    } finally {
+      await browser.close()
+    }
+  }

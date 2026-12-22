@@ -9,6 +9,10 @@ Export designs from the terminal — raster images, vectors, PDF, editable Power
 
 ## Image Export
 
+For a developer handoff, run `openpencil export design.fig --node 1:2 --format inspect -o layer.inspect.json`. This writes the visible layer’s name and dimensions, plus supported spacing, opacity, corner and solid fill values. The VS Code inspector can read the result. Hidden layers and descendants of hidden layers are rejected. No text content or child layers are included.
+
+For multiple raster sizes in one file export, run `openpencil export design.fig -o icon.png --scale 1,1.5,2`. This loads the design once and writes `icon@1x.png`, `icon@1.5x.png` and `icon@2x.png`. Scales must be positive and distinct. Files are written in order. If a write fails, earlier sizes may already exist.
+
 ```sh
 openpencil export design.fig                           # PNG (default)
 openpencil export design.fig -f jpg -s 2 -q 90        # JPG at 2×, quality 90

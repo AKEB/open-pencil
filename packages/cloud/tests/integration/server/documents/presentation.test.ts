@@ -300,17 +300,20 @@ test('a retrospective keeps the remaining votes on rejoin, rejects double spendi
   }
 })
 
-test.skipIf(process.env.MGLABS_APACHE_DRILL !== '1')(
-  'a publisher crosses a 1 MiB Apache request limit, survives lost acknowledgement and revokes a 45-screen link',
+const memoryProxy = process.env.MGLABS_APACHE_DRILL === 'memory'
+test.skipIf(!memoryProxy && process.env.MGLABS_APACHE_DRILL !== '1')(
+  `a publisher crosses a 1 MiB ${memoryProxy ? 'emulated proxy' : 'Apache'} request limit, survives lost acknowledgement and revokes a 45-screen link`,
   async () => {
-    const { proxyThroughApache } = await import('@open-pencil/test-support/reverse-proxy')
+    const { proxyThroughApache, proxyWithLimit } =
+      await import('@open-pencil/test-support/reverse-proxy')
     const ctx = await testApp(actor, true)
     try {
       const { document } = await ctx.api.documents.create({
         params: { workspaceId: ctx.workspaceId },
         body: { name: 'Test only' }
       })
-      const proxy = await proxyThroughApache((req) => ctx.app.fetch(req))
+      const start = memoryProxy ? proxyWithLimit : proxyThroughApache
+      const proxy = await start((req) => ctx.app.fetch(req))
       try {
         const path = proxy.url + '/api/presentations/manage/' + document.id
         const post = (data: unknown) =>

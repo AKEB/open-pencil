@@ -23,6 +23,7 @@ import { sql } from 'kysely'
 import { repoPath } from '@open-pencil/test-support/paths'
 
 import { restore } from './recovery.mjs'
+import { recoveryTargets } from './targets.mjs'
 
 const [, , dir, mode, container] = process.argv
 const read = (name) => readFileSync(join(dir, name), 'utf8').trim()
@@ -151,6 +152,23 @@ async function transfer(rows, fd, total) {
         })
       )
   }
+  let writes = 0
+  await assert.rejects(
+    restore({
+      ...job,
+      read: (offset, size) => {
+        const block = readBlock(fd, offset, size)
+        if (offset + size === total) block[block.length - 1] ^= 1
+        return block
+      },
+      put: async () => {
+        writes++
+      }
+    }),
+    /Data mismatch/
+  )
+  assert.equal(writes, 0)
+  log({ tamperedByteRejected: true, writes })
   await assert.rejects(
     restore({
       ...job,
@@ -294,9 +312,9 @@ async function drill(fd) {
     )
     assert.equal(result.status, state)
   }
+  const report = recoveryTargets(started - snapshotAt, Date.now() - started, process.env)
   log({
-    snapshotAgeMs: started - snapshotAt,
-    restoreMs: Date.now() - started,
+    ...report,
     history: initial.length,
     replayed: 1,
     revoked: 1,
@@ -304,6 +322,7 @@ async function drill(fd) {
     oldDatabasePasswordRejected: true,
     archived
   })
+  assert.deepEqual(report.missed, [], 'Recovery objective exceeded')
 }
 
 try {

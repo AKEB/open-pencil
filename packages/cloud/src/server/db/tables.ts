@@ -37,6 +37,7 @@ export interface DocumentShareTable {
 }
 
 export interface DocumentGrantTable {
+  briefEditor: Generated<boolean>
   id: string
   documentId: string
   userId: string

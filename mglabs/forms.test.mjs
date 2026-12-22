@@ -20,7 +20,34 @@ test('preview discards orders, a release can be revoked, restored or disconnecte
     acceptOrders: true
   }
   const plan = { title: 'Order', fields: ['SKU'], button: 'Submit' }
-  const start = () => forms(db, () => ({ config, plan }), token, origin)
+  const kit = {
+    format: 'form-kit/1',
+    name: 'Corporate',
+    version: 5,
+    brands: [
+      {
+        name: 'Blue',
+        theme: { background: '#FFFFFF', foreground: '#000000', accent: '#0000EE', font: 'Inter' }
+      }
+    ],
+    components: {
+      input: { key: 'entry', height: 41, radius: 8 },
+      button: { key: 'buy', height: 47, radius: 21 }
+    }
+  }
+  let reads = 0,
+    replaceAt = 0
+  const start = () =>
+    forms(
+      db,
+      () => ({ config, plan }),
+      token,
+      origin,
+      () => {
+        if (++reads === replaceAt) kit.components.input.radius = 6
+        return JSON.stringify(kit)
+      }
+    )
   let service = start()
   const call = (path = '/', key = token, body = undefined) =>
     service.fetch(
@@ -51,8 +78,20 @@ test('preview discards orders, a release can be revoked, restored or disconnecte
     expect((await call()).status).toBe(404)
     config.enabled = true
     config.release = 'r2'
+    config.library = { name: 'Corporate', brand: 'Blue', version: 5 }
     expect((await call()).status).toBe(200)
     expect((await save()).status).toBe(404)
+    expect(await (await call()).text()).toContain('button{min-height:47px;border-radius:21px}')
+    config.acceptOrders = true
+    replaceAt = reads + 2
+    expect((await call('/orders/r2', token, 'f0=sku')).status).toBe(409)
+    expect((await call()).status).toBe(409)
+    kit.components.input.radius = 8
+    expect((await call()).status).toBe(200)
+    config.library.version = 4
+    expect((await call()).status).toBe(409)
+    expect((await call('/orders/r2', token, 'f0=sku')).status).toBe(409)
+    delete config.library
     config.release = 'r1'
     expect((await call()).status).toBe(200)
     plan.title = 'Changed'

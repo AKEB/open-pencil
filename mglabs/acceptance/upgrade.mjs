@@ -8,7 +8,7 @@ import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import { inventory } from '../supply.mjs'
 
 await initCodec()
-const [prior, current] = process.argv.slice(2)
+const [prior, current, from = '0.19.0', to = '0.20.0'] = process.argv.slice(2)
 function checkout(graph) {
   return graph
     .getPages()
@@ -19,11 +19,14 @@ function checkout(graph) {
     )
 }
 for (const [folder, version] of [
-  [prior, '0.19.0'],
-  [current, '0.20.0']
+  [prior, from],
+  [current, to],
+  [prior, from]
 ]) {
   const artifacts = await inventory(join(folder, 'publish'), version)
   assert.equal(artifacts.artifacts.length, 8)
+  const receipt = JSON.parse(await readFile(join(folder, 'inventory.json'), 'utf8'))
+  assert.deepEqual(artifacts.artifacts, receipt.artifacts)
   for (const platform of ['apple-silicon', 'intel']) {
     for (const [step, count] of [
       ['original', 3],

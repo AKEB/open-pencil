@@ -15,6 +15,29 @@ const api = computed(() => cloudHandoff(store))
 type Result = Awaited<ReturnType<NonNullable<typeof api.value>['requirements']>>
 const current = ref<Result>(),
   pending = ref<Result>()
+type Viewer = Awaited<ReturnType<NonNullable<typeof api.value>['briefEditors']>>[number]
+const viewers = ref<Viewer[]>()
+const writeAllowed = computed(() => (pending.value ?? current.value)?.canWrite ?? editable)
+async function delegate(row?: Viewer) {
+  const client = api.value
+  if (!client || busy.value || !current.value?.canManage) return
+  const job = ++request
+  busy.value = true
+  failed.value = false
+  try {
+    const list = await client.briefEditors(
+      row ? { grant: row.id, expected: row.briefEditor, enabled: !row.briefEditor } : undefined
+    )
+    if (job === request) viewers.value = list
+  } catch {
+    if (job === request) {
+      failed.value = true
+      viewers.value = undefined
+    }
+  } finally {
+    if (job === request) busy.value = false
+  }
+}
 const parts = ref<SectionMerge[]>([])
 const busy = ref(false),
   failed = ref(false),
@@ -29,15 +52,48 @@ watch(
   { flush: 'sync' }
 )
 function useDraft(id: string) {
-  if (!editable || busy.value || pending.value || id !== restoring.value) return
+  if (!writeAllowed.value || busy.value || pending.value || id !== restoring.value) return
   const entry = current.value?.history.find((item) => item.id === id)
   if (!entry) return
   confirmed.value = false
   restoring.value = undefined
   text.value = entry.text
 }
+const discussion = ref<Result>()
+const comment = ref('')
+async function discuss(send: boolean) {
+  const client = api.value
+  const before = discussion.value
+  if (!client || busy.value || (send && (!before?.design || !comment.value.trim()))) return
+  const job = ++request
+  busy.value = true
+  failed.value = false
+  try {
+    const response = await client.requirements(
+      layer,
+      send && before?.design
+        ? { design: before.design, base: before.history.at(0)?.id ?? null, text: comment.value }
+        : undefined,
+      true
+    )
+    if (job !== request) return
+    discussion.value = response
+    failed.value = response.conflict
+    if (send && !response.conflict) comment.value = ''
+  } catch {
+    if (job === request) {
+      failed.value = true
+      discussion.value = undefined
+    }
+  } finally {
+    if (job === request) busy.value = false
+  }
+}
 let request = 0
 function clear() {
+  viewers.value = undefined
+  discussion.value = undefined
+  comment.value = ''
   restoring.value = undefined
   request++
   busy.value = false
@@ -70,7 +126,7 @@ async function sync(save: boolean) {
   const client = api.value
   if (!client || busy.value) return
   const before = current.value
-  if (save && (!editable || !before?.design || pending.value)) return
+  if (save && (!writeAllowed.value || !before?.design || pending.value)) return
   restoring.value = undefined
   const job = ++request
   const local = text.value
@@ -94,7 +150,7 @@ async function sync(save: boolean) {
   }
 }
 function merge() {
-  if (initial.value !== text.value || !editable) return
+  if (initial.value !== text.value || !writeAllowed.value) return
   try {
     text.value = combineSections(parts.value)
     current.value = pending.value
@@ -115,6 +171,26 @@ function merge() {
           : 'Shared text links to a saved design. Acceptance is separate.'
       }}
     </p>
+    <details>
+      <summary>{{ ru ? 'Обсуждение требований' : 'Brief discussion' }}</summary>
+      <button :disabled="busy" @click="discuss(false)">
+        {{ ru ? 'Загрузить последние 20 сообщений' : 'Load last 20 messages' }}
+      </button>
+      <template v-if="discussion?.design">
+        <textarea
+          v-model="comment"
+          :disabled="busy"
+          maxlength="4000"
+          :aria-label="ru ? 'Комментарий' : 'Comment'"
+        />
+        <button :disabled="busy || !comment.trim()" @click="discuss(true)">
+          {{ ru ? 'Отправить комментарий' : 'Post comment' }}
+        </button>
+        <p v-for="entry in discussion.history" :key="entry.id">
+          {{ entry.createdAt }} · {{ entry.text }}
+        </p>
+      </template>
+    </details>
     <button :disabled="busy || !!pending" @click="sync(false)">
       {{ ru ? 'Сравнить с Cloud' : 'Compare with Cloud' }}
     </button>
@@ -143,7 +219,7 @@ function merge() {
         </p>
       </div>
       <button
-        v-if="editable"
+        v-if="writeAllowed"
         :disabled="parts.some((p) => !p.choice) || text !== initial"
         @click="merge"
       >
@@ -152,9 +228,42 @@ function merge() {
       <button @click="pending = undefined">{{ ru ? 'Отмена' : 'Cancel' }}</button>
     </template>
     <template v-else-if="current">
+      <details v-if="current.canManage">
+        <summary>{{ ru ? 'Кто может менять требования' : 'Brief editors' }}</summary>
+        <button :disabled="busy" @click="delegate()">
+          {{ ru ? 'Показать приглашённых читателей' : 'List invited viewers' }}
+        </button>
+        <p v-if="viewers?.length === 0">
+          {{ ru ? 'Прямых приглашений нет' : 'No directly invited viewers' }}
+        </p>
+        <button
+          v-for="viewer in viewers"
+          :key="viewer.id"
+          :disabled="busy"
+          @click="delegate(viewer)"
+        >
+          {{ viewer.userId }} ·
+          {{
+            viewer.briefEditor
+              ? ru
+                ? 'Отозвать правку текста'
+                : 'Revoke text editing'
+              : ru
+                ? 'Разрешить правку текста'
+                : 'Allow text editing'
+          }}
+        </button>
+      </details>
+      <textarea
+        v-if="!editable && writeAllowed"
+        v-model="text"
+        :disabled="busy"
+        maxlength="4000"
+        :aria-label="ru ? 'Текст требований' : 'Brief text'"
+      />
       <p>{{ ru ? 'Версия дизайна' : 'Design revision' }} · {{ current.design ?? '—' }}</p>
       <button
-        v-if="editable"
+        v-if="writeAllowed"
         :disabled="busy || !current.design || !text.trim()"
         @click="sync(true)"
       >
@@ -168,7 +277,7 @@ function merge() {
           {{ new Date(entry.createdAt).toLocaleString() }} · {{ entry.design.slice(0, 8) }}
         </summary>
         <p class="whitespace-pre-wrap break-words">{{ entry.text }}</p>
-        <template v-if="editable && !busy && entry.text !== text">
+        <template v-if="writeAllowed && !busy && entry.text !== text">
           <template v-if="restoring === entry.id">
             <p>
               {{

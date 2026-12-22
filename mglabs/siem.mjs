@@ -5,6 +5,10 @@ import { fileURLToPath } from 'node:url'
 import { archiveEvent, deliver } from './audit-inbox.mjs'
 export { deliver }
 
+export function verifyReceipt(response, id, required) {
+  const receipt = response.headers.get('Idempotency-Key')
+  if ((required || receipt !== null) && receipt !== id) throw new Error('Unconfirmed SIEM event')
+}
 if (import.meta.main) {
   const [source, target, position, reader, writer] = process.argv.slice(2)
   const feed = new URL('/api/v1/audit', source)
@@ -55,6 +59,7 @@ if (import.meta.main) {
           body: JSON.stringify(event)
         })
         await ack.body?.cancel()
+        verifyReceipt(ack, key, process.env.MGLABS_SIEM_VERIFY === 'required')
       },
       async (n) => {
         const tmp = position + '.' + randomUUID()

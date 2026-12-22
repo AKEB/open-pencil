@@ -18,11 +18,16 @@ import {
 } from '#cli/headless'
 
 import { applyExportFontPolicy, exportFontRoots, FONT_POLICIES } from './font-policy'
+import { inspectSnapshot } from './inspect'
 import { exportStorybookFromFile } from './storybook'
 
 const io = new IORegistry(BUILTIN_IO_FORMATS)
 // Storybook writes a folder of stories, so it stays a CLI command beside the IO formats.
-const FORMAT_IDS = [...io.listExportFormats('node').map((format) => format.id), 'storybook']
+const FORMAT_IDS = [
+  ...io.listExportFormats('node').map((format) => format.id),
+  'inspect',
+  'storybook'
+]
 const ALL_FORMATS = new Set(FORMAT_IDS.map((id) => id.toUpperCase()))
 const FORMAT_LIST = `${FORMAT_IDS.slice(0, -1).join(', ')}, or ${FORMAT_IDS.at(-1)}`
 
@@ -196,7 +201,15 @@ function exportOptions(format: string, args: ExportArgs): unknown {
   return undefined
 }
 
-async function exportFromFile(format: string, args: ExportArgs) {
+function scaleList(input: string) {
+  const values = input.split(',').map((n) => Number(n.trim()))
+  if (values.some((v) => !Number.isFinite(v) || v <= 0) || new Set(values).size !== values.length) {
+    throw new Error('Use distinct positive scales, for example --scale 1,1.5,2')
+  }
+  return values
+}
+
+async function exportFromFile(format: string, args: ExportArgs, scales: number[]) {
   const file = requireFile(args.file)
   const graph = await loadDocument(file)
   const pages = graph.getPages()
@@ -207,6 +220,15 @@ async function exportFromFile(format: string, args: ExportArgs) {
   const defaultName = basename(file, extname(file))
 
   const wholeDocument = await prepareGraphForExport(graph, page.id, format, args)
+
+  if (format === 'INSPECT') {
+    if (!args.node || args.thumbnail) throw new Error('Inspect requires --node and no thumbnail')
+    const path = resolve(args.output ?? defaultName + '.inspect.json')
+    if (!path.endsWith('.inspect.json') || path === resolve(file))
+      throw new Error('Use a separate *.inspect.json output file')
+    await writeAndLog(path, inspectSnapshot(graph, args.node))
+    return
+  }
 
   const target = args.node
     ? { scope: 'node' as const, nodeId: args.node }
@@ -231,18 +253,33 @@ async function exportFromFile(format: string, args: ExportArgs) {
   // `--style tailwind` keeps the JSX spelling of the Tailwind JSX format.
   const formatId =
     format === 'JSX' && args.style === 'tailwind' ? 'tailwind-jsx' : format.toLowerCase()
-  const scale = formatSupportsScale(format) ? Number(args.scale) : undefined
   const extension = io.getFormat(formatId)?.extensions[0] ?? formatId
-  const output = resolve(args.output ?? exportFileName(defaultName, extension, scale))
-  const result = await executeFileExport(
-    formatId,
-    graph,
-    target,
-    exportOptions(format, args),
-    wholeDocument,
-    basename(output)
-  )
-  await writeExport(output, result)
+  const batch = scales.length > 1
+  for (const value of scales) {
+    const scale = formatSupportsScale(format) ? value : undefined
+    const path = args.output
+    const output = resolve(
+      path && batch
+        ? join(
+            dirname(path),
+            exportFileName(
+              basename(path, extname(path)),
+              extname(path).slice(1) || extension,
+              scale
+            )
+          )
+        : (path ?? exportFileName(defaultName, extension, scale))
+    )
+    const result = await executeFileExport(
+      formatId,
+      graph,
+      target,
+      exportOptions(format, { ...args, scale: String(value) }),
+      wholeDocument,
+      basename(output)
+    )
+    await writeExport(output, result)
+  }
   console.log(ok(`Target: ${targetLabel(requested && page.name, args.node, wholeDocument)}`))
 }
 
@@ -268,7 +305,12 @@ export default defineCommand({
       description: `Export format: ${FORMAT_IDS.join(', ')} (default: png)`,
       default: 'png'
     },
-    scale: { type: 'string', alias: 's', description: 'Export scale (default: 1)', default: '1' },
+    scale: {
+      type: 'string',
+      alias: 's',
+      description: 'Export scale, or comma-separated scales for a raster file (default: 1)',
+      default: '1'
+    },
     quality: {
       type: 'string',
       alias: 'q',
@@ -376,12 +418,19 @@ export default defineCommand({
       process.exit(1)
     }
 
+    const scales = scaleList(args.scale)
+    if (scales.length > 1 && (isAppMode(args.file) || !formatSupportsScale(format))) {
+      printError('Multiple scales require a raster export from a document file.')
+      process.exit(1)
+    }
+    if (format === 'INSPECT' && isAppMode(args.file))
+      throw new Error('Inspect requires a document file')
     if (isAppMode(args.file)) {
       await exportViaApp(format, args)
     } else if (format === 'STORYBOOK') {
       await exportStorybookFromFile(args)
     } else {
-      await exportFromFile(format, args)
+      await exportFromFile(format, args, scales)
     }
   }
 })

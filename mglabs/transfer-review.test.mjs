@@ -23,8 +23,11 @@ test('154 | a designer reviews conversion losses before writing and cannot appro
     )
     const preview = await run('--preview')
     expect(preview.status).toBe(0)
-    const { approval, warnings } = JSON.parse(preview.report)
+    const { approval, warnings, review } = JSON.parse(preview.report)
     expect(Array.isArray(warnings)).toBe(true)
+    expect(Object.values(review.issues).reduce((a, b) => a + b, 0)).toBe(warnings.length)
+    expect(review.inputSHA256).toHaveLength(64)
+    expect(review.requiresReview).toBe(warnings.length > 0)
     expect(await readdir(dir)).toEqual(['input.fig'])
     await writeFile(
       source,

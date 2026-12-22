@@ -11,7 +11,7 @@ import { expectDefined } from '@open-pencil/test-support/assert'
 import { editableDeck } from '@/app/editor/handoff/outline'
 import { returnSlides } from '@/app/editor/handoff/return-slides'
 
-async function speakerCopy() {
+async function speakerCopy(includeSpeakerNotes = true) {
   await initCodec()
   const cards = ['Launch', 'Orders'].map((after, i) => ({ after, before: after, id: String(i) }))
   const graph = await parseFigFile(
@@ -25,7 +25,7 @@ async function speakerCopy() {
       slideRows(graph, page)
         .flat()
         .map((n) => n.id),
-      { includeSpeakerNotes: true }
+      { includeSpeakerNotes }
     )
   )
   return unzipSync(data)
@@ -135,4 +135,39 @@ test('a speaker recovers two independent layers in a resized group, their embedd
   expect(images[0].x).toBeCloseTo(20, 1)
   expect(images[0].width).toBeCloseTo(100, 1)
   expect(again.images.get(images[0].fills[0].imageHash ?? '')).toEqual(png)
+})
+
+test('184 | the presenter detects an external asset on a master without leaking its signed URL', async () => {
+  const parts = await speakerCopy()
+  parts['ppt/slideMasters/_rels/slideMaster9.xml.rels'] = strToU8(
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId8" TargetMode="External" Target="https://media.example.org/logo?private=secret"/></Relationships>'
+  )
+  expect(returnSlides(zipSync(parts)).external).toEqual([
+    'ppt/slideMasters/_rels/slideMaster9.xml.rels#rId8'
+  ])
+})
+
+test('184 | travellers open two slides and a local demo from one package, with no speaker notes or external downloads', async () => {
+  const { audienceBundle } = await import('@/app/editor/handoff/audience-bundle')
+  const { offlineDeck } = await import('@/app/editor/handoff/deck')
+  const html = await offlineDeck(
+    ['a', 'b'],
+    async () => 'data:image/png;base64,YQ==',
+    () => true,
+    false,
+    new Map([['b', '<p>Checkout</p>']])
+  )
+  const parts = await speakerCopy(false)
+  const packed = unzipSync(await audienceBundle(zipSync(parts), html, 2))
+  expect(strFromU8(packed['index.html'])).toContain('Checkout')
+  expect(strFromU8(packed['index.html'])).toContain('flow-1')
+  expect(strFromU8(packed.SHA256SUMS)).toContain('slides.pptx')
+  const safe = unzipSync(packed['slides.pptx'])
+  for (const [key, bytes] of Object.entries(safe))
+    if (key.endsWith('.xml')) expect(strFromU8(bytes)).not.toMatch(/Memo|Later/)
+  await expect(audienceBundle(zipSync(await speakerCopy()), html, 2)).rejects.toThrow()
+  parts['ppt/slideMasters/_rels/slideMaster1.xml.rels'] = strToU8(
+    '<Relationships><Relationship TargetMode="External" Target="https://example.test/image"/></Relationships>'
+  )
+  await expect(audienceBundle(zipSync(parts), html, 2)).rejects.toThrow()
 })

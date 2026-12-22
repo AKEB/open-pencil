@@ -80,6 +80,18 @@ test('163 | restore the approved brief without rolling back the design or restor
     acting = reviewer
     expect((await c.app.request(endpoint)).status).toBe(200)
     expect((await save(approved, latest.id, design)).status).toBe(403)
+    const thread = endpoint.replace('requirements?', 'requirements/discussion?')
+    const comment = () =>
+      c.app.request(thread, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ base: null, design, text: 'Does this include tax?' })
+      })
+    expect((await comment()).status).toBe(200)
+    expect((await comment()).status).toBe(409)
+    expect(await (await c.app.request(thread)).json()).toMatchObject({
+      history: [{ text: 'Does this include tax?' }]
+    })
     acting = alice
     expect((await save(approved, original.id, design)).status).toBe(409)
     expect((await save(approved, latest.id, before)).status).toBe(409)
@@ -92,10 +104,41 @@ test('163 | restore the approved brief without rolling back the design or restor
     expect(result.history[0]).toMatchObject({ text: approved, design })
     expect(result.history[0].id).not.toBe(original.id)
     expect(result.history.slice(1)).toEqual([latest, original])
+    const rights = endpoint.split('?')[0] + '/editors'
+    expect((await c.app.request(rights)).status).toBe(404)
+    acting = alice
+    const list = await (await c.app.request(rights)).json()
+    const setEditor = (enabled: boolean) =>
+      c.app.request(rights, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ grant: list.grants[0].id, expected: !enabled, enabled })
+      })
+    expect((await setEditor(true)).status).toBe(200)
+    expect((await setEditor(true)).status).toBe(409)
+    acting = reviewer
+    expect((await setEditor(false)).status).toBe(404)
+    const revised = await save('Tax included', result.history[0].id, design)
+    expect(revised.status).toBe(200)
+    const revision = await revised.json()
+    expect(revision.design).toBe(design)
+    expect(
+      await c.runtime.database
+        .selectFrom('documentGrant')
+        .select('permission')
+        .where('documentId', '=', documentId)
+        .execute()
+    ).toEqual([{ permission: 'view' }])
+    acting = alice
+    expect((await setEditor(false)).status).toBe(200)
+    acting = reviewer
+    expect((await save('Stale', revision.history[0].id, design)).status).toBe(403)
     acting = alice
     await c.api.sharing.revokeGrant({ params: { documentId, userId: reviewer.userId } })
     acting = reviewer
     expect((await c.app.request(endpoint)).status).toBe(404)
+    expect((await comment()).status).toBe(404)
+    expect((await c.app.request(thread)).status).toBe(404)
     expect((await save(next, result.history[0].id, design)).status).toBe(404)
   } finally {
     await c.runtime.close()

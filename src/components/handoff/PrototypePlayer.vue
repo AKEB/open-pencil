@@ -11,10 +11,11 @@ import { useOverlayOpen } from '@open-pencil/vue/lifecycle/overlays'
 
 import { isCloudBinding } from '@/app/cloud/integration'
 import { useEditorStore } from '@/app/editor/active-store'
+import { pollPads } from '@/app/editor/handoff/controllers'
 import { executeLogic } from '@/app/editor/handoff/logic'
 import {
   descendants,
-  externalLink,
+  openPrototypeLink,
   instanceOf,
   rulesFor,
   sceneFor,
@@ -108,10 +109,11 @@ function align(first: boolean, last: boolean) {
 }
 function overlayStyle(n: SceneNode) {
   const anchor = n.prototypeOverlay?.anchor ?? 'CENTER'
+  const manual = anchor === 'MANUAL'
   return {
     backgroundColor: 'rgba(0,0,0,' + (n.prototypeOverlay?.dim ?? 0.4) + ')',
-    alignItems: align(anchor.startsWith('TOP'), anchor.startsWith('BOTTOM')),
-    justifyContent: align(anchor.endsWith('LEFT'), anchor.endsWith('RIGHT'))
+    alignItems: align(manual || anchor.startsWith('TOP'), anchor.startsWith('BOTTOM')),
+    justifyContent: align(manual || anchor.endsWith('LEFT'), anchor.endsWith('RIGHT'))
   }
 }
 // sceneVersion also changes on a canvas resize. Invalidate the snapshot on document edits.
@@ -276,11 +278,8 @@ function run(source: SceneNode, actions: Step[], explicit: boolean, timed = fals
         continue
       }
       if (a.kind === 'URL') {
-        const href = externalLink(a.url)
-        if (explicit && href) {
-          window.open(href, '_blank', 'noopener,noreferrer')
-          explicit = false
-        } else error.value = true
+        if (openPrototypeLink(a.url, explicit, window.open.bind(window))) explicit = false
+        else error.value = true
         continue
       }
       if (!dest) {
@@ -405,31 +404,8 @@ useEventListener(window, 'focus', () => {
 })
 useEventListener(document, 'visibilitychange', resetControllers)
 useEventListener(window, 'gamepaddisconnected', (e: GamepadEvent) => pads.delete(e.gamepad.index))
-function controllerKeys(pad: Gamepad, previous?: { keys: Set<number> }) {
-  const keys = new Set<number>()
-  for (const [i, b] of pad.buttons.entries()) {
-    // Standard analog triggers can keep reporting "pressed" near rest.
-    const trigger = (i === 6 || i === 7) && Number.isFinite(b.value)
-    if (trigger ? b.value >= (previous?.keys.has(i) ? 0.35 : 0.65) : b.pressed) keys.add(i)
-  }
-  const [x = 0, y = 0] = pad.axes ?? []
-  for (const [i, value] of [-y, y, -x, x].entries()) {
-    if (value >= (previous?.keys.has(i + 12) ? 0.35 : 0.65)) keys.add(i + 12)
-  }
-  return keys
-}
 function readControllers() {
-  const next = new Map<number, { id: string; keys: Set<number> }>()
-  const pressed = new Set<number>()
-  for (const pad of navigator.getGamepads()) {
-    if (!pad?.connected || pad.mapping !== 'standard') continue
-    const previous = pads.get(pad.index)
-    const keys = controllerKeys(pad, previous?.id === pad.id ? previous : undefined)
-    if (previous && previous.id === pad.id) {
-      for (const key of keys) if (!previous.keys.has(key)) pressed.add(key)
-    }
-    next.set(pad.index, { id: pad.id, keys })
-  }
+  const { pressed, next } = pollPads(pads, navigator.getGamepads())
   pads = next
   padCount.value = next.size
   if (calibrating.value) {
@@ -619,6 +595,17 @@ function chooseFlow(id: string) {
             @click.self="i && (n.prototypeOverlay?.outside ?? true) && back()"
           >
             <PrototypeScreen
+              :style="
+                i && n.prototypeOverlay?.anchor === 'MANUAL'
+                  ? {
+                      translate:
+                        (n.prototypeOverlay.position?.x ?? 0) * scale +
+                        'px ' +
+                        (n.prototypeOverlay.position?.y ?? 0) * scale +
+                        'px'
+                    }
+                  : {}
+              "
               :answers="answers"
               @answer="answer"
               :graph="graphRef"

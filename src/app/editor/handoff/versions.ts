@@ -48,7 +48,8 @@ export function snapshot(graph: SceneGraph, root: SceneNode) {
   const used = new Set<string>()
   function visit(n: SceneNode, parent: string) {
     const tag = field(n, 'anchor')
-    const key = tag && !used.has(tag) ? tag : (used.has(n.id) ? crypto.randomUUID() : n.id)
+    let key = tag && !used.has(tag) ? tag : n.id
+    if (used.has(key)) key = crypto.randomUUID()
     used.add(key)
     if (tag !== key) markers.push({ id: n.id, key: 'anchor', value: key })
     const b = getAxisAlignedWorldBounds(n, graph)
@@ -136,4 +137,25 @@ export async function png(bytes: Uint8Array) {
     reader.onerror = () => reject(reader.error ?? new Error('Image read failed'))
     reader.readAsDataURL(new Blob([bytes.slice()], { type: 'image/png' }))
   })
+}
+
+export function comparisonView(
+  width: number,
+  height: number,
+  zoom: number,
+  x: number,
+  y: number,
+  overlap: boolean,
+  blend: number
+) {
+  const k = 1.12 / zoom
+  const box = [(width * (1 - k)) / 2 + x, (height * (1 - k)) / 2 + y, width * k, height * k].join(
+    ' '
+  )
+  return [0, 1].map((index) => ({
+    box,
+    style: overlap
+      ? { gridArea: '1 / 1', opacity: index === 0 ? 1 : Math.max(0, Math.min(100, blend)) / 100 }
+      : {}
+  }))
 }

@@ -10,15 +10,18 @@ export async function deliver(cursor, load, send, commit) {
     (page.more && !page.items.length)
   )
     throw new Error('Invalid audit page')
+  const seen = new Set()
   const events = page.items.map(
     ({ id, action, actorUserId, subjectId, subjectType, createdAt, deliveryOrder, active }, i) => {
       if (
         deliveryOrder !== cursor + i + 1 ||
         typeof id !== 'string' ||
         !id ||
+        seen.has(id) ||
         typeof action !== 'string'
       )
         throw new Error('Missing audit record')
+      seen.add(id)
       return {
         id,
         action,

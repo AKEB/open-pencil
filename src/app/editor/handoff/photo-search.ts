@@ -104,3 +104,20 @@ export async function findPhotos(
       graph.getNode(item.id)?.fills[0]?.imageHash === item.hash
   )
 }
+
+// Re-check earlier projects after scanning later ones, before displaying a single match.
+export async function rankedPhotos<
+  T extends { tab: string; score: number; grant: () => Promise<boolean>; active: () => boolean }
+>(found: T[]) {
+  const tabs = new Map(found.map((item) => [item.tab, item.grant]))
+  const denied = new Set<string>()
+  await Promise.all(
+    Array.from(tabs, async ([tab, grant]) => {
+      if (!(await grant().catch(() => false))) denied.add(tab)
+    })
+  )
+  return found
+    .filter((item) => !denied.has(item.tab) && item.active())
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 20)
+}

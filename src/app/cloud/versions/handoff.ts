@@ -102,16 +102,45 @@ export function cloudHandoff(store: EditorStore) {
       target()
       return data.items
     },
+    async briefEditors(change?: { grant: string; expected: boolean; enabled: boolean }) {
+      const { discovery, server, documentId } = target()
+      const response = await cloudServerFetch(server.id)(
+        discovery.apiURL + '/v1/documents/' + documentId + '/requirements/editors',
+        {
+          method: change ? 'POST' : 'GET',
+          redirect: 'error',
+          cache: 'no-store',
+          headers: change ? { 'content-type': 'application/json' } : undefined,
+          body: change ? JSON.stringify(change) : undefined
+        }
+      )
+      if (!response.ok) throw new Error('Brief delegation changed')
+      const data = v.parse(
+        v.object({
+          grants: v.array(
+            v.object({
+              id: v.pipe(v.string(), v.uuid()),
+              userId: v.string(),
+              briefEditor: v.boolean()
+            })
+          )
+        }),
+        await response.json()
+      )
+      target()
+      return data.grants
+    },
     async requirements(
       layer: string,
-      change?: { base: string | null; design: string; text: string }
+      change?: { base: string | null; design: string; text: string },
+      discussion = false
     ) {
       const { discovery, server, documentId } = target()
       const response = await cloudServerFetch(server.id)(
         discovery.apiURL +
           '/v1/documents/' +
           documentId +
-          '/requirements?layer=' +
+          (discussion ? '/requirements/discussion?layer=' : '/requirements?layer=') +
           encodeURIComponent(layer),
         {
           method: change ? 'POST' : 'GET',
@@ -126,6 +155,8 @@ export function cloudHandoff(store: EditorStore) {
       const data = v.parse(
         v.object({
           design: v.nullable(uuidSchema),
+          canWrite: v.optional(v.boolean()),
+          canManage: v.optional(v.boolean(), false),
           history: v.pipe(
             v.array(
               v.object({

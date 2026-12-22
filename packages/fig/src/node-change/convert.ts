@@ -1332,6 +1332,7 @@ export const FIGMA_RAW_NODE_FIELD_KEYS = [
   'prototypeStartingPoint',
   'annotations',
   'overlayPositionType',
+  'overlayRelativePosition',
   'overlayBackgroundInteraction',
   'overlayBackgroundAppearance',
   'scrollBehavior',

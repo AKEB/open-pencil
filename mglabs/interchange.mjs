@@ -504,14 +504,26 @@ if (import.meta.main) {
     check(!metrics, 'Unknown option')
     result = exporting ? penpotExport(await parseFigFile(bytes.buffer), 'Design') : read(bytes)
   }
+  const issues = Object.fromEntries(
+    Array.from(
+      Map.groupBy(result.warnings, (w) => w.issue ?? 'other'),
+      ([key, items]) => [key, items.length]
+    )
+  )
+  const review = {
+    inputSHA256: createHash('sha256').update(bytes).digest('hex'),
+    issues,
+    requiresReview: result.warnings.length > 0
+  }
   const approval = createHash('sha256')
     .update(bytes)
-    .update(JSON.stringify([source, out, metrics, result.warnings]))
+    .update(JSON.stringify([source, out, metrics, review, result.warnings]))
     .digest('hex')
   process.stdout.write(
     String(
       JSON.stringify({
         approval,
+        review,
         scope:
           'Geometry and solid fills. XD imports artboards, translated groups, simple shapes and editable text. Single-line XD metrics can use local Chromium fonts with --measure-text. Sketch supports local PNG and JPEG bitmaps. Penpot supports bundled libraries and local linked components, PNG/JPEG and basic text. Sketch supports nested local symbols, clipping masks and text overrides. Other features may be lost.',
         warnings: result.warnings
@@ -523,7 +535,9 @@ if (import.meta.main) {
       allow === '--geometry-only' || allow === '--accept=' + approval,
       'Review this conversion with --preview and use --accept=<approval> or explicitly allow --geometry-only'
     )
-    await writeFile(out, exporting ? result.bytes : await exportFigFile(result.graph), {
+    const output = exporting ? result.bytes : await exportFigFile(result.graph)
+    check((await readFile(source)).equals(bytes), 'Source changed during conversion')
+    await writeFile(out, output, {
       flag: 'wx'
     })
   }

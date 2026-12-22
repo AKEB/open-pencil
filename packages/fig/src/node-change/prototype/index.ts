@@ -54,6 +54,7 @@ export function extractPrototype(nc: NodeChange) {
       nc.overlayPositionType || nc.overlayBackgroundInteraction || nc.overlayBackgroundAppearance
         ? {
             anchor: nc.overlayPositionType ?? 'CENTER',
+            ...(nc.overlayRelativePosition ? { position: { ...nc.overlayRelativePosition } } : {}),
             outside: nc.overlayBackgroundInteraction === 'CLOSE_ON_CLICK_OUTSIDE',
             dim: nc.overlayBackgroundAppearance?.backgroundColor?.a ?? 0
           }
@@ -273,6 +274,8 @@ function writeRules(
         !nc.overlayBackgroundAppearance))
   ) {
     nc.overlayPositionType = overlay.anchor
+    if (overlay.position) nc.overlayRelativePosition = { ...overlay.position }
+    else if (edited.includes('prototypeOverlay')) delete nc.overlayRelativePosition
     nc.overlayBackgroundInteraction = overlay.outside ? 'CLOSE_ON_CLICK_OUTSIDE' : 'NONE'
     const prior = nc.overlayBackgroundAppearance
     nc.overlayBackgroundAppearance = {

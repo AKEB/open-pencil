@@ -6,7 +6,12 @@ import { downloadBlob } from '@/app/document/io/browser'
 defineProps<{ ru: boolean }>()
 const busy = ref(false),
   failed = ref(false)
-const copy = shallowRef<{ bytes: Uint8Array; total: number; skipped: number } | null>(null)
+const copy = shallowRef<{
+  bytes: Uint8Array
+  total: number
+  skipped: number
+  external: number
+} | null>(null)
 let active = true
 onBeforeUnmount(() => {
   active = false
@@ -25,10 +30,12 @@ async function load(event: Event) {
     if (!/\.pptx$/i.test(file.name) || file.size > slideLimit)
       throw new Error('Invalid presentation')
     const { returnSlides } = await import('@/app/editor/handoff/return-slides')
-    const { graph, total, skipped } = returnSlides(new Uint8Array(await file.arrayBuffer()))
+    const { graph, total, skipped, external } = returnSlides(
+      new Uint8Array(await file.arrayBuffer())
+    )
     const { exportFigFile } = await import('@open-pencil/core/io/formats/fig')
     const bytes = await exportFigFile(graph)
-    if (active) copy.value = { bytes, total, skipped }
+    if (active) copy.value = { bytes, total, skipped, external: external.length }
   } catch {
     failed.value = true
   } finally {
@@ -66,7 +73,9 @@ function save() {
     <template v-if="copy">
       <p>
         {{ ru ? 'Слайдов' : 'Slides' }} {{ copy.total }} ·
-        {{ ru ? 'Пропущено объектов' : 'Skipped objects' }} {{ copy.skipped }}
+        {{ ru ? 'Пропущено объектов' : 'Skipped objects' }} {{ copy.skipped }} ·
+        {{ ru ? 'Внешние ссылки (не загружены)' : 'External links (not fetched)' }}
+        {{ copy.external }}
       </p>
       <button @click="save">
         {{ ru ? 'Скачать копию .fig с заметками' : 'Download .fig copy with notes' }}

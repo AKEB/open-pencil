@@ -36,6 +36,16 @@ function apiModel(
 }
 
 describe('asking a role’s model', () => {
+  test('F131 | a cancelled draft is never handed to the provider, even if it ignores cancellation', async () => {
+    const api = apiModel({ text: 'Unexpected response' })
+    const controller = new AbortController()
+    controller.abort(new Error('Discarded'))
+    await expect(
+      askModel(api.runtime, { text: 'Private quote', signal: controller.signal }, api.dependencies)
+    ).rejects.toThrow('Discarded')
+    expect(api.calls).toHaveLength(0)
+  })
+
   test('gives an API model’s text, thinking as its profile does', async () => {
     const api = apiModel({ text: 'A red square.' })
     expect(await askModel(api.runtime, { text: 'Describe it' }, api.dependencies)).toBe(

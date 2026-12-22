@@ -33,7 +33,12 @@ export function createGrantService(database: Kysely<CloudDatabase>) {
       await requireSharingAccess(database, userId, documentId)
       const row = await database
         .updateTable('documentGrant')
-        .set({ permission: input.permission, createdBy: userId, updatedAt: new Date() })
+        .set({
+          briefEditor: false,
+          permission: input.permission,
+          createdBy: userId,
+          updatedAt: new Date()
+        })
         .where('documentId', '=', documentId)
         .where('userId', '=', targetUserId)
         .where('revokedAt', 'is', null)

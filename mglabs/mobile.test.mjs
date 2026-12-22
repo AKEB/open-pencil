@@ -46,6 +46,18 @@ test('two publishers cannot sign for each other, a restored plan keeps current p
       return found[1]
     }
     const version = await token(await send('lee'), 'version')
+    const mockModel = async (instruction) => {
+      expect(instruction).toBe('Reserve a room')
+      return { ...plan, title: 'Reservation', fields: ['Visitor', 'Date'] }
+    }
+    serve = studio(file, origin, () => roster, mockModel)
+    const draft = await send('lee', '/generate', { version, prompt: 'Reserve a room' })
+    expect(draft.status).toBe(200)
+    const html = await draft.text()
+    expect(html).toContain('viewport')
+    expect(html).toContain('Reservation')
+    expect(html).toContain('Visitor')
+    expect(read().plan.title).toBe('Old')
     const revision = await token(
       await send('lee', '/review', { version, plan: JSON.stringify({ ...plan, title: 'New' }) }),
       'revision'

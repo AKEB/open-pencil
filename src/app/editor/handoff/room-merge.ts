@@ -14,6 +14,7 @@ type Entry = {
   name: string
   id: string
   kind: string
+  text: string | null
   position: Position
   width: number
   height: number
@@ -23,10 +24,10 @@ type Change = {
   index: number
   key: string
   name: string
-  field: 'position' | 'width' | 'height'
-  before: number | Position
-  live: number | Position
-  incoming: number | Position
+  field: 'position' | 'width' | 'height' | 'text'
+  before: number | Position | string
+  live: number | Position | string
+  incoming: number | Position | string
   conflict: boolean
 }
 type Scene = Map<string, Entry>
@@ -37,6 +38,16 @@ function requireEntry<T>(value: T | undefined | null) {
   return value
 }
 
+function plainText(node: SceneNode) {
+  if (
+    node.type !== 'TEXT' ||
+    node.styleRuns.length ||
+    Object.keys(node.boundVariables).length ||
+    node.text.length > 4000
+  )
+    return null
+  return node.text
+}
 export function geometry(graph: SceneGraph, root: SceneNode): Scene {
   const scene: Scene = new Map()
   const pending = [root]
@@ -64,6 +75,7 @@ export function geometry(graph: SceneGraph, root: SceneNode): Scene {
       id: n.id,
       name: n.name,
       kind: n.type,
+      text: plainText(n),
       position: { parent, x: n.x, y: n.y },
       width: n.width,
       height: n.height,
@@ -93,7 +105,8 @@ function canMove(scene: Scene, entry: Entry) {
   )
 }
 
-function supported(value: number | Position, kind: string) {
+function supported(value: number | Position | string, kind: string) {
+  if (typeof value === 'string') return kind === 'TEXT'
   if (typeof value === 'number')
     return (
       Number.isFinite(value) &&
@@ -117,10 +130,11 @@ function compareGeometry(base: Scene, scene: Scene, branch: Scene) {
       if (moved > 1 || !canMove(scene, b) || !canMove(branch, c) || !canMove(base, a))
         throw new Error('Unsafe move')
     }
-    for (const field of ['width', 'height', 'position'] as const) {
+    for (const field of ['width', 'height', 'position', 'text'] as const) {
       const before = a[field],
         live = b[field],
         incoming = c[field]
+      if (before === null || live === null || incoming === null) continue
       if (isEqual(before, incoming) || isEqual(incoming, live)) continue
       if (!supported(incoming, b.kind)) continue
       changes.push({
@@ -184,11 +198,13 @@ export function applyRoomReview(
     throw new Error('Unresolved conflict')
   const selected = changes.filter((item) => choices[item.index] === 'incoming')
   if (!selected.length) return false
-  store.recordEdit({ label: 'Merge geometry from saved version' }, () => {
+  store.recordEdit({ label: 'Merge layers from saved version' }, () => {
     for (const item of selected) {
       const layer = requireEntry(scene.get(item.key))
       const next = item.incoming
-      if (typeof next === 'number') graph.updateNode(layer.id, { [item.field]: next })
+      if (typeof next === 'string')
+        graph.updateNode(layer.id, { text: next, derivedTextGlyphs: null })
+      else if (typeof next === 'number') graph.updateNode(layer.id, { [item.field]: next })
       else {
         if (next.parent !== layer.position.parent) {
           const destination = requireEntry(scene.get(next.parent))

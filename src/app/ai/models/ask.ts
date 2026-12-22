@@ -87,9 +87,11 @@ export async function askModel<T>(
   { generate = generateText, askAgent: ask }: ModelAskDependencies = {}
 ): Promise<string | T> {
   const { text, images = [], signal, answer } = question
+  signal?.throwIfAborted()
   if (runtime.kind === 'acp') {
     // Starting agents loads with the first question for one, not with the tools that ask.
     const start = ask ?? (await import('@/app/ai/agents/acp/oneoff')).askAgent
+    signal?.throwIfAborted()
     const reply = await start(runtime.agent, { text, images, model: runtime.model, signal })
     return answer ? answer.fromText(reply) : reply
   }

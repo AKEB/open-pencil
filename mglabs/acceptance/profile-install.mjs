@@ -10,6 +10,8 @@ import { chromium, webkit } from '@playwright/test'
 
 import { repoPath } from '@open-pencil/test-support/paths'
 
+import { checkInstallation } from './installation.mjs'
+
 async function inventory(dir) {
   const files = new Map()
   async function visit(folder) {
@@ -87,13 +89,7 @@ async function smoke(engine, dir, hashes, app) {
     const features = await page.evaluate(
       async () => (await (await fetch('/mglabs-profile.json')).json()).features
     )
-    assert.ok(
-      features.prototype &&
-        features.inspect &&
-        features.kits &&
-        features.generation &&
-        features.fonts
-    )
+    assert.deepEqual(features, profile.features)
     assert.deepEqual(missing, [])
     assert.deepEqual(errors, [])
     assert.deepEqual([...external], [])
@@ -104,34 +100,42 @@ async function smoke(engine, dir, hashes, app) {
     await browser.close()
   }
 }
-const [dir, file, mode] = process.argv.slice(2)
-if (!dir || !file || !['record', 'verify'].includes(mode))
+const [dir, file, mode, kind = 'studio'] = process.argv.slice(2)
+if (!dir || !file || !['record', 'verify', 'inventory'].includes(mode))
   throw new Error('Expected build directory, external receipt file, record or verify')
 const assets = await inventory(dir)
 const profile = JSON.parse(await readFile(join(dir, 'mglabs-profile.json'), 'utf8'))
-assert.equal(profile.target, 'cloud')
+const services = checkInstallation(
+  profile,
+  kind,
+  (await import(repoPath('package.json'), { with: { type: 'json' } })).default.version
+)
 const receipt = { profile, assets }
-if (mode === 'verify')
+if (mode !== 'record')
   assert.ok(
     isDeepStrictEqual(receipt, JSON.parse(await readFile(file, 'utf8'))),
     'Build differs from reviewed installation'
   )
-const { testApp } = await import(
-  repoPath('packages/cloud/tests/integration/server/documents/publication-context.ts')
-)
-const session = await testApp()
-session.setActor(null)
-try {
-  for (const engine of [chromium, webkit]) await smoke(engine, dir, assets, session.app)
-} finally {
-  await session.runtime.close()
+if (mode !== 'inventory') {
+  const { testApp } = await import(
+    repoPath('packages/cloud/tests/integration/server/documents/publication-context.ts')
+  )
+  const session = await testApp()
+  session.setActor(null)
+  try {
+    for (const engine of [chromium, webkit]) await smoke(engine, dir, assets, session.app)
+  } finally {
+    await session.runtime.close()
+  }
 }
 assert.deepEqual(await inventory(dir), assets)
 if (mode === 'record')
   await writeFile(file, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' })
 process.stdout.write(
   JSON.stringify({
+    browserChecked: mode !== 'inventory',
     count: Object.keys(assets).length,
+    services,
     receipt: createHash('sha256')
       .update(await readFile(file))
       .digest('hex'),

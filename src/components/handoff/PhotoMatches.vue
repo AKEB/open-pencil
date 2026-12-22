@@ -7,7 +7,7 @@ import { resolveEditorProfile } from '@open-pencil/core'
 import { cloudHandoff, isCloudBinding } from '@/app/cloud/integration'
 import { useEditorStore } from '@/app/editor/active-store'
 import { bitmap } from '@/app/editor/handoff/photo-bitmap'
-import { findPhotos, teamPhotoAccess } from '@/app/editor/handoff/photo-search'
+import { findPhotos, teamPhotoAccess, rankedPhotos } from '@/app/editor/handoff/photo-search'
 import { paintKind } from '@/app/editor/handoff/retouch'
 import { focusNodes } from '@/app/editor/selection/focus'
 import { allTabs, getTabById, switchTab } from '@/app/tabs'
@@ -101,7 +101,9 @@ async function search() {
       for (const result of results) found.push({ ...result, tab, page, grant, active })
     }
     if (job === current) {
-      matches.value = found.sort((a, b) => b.score - a.score).slice(0, 20)
+      const ranked = await rankedPhotos(found)
+      if (job !== current) return
+      matches.value = ranked.filter(valid)
       done.value = true
     }
   } finally {

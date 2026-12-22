@@ -110,6 +110,8 @@ Common node types: `FRAME`, `TEXT`, `RECTANGLE`, `ELLIPSE`, `VECTOR`, `GROUP`, `
 
 ```bash
 openpencil export design.fig -o hero.png
+openpencil export design.fig --node 1:2 --format inspect -o layer.inspect.json
+openpencil export design.fig -o hero.png --scale 1,1.5,2   # hero@1x.png, hero@1.5x.png, hero@2x.png
 openpencil export -o hero.png                         # app mode
 openpencil export design.fig --node 1:23 -s 2 -o button@2x.png
 openpencil export design.fig -f jpg -q 85 -o preview.jpg

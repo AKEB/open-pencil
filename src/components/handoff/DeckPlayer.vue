@@ -220,7 +220,7 @@ let mounted = true
 onBeforeUnmount(() => {
   mounted = false
 })
-async function prepare(format: 'html' | 'pptx' | 'speaker' = 'html') {
+async function prepare(format: 'html' | 'pptx' | 'speaker' | 'bundle' = 'html') {
   if (preparing.value || !canDownload.value) return
   const graph = store.graph,
     revision = store.state.sceneVersion,
@@ -234,6 +234,8 @@ async function prepare(format: 'html' | 'pptx' | 'speaker' = 'html') {
   preparing.value = true
   exportError.value = false
   try {
+    const portable = async () =>
+      offlineDeck([...ids.value], renderSlide, current, ru, await packagedDemos(current))
     if (format !== 'html') {
       const { renderNodesToPPTX } = await import('@open-pencil/core/io')
       if (!current()) return
@@ -241,6 +243,12 @@ async function prepare(format: 'html' | 'pptx' | 'speaker' = 'html') {
         includeSpeakerNotes: format === 'speaker'
       })
       if (!data) throw new Error('Missing slides')
+      if (format === 'bundle' && current()) {
+        const { audienceBundle } = await import('@/app/editor/handoff/audience-bundle')
+        const archive = await audienceBundle(data, await portable(), ids.value.length)
+        if (current()) downloadBlob(archive, 'audience.zip', 'application/zip')
+        return
+      }
       if (current())
         downloadBlob(
           data,
@@ -249,13 +257,7 @@ async function prepare(format: 'html' | 'pptx' | 'speaker' = 'html') {
         )
       return
     }
-    const html = await offlineDeck(
-      [...ids.value],
-      renderSlide,
-      current,
-      ru,
-      await packagedDemos(current)
-    )
+    const html = await portable()
     if (current()) downloadBlob(new TextEncoder().encode(html), 'slides.html', 'text/html')
   } catch {
     exportError.value = true
@@ -287,6 +289,9 @@ onBeforeUnmount(stop)
       }}
     </button>
     <template v-if="canDownload">
+      <button :disabled="preparing || !ids.length" @click="prepare('bundle')">
+        {{ ru ? 'ZIP для зрителей · HTML и PPTX' : 'Audience ZIP · HTML and PPTX' }}
+      </button>
       <button :disabled="preparing || !ids.length" @click="prepare('pptx')">
         {{ ru ? 'PPTX без заметок' : 'PPTX without notes' }}
       </button>

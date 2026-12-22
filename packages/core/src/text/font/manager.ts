@@ -248,6 +248,25 @@ export class FontManager {
     this.fallbackUserAgent = userAgent
   }
 
+  private readonly withdrawnFaces = new Set<string>()
+
+  /** Do not reuse a withdrawn host face, including CanvasKit's first registration under that name. */
+  withdrawHostFace(family: string, style: string): void {
+    const key = family + '|' + style
+    if (this.loadedFamilySources.get(key) !== 'local') return
+    this.loadedFamilies.delete(key)
+    this.loadedFamilySources.delete(key)
+    this.supplementalFamilyData.delete(key)
+    this.replacedFileData.delete(key)
+    this.inferredFaces.delete(key)
+    this.missingFaces.delete(key)
+    this.withdrawnFaces.add(key)
+    this.replacedFamilies.add(family)
+    if (![...this.loadedFamilies.keys()].some((other) => other.startsWith(family + '|')))
+      this.loadedFamilyNames.delete(family)
+    this.registrationGeneration++
+  }
+
   setHostFontLoader(loader: HostFontLoader | null): void {
     this.hostFontLoader = loader
     this.hostFontRequests.clear()
@@ -795,6 +814,8 @@ export class FontManager {
    */
   renderFamily(family: string, style: string): string {
     const data = this.loadedData(family, style)
+    if (!data && this.withdrawnFaces.has(family + '|' + style))
+      return fontFaceRenderFamily(family, 'unavailable')
     if (!data || (this.familyFileCount(family) < 2 && !this.replacedFamilies.has(family)))
       return family
     const name = this.fileFamily(family, data)
@@ -1100,6 +1121,7 @@ export class FontManager {
       this.replacedFileData.set(key, replaced)
       this.replacedFamilies.add(family)
     }
+    this.withdrawnFaces.delete(key)
     this.loadedFamilies.set(key, buffer)
     this.loadedFamilyNames.add(family)
     if (source) this.loadedFamilySources.set(key, source)

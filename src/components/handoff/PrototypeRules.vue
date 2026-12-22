@@ -221,7 +221,8 @@ function changeTrigger(i: number, trigger: string) {
               'TOP_RIGHT',
               'BOTTOM_LEFT',
               'BOTTOM_CENTER',
-              'BOTTOM_RIGHT'
+              'BOTTOM_RIGHT',
+              'MANUAL'
             ]"
             :key="k"
             :value="k"
@@ -229,6 +230,26 @@ function changeTrigger(i: number, trigger: string) {
             {{ k.toLowerCase().replace('_', ' ') }}
           </option>
         </select>
+        <template v-if="data.overlay.anchor === 'MANUAL'">
+          <label v-for="axis in ['x', 'y'] as const" :key="axis"
+            >{{ axis.toUpperCase() }} px
+            <input
+              type="number"
+              class="w-20"
+              :value="data.overlay.position?.[axis] ?? 0"
+              @change="
+                overlay({
+                  position: {
+                    x: 0,
+                    y: 0,
+                    ...data.overlay.position,
+                    [axis]: Number(val($event)) || 0
+                  }
+                })
+              "
+            />
+          </label>
+        </template>
         <label
           >{{ ru ? 'Затемнение' : 'Dim' }} {{ Math.round(data.overlay.dim * 100) }}%
           <input

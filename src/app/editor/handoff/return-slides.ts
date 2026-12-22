@@ -205,7 +205,7 @@ function slideTransition(current: Element, next?: Element): SlideTransition | nu
   }
 }
 export function returnSlides(input: Uint8Array) {
-  const { order, xml, pictures, notes, size } = slidePackage(input)
+  const { order, xml, pictures, notes, size, external } = slidePackage(input)
   const width = Number(size?.getAttribute('cx'))
   if (!Number.isSafeInteger(width) || width < 1 || width > 100_000_000)
     throw new Error('Invalid width')
@@ -239,5 +239,5 @@ export function returnSlides(input: Uint8Array) {
     })
     skipped += place(tree, frame.id, { sx: scale, sy: scale, x: 0, y: 0 }, pictures(part))
   }
-  return { graph, skipped, total: order.length }
+  return { graph, skipped, total: order.length, external }
 }

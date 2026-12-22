@@ -20,3 +20,22 @@ test('156 | after a temporary outage the author sees the catalog and a later rev
     globalThis.fetch = original
   }
 })
+
+test('176 | the previous account cannot repopulate the list after sign-out', async () => {
+  const original = globalThis.fetch
+  const pending = Promise.withResolvers<Response>()
+  let calls = 0
+  try {
+    const request = async () => (++calls === 1 ? pending.promise : Response.json([]))
+    globalThis.fetch = Object.assign(request, { preconnect: original.preconnect })
+    const first = teamFonts(true)
+    expect(await teamFonts(true)).toEqual([])
+    pending.resolve(
+      Response.json([{ family: 'Team · Private', style: 'Regular', id: 'b'.repeat(64) }])
+    )
+    expect(await first).toEqual([])
+    expect(await teamFonts()).toEqual([])
+  } finally {
+    globalThis.fetch = original
+  }
+})
