@@ -13,6 +13,7 @@ const measureSchema = v.pipe(
     v.object({
       kind: v.picklist(['width', 'height', 'x', 'y']),
       target: v.optional(v.string()),
+      targetId: v.optional(v.string()),
       edge: v.optional(v.picklist(['start', 'end']))
     })
   )
@@ -31,25 +32,33 @@ export function links(node: SceneNode) {
   const result = v.safeParse(linksSchema, field(node, 'links'))
   return result.success ? result.output.filter((l) => externalLink(l.url)) : []
 }
-const index = new WeakMap<
-  SceneGraph,
-  { page: string; revision: number; targets: ReadonlyMap<string, SceneNode | null> }
->()
-export function anchors(
-  graph: SceneGraph,
-  page: string,
-  revision?: number
-): ReadonlyMap<string, SceneNode | null> {
+type AnchorIndex = ReadonlyMap<string, readonly SceneNode[]>
+const index = new WeakMap<SceneGraph, { page: string; revision: number; targets: AnchorIndex }>()
+export function anchors(graph: SceneGraph, page: string, revision?: number): AnchorIndex {
   const cached = index.get(graph)
   if (cached?.page === page && cached.revision === revision) return cached.targets
-  const map = new Map<string, SceneNode | null>()
+  const map = new Map<string, SceneNode[]>()
   for (const n of graph.getAllNodes()) {
     const key = field(n, 'anchor')
-    if (key && graph.pageOf(n.id) === page) map.set(key, map.has(key) ? null : n)
+    if (!key || graph.pageOf(n.id) !== page) continue
+    const group = map.get(key)
+    if (group) group.push(n)
+    else map.set(key, [n])
   }
   if (revision !== undefined) index.set(graph, { page, revision, targets: map })
   return map
 }
+// Copies can share an anchor. Never measure a node against itself or guess
+// between multiple peers when an old pin has no explicit selection.
+export function measurementTarget(node: SceneNode, m: Measure, targets: AnchorIndex) {
+  const group = m.target && targets.get(m.target)
+  if (!group) return
+  if (m.targetId) return group.find((n) => n.id === m.targetId && n.id !== node.id)
+  if (group.length > 2) return
+  const peers = group.filter((n) => n.id !== node.id)
+  return peers.length === 1 ? peers[0] : undefined
+}
+
 const edgeMeasures = {
   left: { kind: 'x', edge: 'start' },
   right: { kind: 'x', edge: 'end' },
@@ -82,7 +91,7 @@ export function dimension(
   m: Measure,
   targets: ReturnType<typeof anchors>
 ) {
-  return dimensionBetween(g, node, m, m.target ? targets.get(m.target) : undefined)
+  return dimensionBetween(g, node, m, measurementTarget(node, m, targets))
 }
 
 export function dimensionBetween(

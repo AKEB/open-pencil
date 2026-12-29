@@ -13,6 +13,7 @@ import {
   measures,
   measureOptions,
   measureLabel,
+  measurementTarget,
   links,
   field,
   type Measure
@@ -61,13 +62,18 @@ const data = useSceneComputed(() => {
     ? measureOptions(store.graph, n, second)
     : [{ kind: 'width' }, { kind: 'height' }]
   const anchor = second && field(second, 'anchor')
-  const target = anchor ?? second?.id
+  const target = anchor || undefined
+  const ambiguous = second && target && !measurementTarget(n, { kind: 'x', target }, targets)
   return {
     choices: options.map((m) => ({
-      measure: { ...m, target },
-      pinned: ms.some((item) => item.target === target && measureLabel(item) === measureLabel(m)),
+      measure: ambiguous ? { ...m, target, targetId: second.id } : { ...m, target },
+      pinned: ms.some(
+        (item) =>
+          measureLabel(item) === measureLabel(m) &&
+          (second ? measurementTarget(n, item, targets)?.id === second.id : !item.target)
+      ),
       key: measureLabel(m),
-      value: second && m.edge ? dimensionBetween(store.graph, n, m, second)?.value : undefined
+      value: second ? dimensionBetween(store.graph, n, m, second)?.value : undefined
     })),
     id: n.id,
     name: n.name,
@@ -81,13 +87,23 @@ const data = useSceneComputed(() => {
 function pin(measure: Measure) {
   const d = data.value
   if (!d || !canWrite.value) return
-  const { target } = measure
+  const target = d.second ? (measure.target ?? crypto.randomUUID()) : undefined
   const edits: Parameters<typeof store.writeHandoff>[0] = []
   if (d.second && !d.anchor && target) edits.push({ id: d.second, key: 'anchor', value: target })
+  const keep = d.ms.filter(
+    (item, i) =>
+      !(
+        measure.target &&
+        item.target === measure.target &&
+        !item.targetId &&
+        measureLabel(item) === measureLabel(measure) &&
+        d.values[i] === undefined
+      )
+  )
   edits.push({
     id: d.id,
     key: 'measures',
-    value: JSON.stringify([...d.ms, measure])
+    value: JSON.stringify([...keep, { ...measure, target }])
   })
   store.writeHandoff(edits)
 }

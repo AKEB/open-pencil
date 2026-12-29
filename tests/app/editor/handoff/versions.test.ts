@@ -182,7 +182,7 @@ test('edge dimensions follow both sibling bounds in either order, including flus
   const bg = g.createNode('RECTANGLE', frame.id, { x: 30, y: 23, width: 797, height: 483 })
   const red = g.createNode('RECTANGLE', frame.id, { x: 62, y: 62, width: 247, height: 68 })
   function read(a: typeof red, b: typeof red) {
-    const targets = new Map([[b.id, b]])
+    const targets = new Map([[b.id, [b]]])
     return measureOptions(g, a, b).map((m) => dimension(g, a, { ...m, target: b.id }, targets))
   }
   const lines = read(red, bg)
@@ -194,4 +194,25 @@ test('edge dimensions follow both sibling bounds in either order, including flus
   expect(read(red, bg).map((d) => d?.value)).toEqual([0, 550, 2.25, 412.75])
   g.updateNode(red.id, { x: 837 })
   expect(read(red, bg).map((d) => d?.value)).toEqual([10, 0])
+})
+
+test('a saved gap excludes its own layer and never guesses among multiple copies', () => {
+  const { graph: g } = createEditor()
+  const page = g.getPages()[0].id
+  const pluginData = [{ pluginId: 'mglabs-handoff', key: 'anchor', value: 'shared' }]
+  const rect = (y: number) =>
+    g.createNode('RECTANGLE', page, { name: 'Rectangle 3', y, width: 247, height: 68, pluginData })
+  const first = rect(55)
+  const gap = (targetId?: string) =>
+    dimension(g, first, { kind: 'y', target: 'shared', targetId }, anchors(g, page))?.value
+  expect(gap()).toBeUndefined()
+  const second = rect(164)
+  expect(gap()).toBe(41)
+  const third = rect(230)
+  expect(gap()).toBeUndefined()
+  expect(gap(second.id)).toBe(41)
+  expect(gap(third.id)).toBe(107)
+  expect(gap(first.id)).toBeUndefined()
+  g.deleteNode(second.id)
+  expect(gap(second.id)).toBeUndefined()
 })

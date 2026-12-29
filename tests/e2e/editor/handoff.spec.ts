@@ -565,3 +565,43 @@ test('inspect pins four edge distances between overlapping sibling rectangles', 
   await page.evaluate((ids) => window.openPencil?.getStore?.().select(ids), ids.reverse())
   await expect(id('pin-left')).toContainText('32 px')
 })
+
+test('inspect shows a saved vertical gap between two copies sharing an anchor', async () => {
+  const { page } = editor
+  await page.evaluate(() => {
+    const e = window.openPencil?.getStore?.()
+    if (!e) throw new Error('Editor missing')
+    e.leaveCanvasView()
+    const frame = e.graph.createNode('FRAME', e.state.currentPageId, { width: 850, height: 544 })
+    const anchor = { pluginId: 'mglabs-handoff', key: 'anchor', value: 'copied' }
+    const rect = { name: 'Rectangle 3', x: 62, width: 247, height: 68 }
+    const first = e.graph.createNode('RECTANGLE', frame.id, {
+      ...rect,
+      y: 55,
+      pluginData: [
+        anchor,
+        {
+          pluginId: 'mglabs-handoff',
+          key: 'measures',
+          value: JSON.stringify([
+            { kind: 'x', target: 'copied' },
+            { kind: 'y', target: 'copied' }
+          ])
+        }
+      ]
+    })
+    const second = e.graph.createNode('RECTANGLE', frame.id, {
+      ...rect,
+      y: 164,
+      pluginData: [anchor]
+    })
+    e.select([first.id, second.id])
+    e.zoomToFit()
+  })
+  const id = (s: string) => page.getByTestId(s)
+  await id('mode-inspect').click()
+  await expect(id('pin-y')).toBeDisabled()
+  await expect(id('dev-dimensions').locator('text').filter({ hasText: /^41$/ })).toBeVisible()
+  await expect(id('pin-y')).toContainText('41 px')
+  await expect(id('pin-x')).toContainText('0 px')
+})
