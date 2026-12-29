@@ -6,7 +6,12 @@ import { CloudAPIError } from '@open-pencil/cloud/client'
 import type { CollabAction, CollabActionReceiver } from '@open-pencil/collab'
 import { asDouble } from '@open-pencil/test-support/doubles'
 
-import { onceOnServer, shareRoomUploads, uploadStoredDocument } from '@/app/cloud/rooms/upload'
+import {
+  firstRoomTicket,
+  onceOnServer,
+  shareRoomUploads,
+  uploadStoredDocument
+} from '@/app/cloud/rooms/upload'
 import type { EditorStore } from '@/app/editor/session'
 import { createMemoryLocalCanvasStore, type LocalCanvasStore } from '@/app/storage/local-store'
 import { resetLocalCanvasStoreForTests } from '@/app/storage/local-store/store'
@@ -218,6 +223,22 @@ describe('uploading the document a tab shows', () => {
     expect(calls).toBe(2)
   })
 
+  test('a persistent 404 after the initial upload does not restart on every tab update', async () => {
+    await local.updateMeta('doc', { syncStatus: 'synced' })
+    const binding = { documentId: 'doc' }
+    const signal = new AbortController().signal
+    let calls = 0
+    const request = async () => {
+      calls++
+      throw new CloudAPIError('Missing room', 404)
+    }
+    const start = () => firstRoomTicket(binding, 'editor', request, signal, true)
+    await expect(start()).rejects.toThrow('Missing room')
+    expect(calls).toBe(2)
+    for (let i = 0; i < 100; i++) expect(await start()).toBeNull()
+    expect(calls).toBe(2)
+  })
+
   test('a document its server still does not know after uploading, or another error, fails', async () => {
     await local.updateMeta('doc', { syncStatus: 'synced' })
     let calls = 0
@@ -252,4 +273,22 @@ describe('uploading the document a tab shows', () => {
     await expect(asking).rejects.toThrow('Not found')
     expect(calls).toBe(1)
   })
+})
+
+test('automatic room joins back off after a refusal without blocking another account or an explicit join', async () => {
+  const binding = { documentId: 'copy' }
+  const signal = new AbortController().signal
+  let calls = 0
+  const ask = async () => {
+    calls++
+    throw new CloudAPIError('Throttled', 429)
+  }
+  const join = (account: string, automatic = true) =>
+    firstRoomTicket(binding, account, ask, signal, automatic)
+  await expect(join('alice')).rejects.toThrow('Throttled')
+  for (let i = 0; i < 100; i++) expect(await join('alice')).toBeNull()
+  expect(calls).toBe(1)
+  await expect(join('bob')).rejects.toThrow('Throttled')
+  await expect(join('bob', false)).rejects.toThrow('Throttled')
+  expect(calls).toBe(3)
 })

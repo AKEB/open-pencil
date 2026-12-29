@@ -125,7 +125,11 @@ export function createIdbOutbox(): Outbox {
     },
 
     async update(job) {
-      await (await database.open()).put(STORE, job)
+      // A save or a completed upload can supersede the job while the dialog is open.
+      const transaction = (await database.open()).transaction(STORE, 'readwrite')
+      const store = transaction.objectStore(STORE)
+      if (await store.get(job.id)) await store.put(job)
+      await transaction.done
     },
 
     async remove(id) {

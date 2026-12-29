@@ -8,9 +8,10 @@ import { resetLocalCanvasStoreForTests } from '@/app/storage/local-store/store'
 afterEach(() => resetLocalCanvasStoreForTests())
 
 describe('Cloud document status', () => {
-  test('puts a choice to make or a failure ahead of anything in flight', () => {
+  test('shows a retry instead of its previous failure while keeping conflicts visible', () => {
     expect(cloudSyncState({ syncStatus: 'conflict' }, true, true)).toBe('conflict')
-    expect(cloudSyncState({ syncStatus: 'error' }, true, true)).toBe('error')
+    expect(cloudSyncState({ syncStatus: 'error' }, true, true)).toBe('uploading')
+    expect(cloudSyncState({ syncStatus: 'error' }, false, true)).toBe('error')
   })
 
   test('shows an upload in flight, then waiting changes, offline or not', () => {

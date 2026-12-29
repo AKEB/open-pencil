@@ -15,8 +15,8 @@ import { CLOUD_STORAGE_PROVIDER_ID } from '../sessions/token'
 export type CloudSyncState = 'synced' | 'uploading' | 'pending' | 'offline' | 'conflict' | 'error'
 
 /**
- * The state from what this device recorded about the document: a choice to make or a failure
- * first, then an upload in flight, then changes waiting — offline or not — and otherwise saved.
+ * The state from what this device recorded about the document: a conflict first, then an active
+ * retry before any previous error, then changes waiting — offline or not — and otherwise saved.
  */
 export function cloudSyncState(
   meta: Pick<LocalCanvasMeta, 'syncStatus'> | null,
@@ -24,8 +24,8 @@ export function cloudSyncState(
   online: boolean
 ): CloudSyncState {
   if (meta?.syncStatus === 'conflict') return 'conflict'
-  if (meta?.syncStatus === 'error') return 'error'
   if (uploading) return 'uploading'
+  if (meta?.syncStatus === 'error') return 'error'
   if (meta?.syncStatus === 'pending') return online ? 'pending' : 'offline'
   return 'synced'
 }

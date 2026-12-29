@@ -295,12 +295,20 @@ export async function enqueueDeleteCanvas(canvasId: string): Promise<void> {
   void kickSyncEngine()
 }
 
-/** Retry durable work immediately after storage settings or credentials change. */
-export async function resumeStorageSync(): Promise<void> {
+/** Credential changes wake all work. A document retry only wakes its current upload. */
+export async function resumeStorageSync(retry?: { id: string; revision: number }): Promise<void> {
   const outbox = getOutbox()
-  const jobs = await outbox.list()
+  const jobs = (await outbox.list()).filter(
+    (job) =>
+      !retry ||
+      (job.type === 'putCanvas' && job.canvasId === retry.id && job.revision === retry.revision)
+  )
   const now = Date.now()
-  await Promise.all(jobs.map((job) => outbox.update({ ...job, nextAttemptAt: now })))
+  await Promise.all(
+    jobs.map((job) =>
+      outbox.update({ ...job, attempts: retry ? 0 : job.attempts, nextAttemptAt: now })
+    )
+  )
   if (jobs.length > 0) setSyncUI('syncing')
   void kickSyncEngine()
 }

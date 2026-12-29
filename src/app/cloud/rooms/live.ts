@@ -29,7 +29,7 @@ import { cloudShareTarget } from '../sharing/document'
 import { versionsChanged } from '../versions/history'
 import { accountRoomIdentity } from './identity'
 import { reportLayers } from './touches'
-import { onceOnServer, shareRoomUploads, uploadStoredDocument } from './upload'
+import { firstRoomTicket, shareRoomUploads, uploadStoredDocument } from './upload'
 
 /** Each Cloud tab's permission in its room, for the status beside the name. */
 export const cloudRoomPermissions = shallowRef<ReadonlyMap<EditorStore, 'edit' | 'view'>>(new Map())
@@ -377,7 +377,7 @@ export function stopWithTab(store: EditorStore, room: LiveRoom): void {
  * everyone in the room as they happen; an empty room takes this tab's document once the relay
  * has answered; a viewer's tab is read-only.
  */
-export async function startCloudRoom(store: EditorStore): Promise<void> {
+export async function startCloudRoom(store: EditorStore, automatic = false): Promise<void> {
   const binding = store.getStorageBinding()
   if (
     !binding ||
@@ -398,14 +398,16 @@ export async function startCloudRoom(store: EditorStore): Promise<void> {
   })
   try {
     // A new document's room opens once its first upload has created it on the server.
-    const first = await onceOnServer(
-      binding.documentId,
+    const first = await firstRoomTicket(
+      binding,
+      target.accountId,
       () => target.client.getCollaborationTicket(binding.documentId),
-      closed.signal
+      closed.signal,
+      automatic
     )
     // The document may have moved, or its tab closed, while the ticket was on its way.
     const current = store.getStorageBinding() === binding && getTabForStore(store)
-    if (first.provider !== 'relay' || !first.serverURL || !current) return
+    if (!first || first.provider !== 'relay' || !first.serverURL || !current) return
     const nextTicket = () => target.client.getCollaborationTicket(binding.documentId)
     const restart = () => void restartCloudRoom(store)
     const account = cloudConnection(target.server.id).account
@@ -530,7 +532,7 @@ export function watchCloudRooms(): () => void {
     },
     (entries) => {
       for (const [store] of entries) {
-        const joining = accountChanged(store) ? rejoinCloudRoom(store) : startCloudRoom(store)
+        const joining = accountChanged(store) ? rejoinCloudRoom(store) : startCloudRoom(store, true)
         void joining.catch(() => undefined)
       }
     },

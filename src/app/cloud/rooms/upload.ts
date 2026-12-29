@@ -62,6 +62,33 @@ export async function onceOnServer<T>(
   }
 }
 
+// Tab changes (including upload progress) can wake the room watcher several
+// times a second. A refused room must not exhaust the server's ticket budget.
+const refusedTickets = new WeakMap<object, { accountId: string | null; until: number }>()
+export async function firstRoomTicket<T>(
+  binding: { documentId: string },
+  accountId: string | null,
+  request: () => Promise<T>,
+  signal: AbortSignal,
+  automatic: boolean
+): Promise<T | null> {
+  const refused = refusedTickets.get(binding)
+  if (automatic && refused?.accountId === accountId && refused.until > Date.now()) return null
+  refusedTickets.delete(binding)
+  try {
+    return await onceOnServer(binding.documentId, request, signal)
+  } catch (error) {
+    if (
+      !signal.aborted &&
+      error instanceof CloudAPIError &&
+      (error.status === 404 || error.status === 429)
+    ) {
+      refusedTickets.set(binding, { accountId, until: Date.now() + 60_000 })
+    }
+    throw error
+  }
+}
+
 /**
  * Lets the tabs of a room get its document onto the server as it is now. The saver uploads when
  * asked; anyone else asks the saver, after the edits it sent, and the saver answers once the

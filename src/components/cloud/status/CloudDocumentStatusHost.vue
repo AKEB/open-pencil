@@ -146,7 +146,15 @@ function retry() {
     openCloudConnect({ serverId })
     return
   }
-  void resumeStorageSync()
+  const current = meta.value
+  if (
+    !current ||
+    current.syncStatus !== 'error' ||
+    current.tombstoned ||
+    current.id !== store.getStorageBinding()?.documentId
+  )
+    return
+  void resumeStorageSync({ id: current.id, revision: current.revision })
 }
 </script>
 

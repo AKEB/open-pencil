@@ -17,6 +17,7 @@ import {
   persistStorageCanvasLocally,
   replaceStoredVersion,
   resetOutboxForTests,
+  resumeStorageSync,
   takeStoredVersion
 } from '@/app/storage/sync'
 
@@ -236,4 +237,37 @@ describe('storage revisions', () => {
     await save('canvas-1', [1])
     await expect(takeStoredVersion('canvas-1')).rejects.toThrow()
   })
+})
+
+test('retrying one failed upload leaves other parked uploads and deletes alone', async () => {
+  const queue = getOutbox()
+  for (const id of ['a', 'b']) {
+    await store.writeCanvas({
+      ...location,
+      id,
+      name: id,
+      figBytes: new Uint8Array([1]),
+      revision: 1,
+      syncStatus: 'error'
+    })
+    await store.updateMeta(id, { lastSyncError: 'OpenPencil Cloud request failed with HTTP 500' })
+    await queue.enqueue({
+      canvasId: id,
+      type: 'putCanvas',
+      revision: 1,
+      attempts: 8,
+      nextAttemptAt: Number.MAX_SAFE_INTEGER
+    })
+  }
+  await queue.enqueue({
+    canvasId: 'c',
+    type: 'deleteCanvas',
+    revision: 0,
+    nextAttemptAt: Number.MAX_SAFE_INTEGER
+  })
+  await resumeStorageSync({ id: 'a', revision: 1 })
+  await drain()
+  expect(provider.writes).toEqual([{ id: 'a', base: null }])
+  expect(await store.getMeta('a')).toMatchObject({ syncStatus: 'synced', lastSyncError: null })
+  expect((await queue.list()).map((job) => job.canvasId).sort()).toEqual(['b', 'c'])
 })

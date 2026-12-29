@@ -56,3 +56,19 @@ test('keeps a local document over 127 MiB in IndexedDB', async ({ page }) => {
   })
   expect(stored).toEqual({ length: 140 * 1024 * 1024, last: 7 })
 })
+
+test('a delayed retry does not put an already completed upload back into IndexedDB', async ({
+  page
+}) => {
+  await page.goto('/?test')
+  const restored = await page.evaluate(async () => {
+    const path = '/src/app/storage/sync/outbox.ts'
+    const { createIdbOutbox } = await import(path)
+    const queue = createIdbOutbox()
+    const job = await queue.enqueue({ canvasId: 'completed', type: 'putCanvas', revision: 1 })
+    await queue.remove(job.id)
+    await queue.update({ ...job, nextAttemptAt: Date.now() })
+    return (await queue.list()).some((item: { id: string }) => item.id === job.id)
+  })
+  expect(restored).toBe(false)
+})
