@@ -10,7 +10,11 @@ const measureSchema = v.pipe(
   v.string(),
   v.parseJson(),
   v.array(
-    v.object({ kind: v.picklist(['width', 'height', 'x', 'y']), target: v.optional(v.string()) })
+    v.object({
+      kind: v.picklist(['width', 'height', 'x', 'y']),
+      target: v.optional(v.string()),
+      edge: v.optional(v.picklist(['start', 'end']))
+    })
   )
 )
 export type Measure = v.InferOutput<typeof measureSchema>[number]
@@ -46,11 +50,46 @@ export function anchors(
   if (revision !== undefined) index.set(graph, { page, revision, targets: map })
   return map
 }
+const edgeMeasures = {
+  left: { kind: 'x', edge: 'start' },
+  right: { kind: 'x', edge: 'end' },
+  top: { kind: 'y', edge: 'start' },
+  bottom: { kind: 'y', edge: 'end' }
+} as const
+
+export function measureLabel(m: Measure): Measure['kind'] | keyof typeof edgeMeasures {
+  if (m.kind === 'x' && m.edge) return m.edge === 'start' ? 'left' : 'right'
+  if (m.kind === 'y' && m.edge) return m.edge === 'start' ? 'top' : 'bottom'
+  return m.kind
+}
+
+export function measureOptions(g: SceneGraph, first: SceneNode, second: SceneNode): Measure[] {
+  const a = getAxisAlignedWorldBounds(first, g)
+  const b = getAxisAlignedWorldBounds(second, g)
+  const contains = (outer: typeof a, inner: typeof a) =>
+    outer.x <= inner.x &&
+    outer.y <= inner.y &&
+    outer.x + outer.width >= inner.x + inner.width &&
+    outer.y + outer.height >= inner.y + inner.height
+  return contains(a, b) || contains(b, a)
+    ? Object.values(edgeMeasures)
+    : [{ kind: 'x' }, { kind: 'y' }]
+}
+
 export function dimension(
   g: SceneGraph,
   node: SceneNode,
   m: Measure,
   targets: ReturnType<typeof anchors>
+) {
+  return dimensionBetween(g, node, m, m.target ? targets.get(m.target) : undefined)
+}
+
+export function dimensionBetween(
+  g: SceneGraph,
+  node: SceneNode,
+  m: Measure,
+  target?: SceneNode | null
 ) {
   const a = getAxisAlignedWorldBounds(node, g)
   const horizontal = m.kind === 'width' || m.kind === 'x'
@@ -63,11 +102,17 @@ export function dimension(
     offset = a[side]
   const gap = m.kind === 'x' || m.kind === 'y'
   if (gap) {
-    const target = m.target && targets.get(m.target)
     if (!target || target.id === node.id) return undefined
     const b = getAxisAlignedWorldBounds(target, g)
-    start = Math.min(end, b[axis] + b[size])
-    end = Math.max(start, a[axis], b[axis])
+    if (m.edge) {
+      const first = m.edge === 'start' ? start : end
+      const second = m.edge === 'start' ? b[axis] : b[axis] + b[size]
+      start = Math.min(first, second)
+      end = Math.max(first, second)
+    } else {
+      start = Math.min(end, b[axis] + b[size])
+      end = Math.max(start, a[axis], b[axis])
+    }
     offset =
       Math.max(a[side], b[side]) +
       Math.max(0, Math.min(a[side] + a[extent], b[side] + b[extent]) - Math.max(a[side], b[side])) /

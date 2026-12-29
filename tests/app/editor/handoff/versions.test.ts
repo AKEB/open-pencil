@@ -5,7 +5,7 @@ import { parseFigFile, exportFigFile } from '@open-pencil/core/io/formats/fig'
 import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
-import { anchors, dimension, links, measures } from '@/app/editor/handoff/measure'
+import { anchors, dimension, links, measures, measureOptions } from '@/app/editor/handoff/measure'
 import { snapshot, compare, baseline } from '@/app/editor/handoff/versions'
 
 test('inspect allows author metadata only, gaps follow geometry, deletion and undo', () => {
@@ -69,7 +69,14 @@ test('completed frame and baseline reopen after two saves with links and dimensi
         { label: 'Bad', url: ['javascript', 'bad'].join(':') }
       ])
     },
-    { id: a.id, key: 'measures', value: JSON.stringify([{ kind: 'x', target: layers[2].key }]) }
+    {
+      id: a.id,
+      key: 'measures',
+      value: JSON.stringify([
+        { kind: 'x', target: layers[2].key },
+        { kind: 'y', edge: 'end', target: layers[2].key }
+      ])
+    }
   ])
   expect(compare(layers, snapshot(g, f).layers)).toEqual([])
   g.updateNode(a.id, { x: 20, name: 'Moved' })
@@ -89,7 +96,10 @@ test('completed frame and baseline reopen after two saves with links and dimensi
   expect(baseline(root)).toEqual(saved)
   const child = second.getChildren(root.id)[0]
   expect(links(child)).toHaveLength(1)
-  expect(measures(child)).toEqual([{ kind: 'x', target: layers[2].key }])
+  expect(measures(child)).toEqual([
+    { kind: 'x', target: layers[2].key },
+    { kind: 'y', edge: 'end', target: layers[2].key }
+  ])
   expect(
     compare(layers, snapshot(second, root).layers).filter((c) => c.kind === 'removed')
   ).toHaveLength(1)
@@ -164,4 +174,24 @@ test('T174 T175 T220 | compare two versions, pan and zoom together, fade to base
   expect(base.style.gridArea).toBe(current.style.gridArea)
   expect(pair(true, 0)[1].style.opacity).toBe(0)
   expect(pair(false, 0)[1]).toEqual(right)
+})
+
+test('edge dimensions follow both sibling bounds in either order, including flush edges', () => {
+  const { graph: g } = createEditor()
+  const frame = g.createNode('FRAME', g.getPages()[0].id, { x: 500, y: 700 })
+  const bg = g.createNode('RECTANGLE', frame.id, { x: 30, y: 23, width: 797, height: 483 })
+  const red = g.createNode('RECTANGLE', frame.id, { x: 62, y: 62, width: 247, height: 68 })
+  function read(a: typeof red, b: typeof red) {
+    const targets = new Map([[b.id, b]])
+    return measureOptions(g, a, b).map((m) => dimension(g, a, { ...m, target: b.id }, targets))
+  }
+  const lines = read(red, bg)
+  expect(lines.map((d) => d?.value)).toEqual([32, 518, 39, 376])
+  expect(lines[0]?.from).toEqual({ x: 530, y: 796 })
+  expect(lines[2]?.to).toEqual({ x: 685.5, y: 762 })
+  expect(read(bg, red)).toEqual(lines)
+  g.updateNode(red.id, { x: 30, y: 25.25 })
+  expect(read(red, bg).map((d) => d?.value)).toEqual([0, 550, 2.25, 412.75])
+  g.updateNode(red.id, { x: 837 })
+  expect(read(red, bg).map((d) => d?.value)).toEqual([10, 0])
 })

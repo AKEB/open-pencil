@@ -9,7 +9,10 @@ import { useEditorStore } from '@/app/editor/active-store'
 import {
   anchors,
   dimension,
+  dimensionBetween,
   measures,
+  measureOptions,
+  measureLabel,
   links,
   field,
   type Measure
@@ -25,8 +28,26 @@ const store = useEditorStore()
 const canWrite = computed(() => handoffProfile(store.state).annotate)
 const labels = computed(() =>
   inputRu
-    ? { width: 'Ширина', height: 'Высота', x: 'Зазор X', y: 'Зазор Y' }
-    : { width: 'Width', height: 'Height', x: 'Gap X', y: 'Gap Y' }
+    ? {
+        width: 'Ширина',
+        height: 'Высота',
+        x: 'Зазор X',
+        y: 'Зазор Y',
+        left: 'Слева',
+        right: 'Справа',
+        top: 'Сверху',
+        bottom: 'Снизу'
+      }
+    : {
+        width: 'Width',
+        height: 'Height',
+        x: 'Gap X',
+        y: 'Gap Y',
+        left: 'Left',
+        right: 'Right',
+        top: 'Top',
+        bottom: 'Bottom'
+      }
 )
 const data = useSceneComputed(() => {
   const ids = [...store.state.selectedIds]
@@ -36,24 +57,38 @@ const data = useSceneComputed(() => {
   const second = store.graph.getNode(ids[1])
   const targets = anchors(store.graph, store.state.currentPageId, store.state.sceneVersion)
   const ms = measures(n)
+  const options: Measure[] = second
+    ? measureOptions(store.graph, n, second)
+    : [{ kind: 'width' }, { kind: 'height' }]
+  const anchor = second && field(second, 'anchor')
+  const target = anchor ?? second?.id
   return {
+    choices: options.map((m) => ({
+      measure: { ...m, target },
+      pinned: ms.some((item) => item.target === target && measureLabel(item) === measureLabel(m)),
+      key: measureLabel(m),
+      value: second && m.edge ? dimensionBetween(store.graph, n, m, second)?.value : undefined
+    })),
     id: n.id,
     name: n.name,
     second: second?.id,
-    anchor: second && field(second, 'anchor'),
+    anchor,
     ms,
     links: links(n),
     values: ms.map((m) => dimension(store.graph, n, m, targets)?.value)
   }
 })
-function pin(kind: Measure['kind']) {
+function pin(measure: Measure) {
   const d = data.value
   if (!d || !canWrite.value) return
-  const target = d.second ? (d.anchor ?? d.second) : undefined
-  if (d.ms.some((m) => m.kind === kind && m.target === target)) return
+  const { target } = measure
   const edits: Parameters<typeof store.writeHandoff>[0] = []
   if (d.second && !d.anchor && target) edits.push({ id: d.second, key: 'anchor', value: target })
-  edits.push({ id: d.id, key: 'measures', value: JSON.stringify([...d.ms, { kind, target }]) })
+  edits.push({
+    id: d.id,
+    key: 'measures',
+    value: JSON.stringify([...d.ms, measure])
+  })
   store.writeHandoff(edits)
 }
 const url = ref(''),
@@ -81,22 +116,21 @@ function attach() {
   label.value = ''
   url.value = ''
 }
-const choices = computed<Measure['kind'][]>(() =>
-  data.value?.second ? ['x', 'y'] : ['width', 'height']
-)
 </script>
 <template>
   <div v-if="data" class="grid gap-2 border-b border-border p-3">
     <strong>{{ ru ? 'Измерения' : 'Measurements' }}</strong>
     <div v-if="canWrite" class="flex flex-wrap gap-2">
       <button
-        v-for="kind of choices"
-        :key="kind"
-        v-test-id="'pin-' + kind"
-        class="rounded border border-border px-2 py-1 hover:text-accent"
-        @click="pin(kind)"
+        v-for="choice of data.choices"
+        :key="choice.key"
+        v-test-id="'pin-' + choice.key"
+        :disabled="choice.pinned"
+        class="rounded border border-border px-2 py-1 enabled:hover:text-accent disabled:text-muted"
+        @click="pin(choice.measure)"
       >
-        + {{ labels[kind] }}
+        {{ choice.pinned ? '✓' : '+' }} {{ labels[choice.key]
+        }}<template v-if="choice.value !== undefined"> · {{ choice.value }} px</template>
       </button>
     </div>
     <small v-if="canWrite" class="text-muted">{{
@@ -108,7 +142,7 @@ const choices = computed<Measure['kind'][]>(() =>
     }}</small>
     <template v-for="(m, i) in data.ms" :key="i">
       <div v-if="data.values[i] !== undefined" class="flex justify-between">
-        <span>{{ labels[m.kind] }} · {{ data.values[i] }} px</span>
+        <span>{{ labels[measureLabel(m)] }} · {{ data.values[i] }} px</span>
         <button
           v-if="canWrite"
           :aria-label="ru ? 'Удалить измерение' : 'Remove measurement'"

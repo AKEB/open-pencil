@@ -537,3 +537,31 @@ test('layer notes, property pins, categories and threaded discussion in Inspect'
   }, layer)
   await expect(id('note-thread')).toHaveCount(0)
 })
+
+test('inspect pins four edge distances between overlapping sibling rectangles', async () => {
+  const { page } = editor
+  await page.reload()
+  await editor.canvas.waitForInit()
+  const ids = await page.evaluate(() => {
+    const e = window.openPencil?.getStore?.()
+    if (!e) throw new Error('Editor missing')
+    const root = e.graph.createNode('FRAME', e.state.currentPageId, { width: 850, height: 544 })
+    const bg = e.graph.createNode('RECTANGLE', root.id, { x: 30, y: 23, width: 797, height: 483 })
+    const red = e.graph.createNode('RECTANGLE', root.id, { x: 62, y: 62, width: 247, height: 68 })
+    e.select([red.id, bg.id])
+    e.zoomToFit()
+    return [red.id, bg.id]
+  })
+  const id = (s: string) => page.getByTestId(s)
+  await id('mode-inspect').click()
+  await expect(id('pin-x')).toHaveCount(0)
+  for (const [side, n] of Object.entries({ left: 32, right: 518, top: 39, bottom: 376 })) {
+    const button = id('pin-' + side)
+    await expect(button).toContainText(n + ' px')
+    await button.click()
+    await expect(button).toBeDisabled()
+    await expect(id('dev-dimensions')).toContainText(String(n))
+  }
+  await page.evaluate((ids) => window.openPencil?.getStore?.().select(ids), ids.reverse())
+  await expect(id('pin-left')).toContainText('32 px')
+})
