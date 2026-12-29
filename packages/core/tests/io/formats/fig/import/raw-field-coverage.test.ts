@@ -58,6 +58,7 @@ const RAW_FIELD_COVERAGE = {
     'fontSize',
     'letterSpacing',
     'lineHeight',
+    'overlayRelativePosition',
     'strokeJoin',
     'strokeWeight',
     'textAutoResize'
