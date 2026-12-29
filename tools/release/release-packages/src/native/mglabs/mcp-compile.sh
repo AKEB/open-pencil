@@ -8,13 +8,13 @@ case "$(bun -p 'process.arch + "-" + process.platform'):$TARGET" in
   *) echo "MCP requires a native runner for $TARGET" >&2; exit 1 ;;
 esac
 out="../openpencil-mglabs-mcp-$TARGET"
-flags=()
+set --
 if [[ $TARGET == *windows* ]]; then
   out+=.exe
-  flags+=(--windows-hide-console)
+  set -- --windows-hide-console
 fi
 cd desktop/binaries/mcp
 bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
   --asset=taffy.wasm --asset=canvaskit.wasm --asset=harfbuzz.wasm \
-  "${flags[@]}" server.mjs --outfile "$out"
+  "$@" server.mjs --outfile "$out"
 wc -c "$out"
