@@ -4,6 +4,7 @@ import { TreeItem, TreeVirtualizer, ContextMenuPortal } from 'reka-ui'
 import { tv } from 'tailwind-variants'
 import { computed, nextTick, useAttrs, useTemplateRef, watch } from 'vue'
 
+import { handoffProfile, resolveEditorProfile } from '@open-pencil/core'
 import { useInlineRename } from '@open-pencil/vue/editor/inline-rename'
 import {
   LayerTreeRoot,
@@ -86,7 +87,20 @@ watch(
     pendingScrollPosition = undefined
   }
 )
-const rename = useInlineRename((id, name) => store.renameNode(id, name))
+const layerAccess = computed(() => {
+  const profile = handoffProfile(store.state)
+  if (profile.inspecting) return profile.annotate ? 'inspect' : 'view'
+  const current = resolveEditorProfile(store.state)
+  return current.edits && current.layerEdits === 'all' && !current.live ? 'edit' : 'view'
+})
+const rename = useInlineRename((id, name) => {
+  if (layerAccess.value === 'view') return
+  if (layerAccess.value === 'inspect' && !store.leaveCanvasView()) return
+  store.renameNode(id, name)
+})
+function startRename(id: string, name: string) {
+  if (layerAccess.value !== 'view') rename.start(id, name)
+}
 
 /** Issue marks follow the canvas markers' View → Design issues toggle. */
 const issueMarks = computed(() => {
@@ -107,7 +121,7 @@ watch(
     if (!id) return
     const node = store.graph.getNode(id)
     store.state.renameNodeId = null
-    if (node) rename.start(node.id, node.name)
+    if (node) startRename(node.id, node.name)
   },
   { immediate: true }
 )
@@ -116,12 +130,15 @@ watch(
 async function renamePinned(id: string, name: string, index: number) {
   if (viewport.value) viewport.value.scrollTop = index * rowHeight.value
   await nextTick()
-  rename.start(id, name)
+  startRename(id, name)
 }
 
 function onLayerRightClick(e: MouseEvent) {
   const row = (e.target as HTMLElement).closest<HTMLElement>('[data-node-id]')
   if (!row?.dataset.nodeId) return
+  // WebKit can keep the previous input focused on a secondary click.
+  if (rename.editingId.value && rename.editingId.value !== row.dataset.nodeId)
+    viewport.value?.querySelector<HTMLInputElement>('[data-layer-edit]')?.blur()
   if (!store.state.selectedIds.has(row.dataset.nodeId)) store.select([row.dataset.nodeId])
 }
 
@@ -351,7 +368,7 @@ function onFocusOut(event: FocusEvent, actions: LayerTreeRootActions) {
                           instructionTargetId
                         })
                       "
-                      @rename-start="rename.start"
+                      @rename-start="startRename"
                     />
                   </LayerTreeItem>
                 </TreeItem>
@@ -366,7 +383,7 @@ function onFocusOut(event: FocusEvent, actions: LayerTreeRootActions) {
         </div>
       </AppContextMenuTrigger>
       <ContextMenuPortal>
-        <CanvasMenu />
+        <CanvasMenu :layer-access="layerAccess" />
       </ContextMenuPortal>
     </AppContextMenuRoot>
   </LayerTreeRoot>

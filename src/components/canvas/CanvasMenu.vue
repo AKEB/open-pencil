@@ -29,10 +29,11 @@ import AppShortcutText from '@/components/ui/menu/AppShortcutText.vue'
 import { menu, useMenuUI } from '@/components/ui/menu/menu'
 import MenuScrollArea from '@/components/ui/menu/MenuScrollArea.vue'
 
-const { target } = defineProps<{
+const { target, layerAccess } = defineProps<{
+  layerAccess?: 'edit' | 'inspect' | 'view'
   /**
    * What a right-click on the canvas landed on; the Comment tool's menu follows it, as in Figma.
-   * The layers panel's menu has none and stays the full layer menu.
+   * The layers panel passes its access mode instead.
    */
   target?: CanvasContextTarget
 }>()
@@ -42,19 +43,25 @@ const { editor, selectedIds, hasSelection } = useSelectionState()
 const { menuItem } = useEditorCommands()
 const { canvasMenu } = useMenuModel()
 const t = useMessages('menu')
+const pages = useMessages('pages')
+function renameLayer() {
+  const [id] = selectedIds.value
+  if (id && selectedIds.value.size === 1) store.state.renameNodeId = id
+}
 const commentMessages = useMessages('comments')
 
 const entries = useCanvasContextMenu(
   () => ({
     target,
     commenting: store.state.activeTool === 'COMMENT',
-    guideSelected: store.state.guides.selected !== null,
+    guideSelected: !layerAccess && store.state.guides.selected !== null,
+    copyOnly: layerAccess === 'inspect' || layerAccess === 'view',
     hasSelection: hasSelection.value
   }),
   () => ({
     editor,
     commandMenuItem: menuItem,
-    layerEntries: canvasMenu.value,
+    layerEntries: layerAccess && layerAccess !== 'edit' ? [] : canvasMenu.value,
     labels: { ...t.value, hideComments: commentMessages.value.hideComments }
   }),
   createCanvasMenuActions(store, selectedIds)
@@ -84,6 +91,13 @@ function contextCommandTestId(id: EditorCommandId | undefined): string | undefin
        must not close the new menu. Clicks outside and Escape still close it. -->
   <ContextMenuContent :class="cls.menu" :side-offset="2" align="start" @close-auto-focus.prevent>
     <MenuScrollArea>
+      <ContextMenuItem
+        v-if="layerAccess && layerAccess !== 'view' && selectedIds.size === 1"
+        data-test-id="layer-menu-rename"
+        :class="cls.item"
+        @select="renameLayer"
+        >{{ pages.rename }}</ContextMenuItem
+      >
       <template v-for="(item, i) in entries" :key="i">
         <ContextMenuSeparator v-if="item.separator" :class="cls.sep" />
         <ContextMenuSub v-else-if="item.sub">

@@ -46,6 +46,7 @@ export type CanvasMenuState = {
   target?: CanvasContextTarget
   commenting: boolean
   guideSelected: boolean
+  copyOnly?: boolean
   hasSelection: boolean
   canVectorizeImage: boolean
 }
@@ -183,6 +184,19 @@ function commentEntries(onLayer: boolean, { actions, commandMenuItem, labels }: 
 
 /** Every entry of the menu a right-click on the canvas or a layer row opens. */
 export function buildCanvasMenu(state: CanvasMenuState, sources: CanvasMenuSources): MenuEntry[] {
+  if (state.copyOnly) {
+    const [copy] = clipboardEntries(state, sources)
+    if (!state.hasSelection) return [copy]
+    return [
+      copy,
+      separator,
+      ...CANVAS_COPY_AS_ACTIONS.map((meta) => ({
+        label: sources.labels[meta.labelKey],
+        testId: meta.testId,
+        action: copyAction(meta.id, sources.editor, sources.actions)
+      }))
+    ]
+  }
   const { target, commenting } = state
   if (commenting && target && target !== 'guide') return commentEntries(target === 'layer', sources)
   if (state.guideSelected) {
@@ -214,7 +228,10 @@ export function useCanvasContextMenu(
   return computed(() => {
     const current = state()
     return buildCanvasMenu(
-      { ...current, canVectorizeImage: current.hasSelection && actions.canVectorizeImage() },
+      {
+        ...current,
+        canVectorizeImage: !current.copyOnly && current.hasSelection && actions.canVectorizeImage()
+      },
       { ...sources(), actions }
     )
   })

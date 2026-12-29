@@ -23,7 +23,7 @@ export const menu = tv({
     // As in Figma and macOS menus: no scrollbar, a chevron strip over each end that has more.
     // No overscroll: WebKit's bounce takes the top past zero, which kept the top strip showing.
     scrollRoot: 'relative flex min-h-0 flex-col',
-    scrollViewport: 'scrollbar-none min-h-0 flex-1 scroll-py-5 overflow-y-auto overscroll-none',
+    scrollViewport: 'scrollbar-none min-h-0 flex-auto scroll-py-5 overflow-y-auto overscroll-none',
     scrollButton:
       'absolute inset-x-0 z-10 flex h-5 cursor-default items-center justify-center bg-panel text-muted data-[edge=bottom]:bottom-0 data-[edge=top]:top-0'
   },

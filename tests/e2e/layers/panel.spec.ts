@@ -1,6 +1,10 @@
 import { expect, test, useEditorSetup } from '#tests/e2e/fixtures'
+import { waitForDemo } from '#tests/helpers/demo'
 
 const editor = useEditorSetup('/demo')
+test.beforeAll(async () => {
+  await waitForDemo(editor.page)
+})
 
 function layerRows() {
   return editor.page.locator('[data-node-id]')
