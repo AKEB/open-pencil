@@ -14,6 +14,7 @@ import { localMCPAvailable, mcpRuntime } from '@/app/automation/mcp/runtime'
 import { useMCPSettings } from '@/app/automation/mcp/settings/use'
 import { needsMCPInstall } from '@/app/automation/mcp/setup-prompt'
 import { openToolAccessSettings, toolAccessCounts } from '@/app/automation/tool-access/settings/use'
+import { hasEmbeddedMCP } from '@/app/tauri/capabilities'
 import { isTauri } from '@/app/tauri/env'
 import SettingsGroup from '@/components/settings/layout/SettingsGroup.vue'
 import SettingsLink from '@/components/settings/layout/SettingsLink.vue'
@@ -70,8 +71,10 @@ const serverSetup = useMCPServerSetup(() =>
   <SettingsSection data-test-id="settings-mcp-automation-panel">
     <template #title>{{ automation.localServer }}</template>
     <template #description>
-      {{ automation.description }}
-      <SettingsLink :href="MCP_SERVER_DOCS_URL">{{ common.learnMore }}</SettingsLink>
+      {{ hasEmbeddedMCP() ? automation.mcpEmbedded : automation.description }}
+      <SettingsLink v-if="!hasEmbeddedMCP()" :href="MCP_SERVER_DOCS_URL">{{
+        common.learnMore
+      }}</SettingsLink>
     </template>
     <!-- While the alert offers Restart as its fix, it is the only Restart on the page. -->
     <template v-if="available && !alertRestarts" #actions>

@@ -24,12 +24,14 @@ pub(crate) const DEFAULT_CAPABILITY: &str = include_str!("../capabilities/defaul
 pub struct DesktopCapabilities {
     pub self_update: bool,
     pub host_processes: bool,
+    pub embedded_mcp: bool,
 }
 
 impl DesktopCapabilities {
     pub fn from_env() -> Self {
         Self {
             self_update: !cfg!(feature = "mglabs") && env_flag(SELF_UPDATE_ENV),
+            embedded_mcp: cfg!(feature = "mglabs"),
             host_processes: env_flag(HOST_PROCESSES_ENV),
         }
     }
@@ -106,10 +108,11 @@ mod tests {
         let capabilities = DesktopCapabilities {
             self_update: false,
             host_processes: true,
+            embedded_mcp: true,
         };
         assert_eq!(
             capabilities.init_script(),
-            r#"window.__OPENPENCIL_DESKTOP_CAPABILITIES__ = Object.freeze({"selfUpdate":false,"hostProcesses":true});"#
+            r#"window.__OPENPENCIL_DESKTOP_CAPABILITIES__ = Object.freeze({"selfUpdate":false,"hostProcesses":true,"embeddedMcp":true});"#
         );
     }
 

@@ -12,6 +12,7 @@ for pass in 1 2; do
   xdotool windowfocus "$window"
   xdotool getwindowname "$window"
   sleep 20
+  node tools/release/release-packages/src/native/mglabs/mcp-connected.mjs "target/$TARGET/release/openpencil-mglabs-mcp"
   xdotool key --delay 150 ctrl+a ctrl+d
   sleep 1
   xdotool key ctrl+s

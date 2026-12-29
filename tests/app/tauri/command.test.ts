@@ -85,6 +85,7 @@ const shellScopeSchema = v.object({
             v.object({
               name: v.optional(v.string()),
               cmd: v.optional(v.string()),
+              sidecar: v.optional(v.boolean()),
               args: v.optional(v.union([v.boolean(), v.array(v.unknown())]))
             })
           )
@@ -167,6 +168,13 @@ describe('shell scope', () => {
     }
   }
 
+  const sidecar = 'binaries/openpencil-mglabs-mcp'
+  test('only starts the packaged MCP sidecar without arguments', () => {
+    expect(spawnScope().filter((entry) => entry.sidecar)).toEqual([
+      { name: sidecar, sidecar: true, args: false }
+    ])
+  })
+
   test('allows nothing but those programs', () => {
     const expected = [WINDOWS_UA, MAC_UA].flatMap((userAgent) => [
       ...spawns.map(([name, args]) => resolvePlatformCommand(name, args, userAgent).command),
@@ -178,7 +186,7 @@ describe('shell scope', () => {
       spawnScope()
         .map((entry) => entry.name)
         .sort()
-    ).toEqual([...new Set(expected)].sort())
+    ).toEqual([...new Set([...expected, sidecar])].sort())
   })
 
   test('lets npm install nothing but those packages', () => {

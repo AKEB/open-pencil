@@ -4,13 +4,12 @@ import { Command } from '@tauri-apps/plugin-shell'
 import { promiseTimeout } from '@vueuse/core'
 import { compact } from 'es-toolkit/array'
 
-import { AUTOMATION_HTTP_PORT } from '@open-pencil/core/constants'
 import { serializeDisabledTools } from '@open-pencil/mcp/tools'
 import { errorMessage, toError } from '@open-pencil/std/errors'
 import { randomHex } from '@open-pencil/std/random'
 
 import { decodeTauriStderr } from '@/app/shell/ui'
-import { canRunHostProcesses } from '@/app/tauri/capabilities'
+import { canRunHostProcesses, hasEmbeddedMCP } from '@/app/tauri/capabilities'
 import { resolvePlatformCommand } from '@/app/tauri/command'
 import { isTauri } from '@/app/tauri/env'
 
@@ -32,6 +31,7 @@ import {
 import {
   assertCompatibleMCPVersion,
   AUTOMATION_HTTP_URL,
+  MCP_HTTP_PORT,
   pollHealth,
   probeAutomationHealth,
   waitForHealth,
@@ -239,7 +239,7 @@ async function startMCPIfNeeded(timing: MCPStartupTiming): Promise<AutomationSer
   if (import.meta.env.DEV) return configureDevMCP()
   if (!isTauri()) return null
 
-  const existing = await readExistingServerHandle()
+  const existing = hasEmbeddedMCP() ? null : await readExistingServerHandle()
   if (existing) {
     return existing
   }
@@ -251,7 +251,14 @@ async function startMCPIfNeeded(timing: MCPStartupTiming): Promise<AutomationSer
 
 async function launchMCPServer(timing: MCPStartupTiming): Promise<AutomationServerHandle | null> {
   const lookup = await invoke<MCPLookup>('mcp_lookup')
-  if (!lookup.available) return rememberStartupError(missingMCPError(lookup.searched))
+  const embedded = hasEmbeddedMCP()
+  if (!lookup.available) {
+    return rememberStartupError(
+      embedded
+        ? new MCPStartupError('Missing bundled MCP executable', mcpFailure('not-installed'))
+        : missingMCPError(lookup.searched)
+    )
+  }
 
   const authToken = mcpAuthenticationEnabled.value ? randomHex(32) : null
   // Cache only after MCP startup is confirmed healthy.
@@ -260,10 +267,16 @@ async function launchMCPServer(timing: MCPStartupTiming): Promise<AutomationServ
   // The app bundle directory (Tauri executableDir) is read-only and cannot be
   // used as a safe fallback for open_document, save_document, or export tools.
   const mcpRoot = mcpRootDirectory.value.trim() || (await resolveTauriHomeDir())
-  const resolved = resolvePlatformCommand(MCP_EXECUTABLE)
-  const command = Command.create(resolved.command, resolved.args, {
+  const discovery = embedded ? await computeExpectedDiscoveryPath() : null
+  const options = {
     env: {
-      PORT: String(AUTOMATION_HTTP_PORT),
+      ...(discovery
+        ? {
+            OPENPENCIL_MCP_DISCOVERY_PATH: discovery,
+            OPENPENCIL_MCP_SOCKET: discovery.replace(/mcp\.json$/, 'mcp.sock')
+          }
+        : {}),
+      PORT: String(MCP_HTTP_PORT),
       OPENPENCIL_MCP_AUTH_TOKEN: authToken ?? '',
       OPENPENCIL_MCP_CORS_ORIGIN: window.location.origin,
       OPENPENCIL_MCP_TCP: '1',
@@ -275,7 +288,11 @@ async function launchMCPServer(timing: MCPStartupTiming): Promise<AutomationServ
       OPENPENCIL_MCP_DISABLED_TOOLS: serializeDisabledTools(disabledMCPTools.value),
       OPENPENCIL_MCP_SCOPE: mcpScope()
     }
-  })
+  }
+  const resolved = resolvePlatformCommand(MCP_EXECUTABLE)
+  const command = embedded
+    ? Command.sidecar('binaries/openpencil-mglabs-mcp', [], options)
+    : Command.create(resolved.command, resolved.args, options)
 
   let startupStderr = ''
   command.stderr.on('data', (raw: Uint8Array | number[] | string) => {
@@ -321,8 +338,11 @@ async function launchMCPServer(timing: MCPStartupTiming): Promise<AutomationServ
   if (health) {
     try {
       assertCompatibleMCPVersion(health)
-      const discoveryPath = await resolveDiscoveryPath(health.discoveryPath)
+      const discoveryPath = discovery ?? (await resolveDiscoveryPath(health.discoveryPath))
       const discovered = await readDiscoveryToken(discoveryPath)
+      if (embedded && (health.authRequired !== Boolean(authToken) || discovered !== authToken)) {
+        throw new MCPStartupError('MCP startup token mismatch', mcpFailure('rejected'))
+      }
       const token = health.authRequired ? (discovered ?? authToken) : null
       spawnedToken = token
       runtimeAutomationAuthToken = token

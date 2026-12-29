@@ -169,7 +169,9 @@ function createHonoApp(options: {
     return c.json({
       status: browserRPC.isConnected() ? 'ok' : 'no_app',
       version: MCP_VERSION,
-      installCommand: await mcpInstallCommand(),
+      ...(process.env.OPENPENCIL_MGLABS_EMBEDDED === '1'
+        ? { embedded: true }
+        : { installCommand: await mcpInstallCommand() }),
       authRequired,
       // Tells the app it reports agent_session_opened, so a chat may wait for its agent.
       agentSessionEvents: true,

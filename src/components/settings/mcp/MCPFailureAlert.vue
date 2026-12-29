@@ -12,6 +12,7 @@ import {
 } from '@/app/automation/mcp/failure'
 import { mcpServerSetupPrompt, needsMCPInstall } from '@/app/automation/mcp/setup-prompt'
 import { APP_VERSION } from '@/app/runtime/version'
+import { hasEmbeddedMCP } from '@/app/tauri/capabilities'
 import { useSetupProblemMessage } from '@/components/settings/agents/problem'
 import SettingsLink from '@/components/settings/layout/SettingsLink.vue'
 import AppButton from '@/components/ui/button/AppButton.vue'
@@ -78,6 +79,12 @@ const manualCommand = computed(() => installView.value?.manualCommand ?? null)
 /** Translated copy for each reason; the technical detail stays secondary. */
 const copy$ = computed(() => {
   const messages = automation.value
+  if (
+    hasEmbeddedMCP() &&
+    ['not-installed', 'outdated', 'permission-denied'].includes(failure.code)
+  ) {
+    return { heading: messages.mcpFailureUnknown, description: messages.mcpEmbeddedRepair }
+  }
   const map: Record<MCPFailureCode, { heading: string; description: string }> = {
     'not-installed': {
       heading: messages.mcpFailureNotInstalled,

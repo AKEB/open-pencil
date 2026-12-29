@@ -187,7 +187,12 @@ pub async fn agent_lookup() -> Result<AgentLookup, String> {
         let cwd = std::env::current_dir().unwrap_or_else(|_| Path::new("/").to_path_buf());
         lookup_with(
             search_path.clone(),
-            |command| which::which_in(command, Some(&search_path), &cwd).ok(),
+            |command| {
+                if cfg!(feature = "mglabs") && command == super::mcp::MCP_EXECUTABLE {
+                    return super::mcp::bundled_path();
+                }
+                which::which_in(command, Some(&search_path), &cwd).ok()
+            },
             |executable| companion_version(executable, &search_path, VERSION_TIMEOUT),
             |npm| npm_global_writable(npm, &search_path, VERSION_TIMEOUT),
         )

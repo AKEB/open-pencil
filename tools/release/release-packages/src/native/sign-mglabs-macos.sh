@@ -36,6 +36,7 @@ check_app() {
   test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$version"
   test "$(plutil -extract CFBundleExecutable raw "$plist")" = OpenPencilMGLabs
   test "$(lipo -archs "$app/Contents/MacOS/OpenPencilMGLabs")" = "$arch"
+  test "$(lipo -archs "$app/Contents/MacOS/openpencil-mglabs-mcp")" = "$arch"
 }
 mkdir "$mp" "$stage"
 mount_image "$source_dmg"
@@ -64,6 +65,7 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then
 fi
 id=$(security find-identity -v -p codesigning ${keychain:+"$keychain"} | awk '/Developer ID Application: UPWAKE[.]ME LTD \(ZT98F5MZ4X\)/ {print $2}')
 [[ $id =~ ^[A-F0-9]{40}$ ]] || { echo 'Expected one valid UPWAKE Developer ID Application identity'; exit 1; }
+codesign --force --options runtime --timestamp --entitlements desktop/McpEntitlements.plist ${keys[@]+"${keys[@]}"} --sign "$id" "$app/Contents/MacOS/openpencil-mglabs-mcp"
 codesign --force --options runtime --timestamp --entitlements desktop/Entitlements.plist ${keys[@]+"${keys[@]}"} --sign "$id" "$app"
 ln -s /Applications "$stage/Applications"
 cat > "$stage/Install.txt" <<'TEXT'

@@ -51,6 +51,8 @@ foreach ($pass in 1,2) {
   $app = Start-Process -FilePath $executable -ArgumentList ('"' + $doc + '"') -PassThru
   try {
     Start-Sleep -Seconds 15
+    node "$PSScriptRoot/mcp-connected.mjs" $sidecar
+    if ($LASTEXITCODE -ne 0) { throw "MCP did not connect to the editor" }
     foreach ($command in 'Select All','Duplicate','Save') {
       $deadline = [DateTime]::UtcNow.AddSeconds(45)
       do {

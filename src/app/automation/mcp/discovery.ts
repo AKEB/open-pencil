@@ -1,8 +1,10 @@
-import { homeDir, join, runtimeDir } from '@tauri-apps/api/path'
+import { appLocalDataDir, homeDir, join, runtimeDir } from '@tauri-apps/api/path'
 import { readTextFile, exists } from '@tauri-apps/plugin-fs'
 import * as v from 'valibot'
 
 import type { DiscoveryInfo } from '@open-pencil/mcp/discovery'
+
+import { hasEmbeddedMCP } from '@/app/tauri/capabilities'
 
 /** The one discovery-file field the app reads; the MCP package validates the whole file. */
 const discoveryTokenSchema = v.pipe(
@@ -51,6 +53,7 @@ async function xdgRuntimeDir(): Promise<string> {
  * endpoint's discoveryPath field.
  */
 export async function computeExpectedDiscoveryPath(): Promise<string> {
+  if (hasEmbeddedMCP()) return join(await appLocalDataDir(), 'mcp', 'mcp.json')
   const home = await homeDir()
   if (!home) throw new Error('homeDir() returned an empty string')
 
@@ -90,6 +93,7 @@ export async function computeExpectedDiscoveryPath(): Promise<string> {
  */
 export async function resolveDiscoveryPath(healthDiscoveryPath?: string): Promise<string> {
   const expected = await computeExpectedDiscoveryPath()
+  if (hasEmbeddedMCP()) return expected
   if (healthDiscoveryPath && healthDiscoveryPath !== expected) {
     const localExists = await discoveryFileExists(expected)
     if (!localExists) {

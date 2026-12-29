@@ -1,11 +1,13 @@
 import dedent from 'dedent'
 
 import { APP_VERSION } from '@/app/runtime/version'
+import { hasEmbeddedMCP } from '@/app/tauri/capabilities'
 
 import { MCP_INSTALL_COMMAND, type MCPFailure } from './failure'
 
 /** Reasons the person can fix by installing the MCP server at this app's version. */
 export function needsMCPInstall(failure: MCPFailure): boolean {
+  if (hasEmbeddedMCP()) return false
   return failure.code === 'not-installed' || failure.code === 'outdated'
 }
 

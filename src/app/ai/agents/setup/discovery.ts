@@ -9,6 +9,7 @@ import {
 } from '@/app/ai/agents/pi/companion'
 import { MCP_EXECUTABLE, MCP_INSTALL_TARGET, MCP_PACKAGE_NAME } from '@/app/automation/mcp/failure'
 import { restartMCPRuntime } from '@/app/automation/mcp/runtime'
+import { hasEmbeddedMCP } from '@/app/tauri/capabilities'
 import { canRunHostProcesses } from '@/app/tauri/capabilities'
 import { detectUserAgent } from '@/app/tauri/command'
 
@@ -117,11 +118,15 @@ export function createAgentDiscovery(options: {
   const checked = computed(() => snapshot.value !== null)
   // Checks read through functions so they see the snapshot of a rescan that just finished.
   function hasBridge(): boolean {
-    return Boolean(snapshot.value?.executables[MCP_EXECUTABLE])
+    return hasEmbeddedMCP() || Boolean(snapshot.value?.executables[MCP_EXECUTABLE])
   }
   /** An installed MCP server whose version does not match the app. */
   function bridgeOutdated(): boolean {
-    return hasBridge() && isOutdatedCompanion(snapshot.value?.versions[MCP_PACKAGE_NAME])
+    return (
+      !hasEmbeddedMCP() &&
+      hasBridge() &&
+      isOutdatedCompanion(snapshot.value?.versions[MCP_PACKAGE_NAME])
+    )
   }
   function canInstallWith(manager: PackageManager): boolean {
     return Boolean(snapshot.value?.executables[manager])
@@ -163,15 +168,17 @@ export function createAgentDiscovery(options: {
   const harnessAvailable = computed(hasHarness)
   const harnessOutdatedVersion = computed(harnessOutdated)
   /** Commands to install or update a companion by hand, for the package manager that has it. */
-  const canvasBridgeCommand = computed(() => installCommand(MCP_INSTALL_TARGET, MCP_EXECUTABLE))
+  const canvasBridgeCommand = computed(() =>
+    hasEmbeddedMCP() ? '' : installCommand(MCP_INSTALL_TARGET, MCP_EXECUTABLE)
+  )
   const harnessCommand = computed(() => installCommand(HARNESS_INSTALL_TARGET, HARNESS_EXECUTABLE))
-  const canvasBridgeNeedsAdmin = computed(() => needsAdmin(MCP_EXECUTABLE))
+  const canvasBridgeNeedsAdmin = computed(() => !hasEmbeddedMCP() && needsAdmin(MCP_EXECUTABLE))
   const harnessNeedsAdmin = computed(() => needsAdmin(HARNESS_EXECUTABLE))
   /** One click can install or update it, with the package manager that would run. */
   function installable(executable: string): boolean {
     return canInstallWith(managerFor(executable)) && !needsAdmin(executable)
   }
-  const canvasBridgeInstallable = computed(() => installable(MCP_EXECUTABLE))
+  const canvasBridgeInstallable = computed(() => !hasEmbeddedMCP() && installable(MCP_EXECUTABLE))
   const harnessInstallable = computed(() => installable(HARNESS_EXECUTABLE))
   /** Agent adapters always come from npm. */
   const adapterNeedsAdmin = computed(npmNeedsAdmin)

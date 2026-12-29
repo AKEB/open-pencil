@@ -1,4 +1,6 @@
 {
+  "mcpEmbedded": "Il server MCP è incluso in OpenPencil MGLabs e si aggiorna insieme all’app.",
+  "mcpEmbeddedRepair": "Riavvia OpenPencil MGLabs. Se il problema persiste, reinstalla l’app.",
   "aiToolAccessDescription": "Scegli gli strumenti per le connessioni dirette ai modelli IA. Gli agenti ACP e Pi utilizzano invece l’accesso MCP.",
   "mcpToolAccessDescription": "Scegli gli strumenti che il server locale offre agli agenti e ai client connessi.",
   "aiToolsNotice": "Le modifiche si applicano dal prossimo messaggio. Gli interruttori non isolano l’esecuzione: gli strumenti di script abilitati possono eseguire altre operazioni di progettazione.",

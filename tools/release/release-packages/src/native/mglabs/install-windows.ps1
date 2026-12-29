@@ -43,6 +43,9 @@ function Get-AppHash([string]$file) {
 $build = Join-Path $PWD "target/$($env:TARGET)/release/OpenPencilMGLabs.exe"
 $builtHash = Get-AppHash $build
 $installedHash = Get-AppHash $executable
+$sidecar = Join-Path (Split-Path -Parent $executable) 'openpencil-mglabs-mcp.exe'
+node tools/release/release-packages/src/native/mglabs/mcp-smoke.mjs $sidecar
+if ($LASTEXITCODE -ne 0) { throw "Installed MCP failed its smoke test" }
 # Tauri marks the bundle kind during NSIS packaging. Only this three-byte
 # substitution is allowed. Check the SHA-256 of every other byte as built.
 if ($installedHash -ne $builtHash) {

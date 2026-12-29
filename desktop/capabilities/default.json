@@ -80,7 +80,8 @@
         { "path": "$HOME/Library/Application Support/OpenPencil/mcp.json" },
         { "path": "$LOCALDATA/OpenPencil/mcp.json" },
         { "path": "$RUNTIME/openpencil/mcp.json" },
-        { "path": "$HOME/.openpencil/mcp.json" }
+        { "path": "$HOME/.openpencil/mcp.json" },
+        { "path": "$APPLOCALDATA/mcp/mcp.json" }
       ]
     },
     "fs:allow-fstat",
@@ -93,7 +94,8 @@
         { "path": "$HOME/Library/Application Support/OpenPencil/mcp.json" },
         { "path": "$LOCALDATA/OpenPencil/mcp.json" },
         { "path": "$RUNTIME/openpencil/mcp.json" },
-        { "path": "$HOME/.openpencil/mcp.json" }
+        { "path": "$HOME/.openpencil/mcp.json" },
+        { "path": "$APPLOCALDATA/mcp/mcp.json" }
       ]
     },
     {
@@ -103,7 +105,8 @@
         { "path": "$HOME/Library/Application Support/OpenPencil/mcp.json" },
         { "path": "$LOCALDATA/OpenPencil/mcp.json" },
         { "path": "$RUNTIME/openpencil/mcp.json" },
-        { "path": "$HOME/.openpencil/mcp.json" }
+        { "path": "$HOME/.openpencil/mcp.json" },
+        { "path": "$APPLOCALDATA/mcp/mcp.json" }
       ]
     },
     {
@@ -113,7 +116,8 @@
         { "path": "$HOME/Library/Application Support/OpenPencil/mcp.json" },
         { "path": "$LOCALDATA/OpenPencil/mcp.json" },
         { "path": "$RUNTIME/openpencil/mcp.json" },
-        { "path": "$HOME/.openpencil/mcp.json" }
+        { "path": "$HOME/.openpencil/mcp.json" },
+        { "path": "$APPLOCALDATA/mcp/mcp.json" }
       ]
     },
     {
@@ -123,7 +127,8 @@
         { "path": "$HOME/Library/Application Support/OpenPencil/mcp.json" },
         { "path": "$LOCALDATA/OpenPencil/mcp.json" },
         { "path": "$RUNTIME/openpencil/mcp.json" },
-        { "path": "$HOME/.openpencil/mcp.json" }
+        { "path": "$HOME/.openpencil/mcp.json" },
+        { "path": "$APPLOCALDATA/mcp/mcp.json" }
       ]
     },
     {
@@ -137,7 +142,8 @@
         { "path": "$HOME/Library/Application Support/OpenPencil/mcp.json" },
         { "path": "$LOCALDATA/OpenPencil/mcp.json" },
         { "path": "$RUNTIME/openpencil/mcp.json" },
-        { "path": "$HOME/.openpencil/mcp.json" }
+        { "path": "$HOME/.openpencil/mcp.json" },
+        { "path": "$APPLOCALDATA/mcp/mcp.json" }
       ]
     },
     {

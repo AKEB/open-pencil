@@ -4,10 +4,11 @@ import { toError } from '@open-pencil/std/errors'
 
 import { connectAutomation } from '@/app/automation/bridge/server'
 import type { EditorStore } from '@/app/editor/active-store'
+import { hasEmbeddedMCP } from '@/app/tauri/capabilities'
 import { isTauri } from '@/app/tauri/env'
 
 import { mcpFailure, type MCPFailure } from './failure'
-import { getAutomationHealthFailure, type AutomationHealth } from './health'
+import { AUTOMATION_HTTP_URL, getAutomationHealthFailure, type AutomationHealth } from './health'
 import { setMCPToolDescriptors } from './preferences'
 import {
   type AutomationServerHandle,
@@ -104,7 +105,8 @@ export function createMCPRuntimeService(dependencies: MCPRuntimeDependencies) {
   async function refreshOperation(): Promise<MCPRuntimeResult> {
     state.checking = true
     try {
-      const health = await dependencies.readHealth(server?.authToken)
+      const health =
+        hasEmbeddedMCP() && !server ? null : await dependencies.readHealth(server?.authToken)
       if (health) {
         applyHealth(health)
         return { ok: true }
@@ -145,7 +147,8 @@ export function createMCPRuntimeService(dependencies: MCPRuntimeDependencies) {
     let thrown: Error | null = null
     try {
       server = await dependencies.spawn()
-      const health = await dependencies.readHealth(server?.authToken)
+      const health =
+        hasEmbeddedMCP() && !server ? null : await dependencies.readHealth(server?.authToken)
       if (health) {
         state.externallyManaged = server?.managed === false
         if (activeStore && dependencies.canConnect()) {
@@ -215,7 +218,12 @@ export function localMCPAvailable(): boolean {
 }
 
 const appMCPRuntime = createMCPRuntimeService({
-  connect: (getStore, authToken) => connectAutomation(getStore, authToken).disconnect,
+  connect: (getStore, authToken) =>
+    connectAutomation(
+      getStore,
+      authToken,
+      hasEmbeddedMCP() ? AUTOMATION_HTTP_URL.replace(/^http/, 'ws') : undefined
+    ).disconnect,
   canConnect: localMCPAvailable,
   readHealth: readAutomationHealth,
   setToolDescriptors: setMCPToolDescriptors,

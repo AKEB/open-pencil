@@ -3,8 +3,10 @@ import { afterEach, describe, expect, test, vi } from 'bun:test'
 import { mcpClientToken } from '@open-pencil/mcp/tools'
 import { fetchStub } from '@open-pencil/test-support/fetch'
 
+import { codingAgentSetupPrompt } from '@/app/ai/agents/setup/prompt'
 import { getMCPClientToken } from '@/app/automation/mcp/client-token'
-import { getAutomationHealthFailure } from '@/app/automation/mcp/health'
+import { assertCompatibleMCPVersion, getAutomationHealthFailure } from '@/app/automation/mcp/health'
+import { needsMCPInstall } from '@/app/automation/mcp/setup-prompt'
 import {
   getAutomationAuthToken,
   getAutomationStartupFailure,
@@ -26,6 +28,7 @@ const DISCOVERY_JSON = JSON.stringify({
 })
 
 afterEach(async () => {
+  Reflect.deleteProperty(globalThis, '__OPENPENCIL_DESKTOP_CAPABILITIES__')
   await clearTauriMocks()
   vi.restoreAllMocks()
   Reflect.deleteProperty(globalThis, 'window')
@@ -387,5 +390,82 @@ describe('Tauri MCP spawning', () => {
       code: 'exited',
       detail: expect.stringContaining('code=3')
     })
+  })
+})
+
+describe('MGLabs embedded MCP', () => {
+  test('requires the exact embedded build and never recommends a global install', async () => {
+    await mockTauriIPC(() => null)
+    Object.assign(window, {
+      __OPENPENCIL_DESKTOP_CAPABILITIES__: {
+        selfUpdate: false,
+        hostProcesses: true,
+        embeddedMcp: true
+      }
+    })
+    const health = {
+      status: 'ok' as const,
+      version: '0.0.0-test',
+      embedded: true,
+      clientTokens: true
+    }
+    expect(() => assertCompatibleMCPVersion(health)).not.toThrow()
+    for (const change of [{ version: '0.0.1' }, { clientTokens: false }, { embedded: false }]) {
+      expect(() => assertCompatibleMCPVersion({ ...health, ...change })).toThrow('bundled')
+    }
+    expect(needsMCPInstall({ code: 'not-installed' })).toBe(false)
+    expect(needsMCPInstall({ code: 'outdated' })).toBe(false)
+    const prompt = codingAgentSetupPrompt('codex', 'Mac')
+    expect(prompt).toContain('includes the MCP server')
+    expect(prompt).not.toContain('@open-pencil/mcp')
+  })
+
+  test('starts the sidecar with private discovery and rejects another token', async () => {
+    let started = false
+    await mockTauriIPC((cmd, args) => {
+      if (cmd === 'mcp_lookup')
+        return { available: true, path: '/app/openpencil-mglabs-mcp', searched: [] }
+      if (cmd === 'plugin:path|resolve_directory') return '/mock/data'
+      if (cmd === 'plugin:path|join') return '/mock/data/mcp/mcp.json'
+      if (cmd === 'plugin:fs|read_text_file') return new TextEncoder().encode(DISCOVERY_JSON)
+      if (cmd === 'plugin:shell|spawn') {
+        expect(args).toMatchObject({
+          program: 'binaries/openpencil-mglabs-mcp',
+          args: [],
+          options: {
+            sidecar: true,
+            env: {
+              OPENPENCIL_MCP_DISCOVERY_PATH: '/mock/data/mcp/mcp.json',
+              OPENPENCIL_MCP_SOCKET: '/mock/data/mcp/mcp.sock'
+            }
+          }
+        })
+        started = true
+        return 77
+      }
+      return null
+    })
+    Object.assign(window, {
+      location: { origin: 'tauri://localhost' },
+      __OPENPENCIL_DESKTOP_CAPABILITIES__: {
+        selfUpdate: false,
+        hostProcesses: true,
+        embeddedMcp: true
+      }
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      fetchStub(async () =>
+        Response.json({
+          status: 'no_app',
+          version: '0.0.0-test',
+          embedded: true,
+          authRequired: true,
+          clientTokens: true
+        })
+      )
+    )
+    expect(await spawnMCPIfNeeded({ earlyExitMs: 5, healthPollMs: 5 })).toBeNull()
+    expect(started).toBe(true)
+    expect(getAutomationStartupFailure()?.code).toBe('rejected')
   })
 })

@@ -5,6 +5,7 @@ import { parseToolDescriptor, type ToolDescriptor } from '@open-pencil/mcp/tools
 import { DEADLINE_MS } from '@open-pencil/std/timing'
 
 import { APP_VERSION } from '@/app/runtime/version'
+import { hasEmbeddedMCP } from '@/app/tauri/capabilities'
 
 import {
   mcpFailure,
@@ -24,12 +25,15 @@ export interface AutomationHealth {
   agentSessionEvents?: boolean
   /** The server's `/mcp` takes the client token, which opens nothing else. */
   clientTokens?: boolean
+  embedded?: boolean
 }
+
+export const MCP_HTTP_PORT = hasEmbeddedMCP() ? 7601 : AUTOMATION_HTTP_PORT
 
 /** The automation server's HTTP origin: the development server's in development. */
 export const AUTOMATION_HTTP_URL = import.meta.env.DEV
   ? __OPENPENCIL_LOCAL_AUTOMATION_HTTP_URL__
-  : `http://127.0.0.1:${AUTOMATION_HTTP_PORT}`
+  : `http://127.0.0.1:${MCP_HTTP_PORT}`
 
 let healthFailure: MCPFailure | null = null
 
@@ -47,6 +51,7 @@ interface AutomationHealthRecord {
   tools?: unknown
   agentSessionEvents?: unknown
   clientTokens?: unknown
+  embedded?: unknown
 }
 
 function isAutomationHealthRecord(value: unknown): value is AutomationHealthRecord {
@@ -95,6 +100,7 @@ function parseAutomationHealth(value: unknown): AutomationHealth | null {
     return null
   }
   const health: AutomationHealth = { status: value.status }
+  if (value.embedded === true) health.embedded = true
   if (version !== undefined) health.version = version
   if (authRequired !== undefined) health.authRequired = authRequired
   if (discoveryPath !== undefined) health.discoveryPath = discoveryPath
@@ -149,6 +155,13 @@ function parseMajorMinor(version: string): string | null {
 }
 
 export function assertCompatibleMCPVersion(health: AutomationHealth): void {
+  if (hasEmbeddedMCP()) {
+    if (health.embedded && health.version === APP_VERSION && health.clientTokens) return
+    throw new MCPStartupError(
+      'Expected the MCP server bundled with OpenPencil MGLabs.',
+      mcpFailure('outdated', health.version)
+    )
+  }
   const runningMajorMinor = health.version ? parseMajorMinor(health.version) : null
   const oursMajorMinor = parseMajorMinor(APP_VERSION)
   if (!oursMajorMinor) return

@@ -3,6 +3,7 @@ import dedent from 'dedent'
 import { ACP_AGENTS, type ACPAgentID } from '@open-pencil/core/constants'
 
 import { MCP_INSTALL_COMMAND } from '@/app/automation/mcp/failure'
+import { hasEmbeddedMCP } from '@/app/tauri/capabilities'
 import { detectUserAgent } from '@/app/tauri/command'
 import { CODING_AGENTS_GUIDE_URL } from '@/constants'
 
@@ -38,6 +39,14 @@ export function codingAgentSetupPrompt(
   const install = command
     ? `install it: \`${command}\``
     : `install ${agent.name} from ${agent.setupURL}`
+  if (hasEmbeddedMCP()) {
+    return dedent`
+      Help me connect ${agent.name} to OpenPencil MGLabs. The app includes the MCP server.
+      If \`${agent.command}\` is missing from my PATH, ${install}
+      ${SIGN_IN[agentID]}
+      Confirm that the agent command is available, then ask me to restart OpenPencil MGLabs.
+    `
+  }
   return dedent`
     Help me connect ${agent.name} to OpenPencil, an open-source design editor. OpenPencil starts ${agent.name} through the Agent Client Protocol and gives it canvas tools through OpenPencil's local MCP server, so both need to be installed on this computer.
 

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.23.0 — 2026-12-29
+
+### Added
+
+- OpenPencil MGLabs Desktop starts its bundled MCP server without a separate npm install. Connect external clients with the bundled executable and `--stdio` or use the local HTTP endpoint on port 7601. See [connection settings](mglabs/embedded-mcp.md).
+
+### Fixed
+
+- Cloud handles DELETE requests and streamed request bodies in the Node server. Refreshing the workspace retries pending deletions with creator and revision checks.
+
 ## 0.19.0 — 2026-12-21
 
 This MGLabs release updates the self-hosted editor and desktop clients. Back up Cloud before applying database migrations 031–043. Operators of the optional model service should apply its separate migrations through 005.

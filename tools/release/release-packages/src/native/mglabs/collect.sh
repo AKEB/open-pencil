@@ -10,6 +10,12 @@ if [[ "$EXPECTED_ARCH" == arm64 ]]; then
 else
   grep -Eiq 'x86[_-]64|amd64' <<< "$description"
 fi
+sidecar="$target_dir/openpencil-mglabs-mcp"
+case "$RUNNER_OS" in
+  Windows) sidecar+=.exe ;;
+  macOS) sidecar="$target_dir/bundle/macos/OpenPencil MGLabs.app/Contents/MacOS/openpencil-mglabs-mcp" ;;
+esac
+node tools/release/release-packages/src/native/mglabs/mcp-smoke.mjs "$sidecar"
 version=$(node -p 'require("./package.json").version')
 mkdir -p installers
 case "$RUNNER_OS" in
@@ -27,6 +33,12 @@ for extension in "${extensions[@]}"; do
     exit 1
   fi
   source="${bundles[0]}"
+  if [[ "$extension" == deb ]]; then
+    dpkg-deb --fsys-tarfile "$source" | tar -tf - | grep -E '/usr/bin/openpencil-mglabs-mcp$'
+  elif [[ "$extension" == rpm ]]; then
+    rpm -qlp "$source" | grep -E '/usr/bin/openpencil-mglabs-mcp$'
+  fi
   if [[ "$extension" == dmg ]]; then hdiutil verify "$source"; fi
+  echo "$PLATFORM $extension: $(wc -c < "$source") bytes" >> "$GITHUB_STEP_SUMMARY"
   cp "$source" "installers/OpenPencil-MGLabs_${version}_$PLATFORM.$extension"
 done

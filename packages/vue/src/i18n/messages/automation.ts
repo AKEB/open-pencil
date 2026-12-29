@@ -7,6 +7,9 @@ export const automationMessageDefaults = {
     'Choose tools advertised by the local server to connected agents and clients.',
   aiToolsNotice:
     'Changes apply to your next message. Tool switches are not a sandbox: enabled script tools can still perform other design operations.',
+  mcpEmbedded: 'The MCP server is included in OpenPencil MGLabs and updates with the app.',
+  mcpEmbeddedRepair:
+    'Restart OpenPencil MGLabs. If the problem persists, reinstall the app to restore the bundled server.',
   mcpFailureNotInstalled: 'MCP server is not installed',
   mcpFailureNotInstalledHint:
     'To keep the OpenPencil download small, the MCP server is installed separately.',

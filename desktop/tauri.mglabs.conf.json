@@ -1,12 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "productName": "OpenPencil MGLabs",
   "mainBinaryName": "OpenPencilMGLabs",
   "identifier": "pro.mglabs.openpencil",
   "build": { "beforeBuildCommand": null },
   "bundle": {
     "createUpdaterArtifacts": false,
+    "externalBin": ["binaries/openpencil-mglabs-mcp"],
     "macOS": { "signingIdentity": "-" },
     "resources": {
       "../LICENSE": "licenses/LICENSE",

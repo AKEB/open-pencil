@@ -42,6 +42,7 @@
             "--registry=https://registry.npmjs.org"
           ]
         },
+        { "name": "binaries/openpencil-mglabs-mcp", "sidecar": true, "args": false },
         { "name": "openpencil-mcp-http", "cmd": "openpencil-mcp-http", "args": false },
         { "name": "openpencil-harness", "cmd": "openpencil-harness", "args": false },
         { "name": "cmd-claude-agent-acp", "cmd": "cmd", "args": ["/c", "claude-agent-acp"] },
