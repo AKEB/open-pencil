@@ -1,4 +1,12 @@
 {
+  "aboutApp": "حول التطبيق",
+  "appName": "التطبيق",
+  "appVersion": "الإصدار",
+  "appBuild": "رقم البناء",
+  "appPlatform": "المنصة",
+  "copyAppInfo": "نسخ المعلومات",
+  "updateCheckError": "تعذر التحقق من التحديثات. حاول لاحقًا.",
+  "corporateDownloads": "قارن إصدارك بأحدث إصدار على صفحة التنزيلات الخاصة بالشركة.",
   "appearance": "المظهر",
   "interfaceScale": "حجم الواجهة",
   "interfaceScaleDescription": "تغيير حجم اللوحات والنصوص وعناصر التحكم دون تغيير تكبير لوحة الرسم.",

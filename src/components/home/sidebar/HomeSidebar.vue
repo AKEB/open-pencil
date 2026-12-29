@@ -18,7 +18,7 @@ import { sideList } from '@/components/ui/list/side-list'
 import AppDropdownMenuRoot from '@/components/ui/menu/AppDropdownMenuRoot.vue'
 import { menu } from '@/components/ui/menu/menu'
 import Tip from '@/components/ui/overlay/Tip.vue'
-import { DESKTOP_DOWNLOAD_URL, HAS_MGLABS_DOWNLOADS } from '@/constants'
+import { DESKTOP_DOWNLOAD_URL, HAS_MGLABS_DOWNLOADS, IS_TAURI, MY_GAMES_CLOUD } from '@/constants'
 
 import type { HomeCloudAccount, HomeLocation } from '../cloud/types'
 
@@ -94,7 +94,11 @@ const workspaceLocations = computed(() =>
 
     <div v-if="cloud" :class="ui.group()">
       <div :class="ui.header()">
-        <span :class="ui.title()">{{ t.productName }}</span>
+        <span :class="ui.title()">{{
+          IS_TAURI && (!account || account.host === MY_GAMES_CLOUD.host)
+            ? MY_GAMES_CLOUD.name
+            : t.productName
+        }}</span>
         <div v-if="account" :class="ui.actions()">
           <IconButton :label="t.homeNewWorkspace" @click="emit('newWorkspace')">
             <icon-lucide-plus class="size-3.5" />

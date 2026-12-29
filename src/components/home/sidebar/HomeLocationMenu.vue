@@ -16,7 +16,7 @@ import { useMessages } from '@open-pencil/vue/i18n'
 import AppSkeleton from '@/components/ui/feedback/AppSkeleton.vue'
 import AppDropdownMenuRoot from '@/components/ui/menu/AppDropdownMenuRoot.vue'
 import { menu } from '@/components/ui/menu/menu'
-import { DESKTOP_DOWNLOAD_URL, HAS_MGLABS_DOWNLOADS } from '@/constants'
+import { DESKTOP_DOWNLOAD_URL, HAS_MGLABS_DOWNLOADS, IS_TAURI, MY_GAMES_CLOUD } from '@/constants'
 import homeLocationMenuTheme from '@/theme/home/location-menu'
 
 import type { HomeCloudAccount, HomeLocation } from '../cloud/types'
@@ -101,7 +101,13 @@ const isActive = (location: HomeLocation) =>
         <DropdownMenuSeparator v-if="cloud" :class="menuUI.separator()" />
         <DropdownMenuGroup v-if="cloud">
           <DropdownMenuLabel :class="menuUI.label()">
-            {{ account ? t.homeCloudOnHost({ host: account.host }) : t.productName }}
+            {{
+              IS_TAURI && (!account || account.host === MY_GAMES_CLOUD.host)
+                ? MY_GAMES_CLOUD.name
+                : account
+                  ? t.homeCloudOnHost({ host: account.host })
+                  : t.productName
+            }}
           </DropdownMenuLabel>
           <template v-if="account">
             <DropdownMenuItem

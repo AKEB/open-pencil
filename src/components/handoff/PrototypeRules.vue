@@ -101,14 +101,14 @@ function changeTrigger(i: number, trigger: string) {
 }
 </script>
 <template>
-  <fieldset :disabled="!editable" class="handoff-rules grid min-w-0 gap-2">
+  <fieldset :disabled="!editable" class="grid min-w-0 gap-2">
     <PrototypeMotion
       v-if="data.target"
       :ru="ru"
       :value="data.motion"
       @change="save({ prototypeMotion: $event })"
     />
-    <div class="flex items-center justify-between border-t border-border pt-2">
+    <div class="flex flex-wrap items-center justify-between gap-1 border-t border-border pt-2">
       <strong>{{ ru ? 'Взаимодействия' : 'Interactions' }}</strong>
       <button
         data-test-id="prototype-add-rule"
@@ -135,15 +135,21 @@ function changeTrigger(i: number, trigger: string) {
         <select
           class="flex-1"
           data-test-id="prototype-trigger"
+          :aria-label="ru ? 'Событие' : 'Trigger'"
           :value="r.trigger"
           @change="changeTrigger(i, val($event))"
         >
           <option v-for="(name, k) in triggers" :key="k" :value="k">{{ name[language] }}</option>
         </select>
-        <button @click="edit(i, null)">×</button>
+        <button
+          :aria-label="ru ? 'Удалить взаимодействие' : 'Remove interaction'"
+          @click="edit(i, null)"
+        >
+          ×
+        </button>
       </div>
       <label v-if="r.trigger === 'AFTER_TIMEOUT'"
-        >{{ ru ? 'Задержка' : 'Delay' }}
+        >{{ ru ? 'Задержка, мс' : 'Delay, ms' }}
         <input
           type="number"
           min="100"
@@ -152,19 +158,18 @@ function changeTrigger(i: number, trigger: string) {
           :value="r.delay ?? 800"
           @change="edit(i, { delay: Math.min(600000, Math.max(100, Number(val($event)))) })"
         />
-        ms</label
-      >
+      </label>
       <input
         v-if="r.trigger === 'ON_KEY_DOWN'"
         readonly
         :value="
           (
             {
-              13: 'Enter',
-              32: 'Space',
-              37: '← · D-pad / L',
-              38: '↑ · D-pad / L',
-              39: '→ · D-pad / L',
+              13: ru ? 'Ввод' : 'Enter',
+              32: ru ? 'Пробел' : 'Space',
+              37: ru ? '← · Крестовина / L' : '← · D-pad / L',
+              38: ru ? '↑ · Крестовина / L' : '↑ · D-pad / L',
+              39: ru ? '→ · Крестовина / L' : '→ · D-pad / L',
               40: '↓'
             } as Record<number, string>
           )[r.key ?? 13] ?? String.fromCharCode(r.key ?? 13)
@@ -184,15 +189,15 @@ function changeTrigger(i: number, trigger: string) {
               'R1',
               'L2',
               'R2',
-              'Select',
-              'Start',
+              ru ? 'Выбор' : 'Select',
+              ru ? 'Старт' : 'Start',
               'L3',
               'R3',
-              '↑ · D-pad / L',
-              '↓ · D-pad / L',
-              '← · D-pad / L',
-              '→ · D-pad / L',
-              'Home'
+              ru ? '↑ · Крестовина / L' : '↑ · D-pad / L',
+              ru ? '↓ · Крестовина / L' : '↓ · D-pad / L',
+              ru ? '← · Крестовина / L' : '← · D-pad / L',
+              ru ? '→ · Крестовина / L' : '→ · D-pad / L',
+              ru ? 'Главная' : 'Home'
             ]"
             :key="index"
             :value="index"
@@ -212,27 +217,31 @@ function changeTrigger(i: number, trigger: string) {
     <details v-if="nodeId === ownerId">
       <summary class="cursor-pointer">{{ ru ? 'Параметры окна' : 'Overlay settings' }}</summary>
       <div class="mt-2 grid gap-2">
-        <select :value="data.overlay.anchor" @change="overlay({ anchor: val($event) })">
+        <select
+          :aria-label="ru ? 'Положение окна' : 'Overlay position'"
+          :value="data.overlay.anchor"
+          @change="overlay({ anchor: val($event) })"
+        >
           <option
-            v-for="k in [
-              'CENTER',
-              'TOP_LEFT',
-              'TOP_CENTER',
-              'TOP_RIGHT',
-              'BOTTOM_LEFT',
-              'BOTTOM_CENTER',
-              'BOTTOM_RIGHT',
-              'MANUAL'
-            ]"
+            v-for="(name, k) in {
+              CENTER: 'По центру',
+              TOP_LEFT: 'Сверху слева',
+              TOP_CENTER: 'Сверху по центру',
+              TOP_RIGHT: 'Сверху справа',
+              BOTTOM_LEFT: 'Снизу слева',
+              BOTTOM_CENTER: 'Снизу по центру',
+              BOTTOM_RIGHT: 'Снизу справа',
+              MANUAL: 'Вручную'
+            }"
             :key="k"
             :value="k"
           >
-            {{ k.toLowerCase().replace('_', ' ') }}
+            {{ ru ? name : k.toLowerCase().replace('_', ' ') }}
           </option>
         </select>
         <template v-if="data.overlay.anchor === 'MANUAL'">
           <label v-for="axis in ['x', 'y'] as const" :key="axis"
-            >{{ axis.toUpperCase() }} px
+            >{{ axis.toUpperCase() }} {{ ru ? 'пикс.' : 'px' }}
             <input
               type="number"
               class="w-20"

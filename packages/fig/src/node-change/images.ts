@@ -37,7 +37,11 @@ function isPluginData(value: unknown): value is PluginData {
  */
 function walk(
   value: unknown,
-  visit: { image: (image: ImageReference) => void; pluginData: (entry: PluginData) => void }
+  visit: {
+    image: (image: ImageReference) => void
+    video?: (video: ImageReference) => void
+    pluginData: (entry: PluginData) => void
+  }
 ): void {
   if (Array.isArray(value)) {
     for (const item of value) walk(item, visit)
@@ -48,11 +52,27 @@ function walk(
     visit.pluginData(value)
     return
   }
+  if (isImageReference(value.video)) visit.video?.(value.video)
   for (const field of IMAGE_FIELDS) {
     const image = value[field]
     if (isImageReference(image)) visit.image(image)
   }
   for (const child of Object.values(value)) walk(child, visit)
+}
+
+/** Archive entry names referenced by the selected layers and their overrides. */
+export function mediaEntries(changes: readonly NodeChange[]): Set<string> {
+  const entries = new Set<string>()
+  const add = (folder: string, ref: ImageReference) => {
+    const name = referenceName(ref)
+    if (name) entries.add(folder + '/' + name)
+  }
+  walk(changes, {
+    image: (ref) => add('images', ref),
+    video: (ref) => add('videos', ref),
+    pluginData: () => undefined
+  })
+  return entries
 }
 
 /** Every image reference the records' paints hold. */

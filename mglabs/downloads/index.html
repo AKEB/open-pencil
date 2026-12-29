@@ -176,6 +176,7 @@
     <h1>
       <span data-en="Download OpenPencil">Скачать OpenPencil</span><i>MGLabs · v{{version}}</i>
     </h1>
+    <p id="update-status" hidden></p>
     <p data-en="Choose an installer for your operating system and processor.">
       Выберите установщик для вашей системы и процессора.
     </p>
@@ -214,15 +215,15 @@
       <p
         data-en="To install for your account only, press Shift-Command-H in Finder and copy OpenPencil MGLabs.app into your own Applications folder. Create it if needed. The shortcut on the disk image points to the shared folder."
       >
-        Для установки только для себя нажмите Shift-Command-H в Finder и скопируйте OpenPencil MGLabs.app
-        в папку Applications в домашнем каталоге. При необходимости создайте её. Ярлык на образе
-        диска ведёт в общую папку.
+        Для установки только для себя нажмите Shift-Command-H в Finder и скопируйте OpenPencil
+        MGLabs.app в папку Applications в домашнем каталоге. При необходимости создайте её. Ярлык на
+        образе диска ведёт в общую папку.
       </p>
       <p
         data-en="Both Mac builds are signed by UPWAKE.ME LTD and notarized by Apple. Windows and Linux installers are unsigned."
       >
-        Обе версии для Mac подписаны UPWAKE.ME LTD и прошли нотарификацию Apple. Установщики для Windows и Linux без
-        цифровой подписи.
+        Обе версии для Mac подписаны UPWAKE.ME LTD и прошли нотарификацию Apple. Установщики для
+        Windows и Linux без цифровой подписи.
       </p>
       <a download href="/downloads/SHA256SUMS"
         ><svg><use href="#download" /></svg
@@ -234,6 +235,27 @@
         document.documentElement.lang = 'en'
         for (const element of document.querySelectorAll('[data-en]'))
           element.textContent = element.dataset.en
+      }
+      const installed = new URLSearchParams(location.search).get('installed')
+      const release = '{{version}}'
+      if (installed && /^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(installed)) {
+        const status = document.getElementById('update-status')
+        const current = installed.split('.').map(Number)
+        const difference =
+          release
+            .split('.')
+            .map((part, i) => Number(part) - current[i])
+            .find(Boolean) ?? 0
+        const ru = document.documentElement.lang === 'ru'
+        status.textContent =
+          difference > 0
+            ? ru
+              ? `Установлена версия ${installed}. Доступно обновление до ${release}.`
+              : `Version ${installed} is installed. Update to ${release} is available.`
+            : ru
+              ? `Установлена версия ${installed}. Более новых версий нет.`
+              : `Version ${installed} is installed. No newer version is available.`
+        status.hidden = false
       }
       const ua = navigator.userAgent
       if (

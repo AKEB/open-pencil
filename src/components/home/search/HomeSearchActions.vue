@@ -6,10 +6,12 @@ import type { DocumentKind } from '@open-pencil/scene-graph'
 import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
 import { useMessages } from '@open-pencil/vue/i18n'
 
-import { openFileDialog } from '@/app/shell/menu/use'
+import { openSettingsDialog } from '@/app/settings/dialog'
+import { importFileDialog, openFileDialog } from '@/app/shell/menu/use'
 import { activeTab } from '@/app/tabs'
 import { DOCUMENT_KIND_ICONS } from '@/components/document/kinds'
 import AppButton from '@/components/ui/button/AppButton.vue'
+import IconButton from '@/components/ui/button/IconButton.vue'
 import AppInput from '@/components/ui/input/AppInput.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
@@ -60,34 +62,52 @@ watch(
 </script>
 
 <template>
-  <div class="mb-4 flex flex-col gap-3 md:mb-6 md:flex-row md:items-center">
-    <AppInput
-      ref="searchInput"
-      v-model="query"
-      type="search"
-      name="file-search"
-      autocomplete="off"
-      class="md:flex-1"
-      size="md"
-      :density="isTouch ? 'comfortable' : 'compact'"
-      :placeholder="isMobile ? files.searchFiles : files.searchRecentAndStorageFiles"
-      :aria-label="files.searchFiles"
-    >
-      <template #leading><icon-lucide-search class="size-4" /></template>
-    </AppInput>
-    <div class="grid grid-cols-2 gap-2 md:contents">
+  <div class="mb-4 flex flex-col gap-3 md:mb-6 xl:flex-row xl:items-center">
+    <div class="flex min-w-0 flex-1 items-center gap-2">
+      <AppInput
+        ref="searchInput"
+        v-model="query"
+        type="search"
+        name="file-search"
+        autocomplete="off"
+        class="min-w-0 flex-1"
+        size="md"
+        :density="isTouch ? 'comfortable' : 'compact'"
+        :placeholder="isMobile ? files.searchFiles : files.searchRecentAndStorageFiles"
+        :aria-label="files.searchFiles"
+      >
+        <template #leading><icon-lucide-search class="size-4" /></template>
+      </AppInput>
+      <IconButton
+        :label="menu.settings"
+        data-test-id="home-settings"
+        @click="openSettingsDialog('general')"
+      >
+        <icon-lucide-settings class="size-4" />
+      </IconButton>
+    </div>
+    <div class="grid grid-cols-2 gap-2 md:flex md:flex-wrap xl:contents">
       <div class="col-span-2 grid md:contents">
         <HomeJoinRoom :size="isTouch ? 'lg' : 'md'" />
       </div>
       <AppButton
         :size="isTouch ? 'lg' : 'md'"
         variant="outline"
-        class="col-span-2 md:col-span-1"
         data-test-id="home-open-file"
         @click="openFileDialog"
       >
         <template #leading><icon-lucide-folder-open class="size-3.5" /></template>
         {{ menu.open }}
+      </AppButton>
+      <AppButton
+        :size="isTouch ? 'lg' : 'md'"
+        variant="outline"
+        data-test-id="home-import-file"
+        :disabled="creatingDisabled"
+        @click="importFileDialog"
+      >
+        <template #leading><icon-lucide-upload class="size-3.5" /></template>
+        {{ menu.importFile }}
       </AppButton>
       <Tip
         v-for="choice in CREATE_CHOICES"

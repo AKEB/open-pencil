@@ -6,7 +6,7 @@ import { resolveEditorProfile } from '@open-pencil/core'
 import { slideRows } from '@open-pencil/scene-graph/slides'
 import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 
-import { isCloudBinding } from '@/app/cloud/integration'
+import { supportsMeetingTools } from '@/app/cloud/integration'
 import { downloadBlob } from '@/app/document/io/browser'
 import { useEditorStore } from '@/app/editor/active-store'
 import { audience, changeNotes, mergeNotes, offlineDeck } from '@/app/editor/handoff/deck'
@@ -417,7 +417,7 @@ onBeforeUnmount(stop)
             <span v-else-if="clip">{{
               ru ? 'Видео недоступно без сети' : 'Video unavailable offline'
             }}</span>
-            <SessionPoll v-if="isCloudBinding(store.getStorageBinding())" />
+            <SessionPoll v-if="supportsMeetingTools(store.getStorageBinding())" />
             <button @click="stop">{{ ru ? 'Завершить' : 'End show' }}</button>
           </nav>
           <iframe

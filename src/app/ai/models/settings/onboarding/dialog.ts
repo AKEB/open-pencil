@@ -10,12 +10,9 @@ export type AISetupEntry = 'welcome' | 'guided'
 
 export const aiSetupDialogOpen = ref(false)
 export const aiSetupEntry = ref<AISetupEntry>('guided')
-/** The welcome points to the tour, except when it is offered over the tour itself. */
-export const aiSetupOffersTour = ref(true)
 
-export function openAISetup(entry: AISetupEntry = 'guided', offersTour = true): void {
+export function openAISetup(entry: AISetupEntry = 'guided'): void {
   aiSetupEntry.value = entry
-  aiSetupOffersTour.value = offersTour
   aiSetupDialogOpen.value = true
 }
 
@@ -29,7 +26,7 @@ export function closeAISetup(): void {
  * Offers the welcome to a fresh install; anyone who already configured AI never sees it.
  * Returns whether the welcome opened.
  */
-export function offerAISetupOnFirstRun({ inTour }: { inTour: boolean }): boolean {
+export function offerAISetupOnFirstRun(): boolean {
   // The native test binary starts every run with an empty data store.
   if (import.meta.env.MODE === 'native-test') return false
   if (appPreferences.value.onboarding.aiSetup === 'done') return false
@@ -37,6 +34,6 @@ export function offerAISetupOnFirstRun({ inTour }: { inTour: boolean }): boolean
     updateAISetupState('done')
     return false
   }
-  openAISetup('welcome', !inTour)
+  openAISetup('welcome')
   return true
 }

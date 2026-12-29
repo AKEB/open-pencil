@@ -1,3 +1,4 @@
+export { inspectFigImport } from './document/import-pages'
 export { materializeFigFragment, type FragmentMaterializationOptions } from './document/fragment'
 export {
   materializeDocument,

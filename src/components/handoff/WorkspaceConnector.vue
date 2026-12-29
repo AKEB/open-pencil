@@ -66,7 +66,7 @@ async function install(content: string, revision: string) {
         window.confirm(
           [
             ru
-              ? 'Разрешить агентам профиля отправлять данные этому серверу до выхода из Inspect?'
+              ? 'Разрешить агентам профиля отправлять данные этому серверу до выхода из режима разработки?'
               : 'Allow profile agents to send data to this server until you leave Inspect?',
             entry.name,
             entry.url,
@@ -92,7 +92,7 @@ async function install(content: string, revision: string) {
     <p>
       {{
         ru
-          ? 'Только разрешённые адреса без ключей. Доступ действует до смены файла или выхода из Inspect.'
+          ? 'Только разрешённые адреса без ключей. Доступ действует до смены файла или выхода из режима разработки.'
           : 'Approved endpoints without credentials only. Access ends when changing files or leaving Inspect.'
       }}
     </p>

@@ -185,7 +185,7 @@ function disposeTabStore(store: EditorStore): void {
 }
 
 /**
- * Close a tab, asking whether to save unsaved changes. Pass `unsaved` to decide without
+ * Flush autosave or keep a local draft before asking. Pass `unsaved` to decide without
  * asking, as automation must: nobody may be there to answer.
  */
 export async function closeTab(tabId: string, unsaved?: 'save' | 'discard'): Promise<void> {
@@ -198,6 +198,19 @@ export async function closeTab(tabId: string, unsaved?: 'save' | 'discard'): Pro
   if (closingTab.kind === 'new-file') {
     removeTab(closingTab)
     return
+  }
+  if (!unsaved && holdsUnkeptEdits(closingTab.store)) {
+    const ready = await closingTab.store.prepareTabClose().catch((error: unknown) => {
+      console.warn('[Tabs] Could not save before closing:', error)
+      return null
+    })
+    if (!tabsRef.value.includes(closingTab)) return
+    if (ready) {
+      if (!ready()) return
+      rememberDocumentView(closingTab.store)
+      removeTab(closingTab)
+      return
+    }
   }
   const choice = unsaved
     ? await confirmDocumentClose(closingTab.store, async () => unsaved)

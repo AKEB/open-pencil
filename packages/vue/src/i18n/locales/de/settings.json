@@ -1,4 +1,12 @@
 {
+  "aboutApp": "Über die App",
+  "appName": "Anwendung",
+  "appVersion": "Aktuelle Version",
+  "appBuild": "Buildnummer",
+  "appPlatform": "Plattform",
+  "copyAppInfo": "Informationen kopieren",
+  "updateCheckError": "Die Suche nach Updates ist fehlgeschlagen. Versuche es später erneut.",
+  "corporateDownloads": "Vergleiche deine Version mit der neuesten auf der Downloadseite des Unternehmens.",
   "interfaceScale": "Oberflächengröße",
   "interfaceScaleDescription": "Skaliert Bedienfelder, Text und Steuerelemente, ohne den Canvas-Zoom zu ändern.",
   "mirrorInterface": "Oberfläche spiegeln",

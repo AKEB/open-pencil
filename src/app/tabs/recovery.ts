@@ -16,6 +16,7 @@ import {
   openRecoveryIds,
   restoreRecoverySnapshot
 } from '@/app/tabs'
+import { RecoveryRestoreCancelled } from '@/app/tabs/open/recovery'
 
 export interface RecoverableSnapshot extends RecoverySnapshotMeta {
   /** Its session crashed, rather than closing or reloading its window with the copy kept. */
@@ -75,7 +76,12 @@ function drop(id: string): void {
 }
 
 export async function restoreRecoverable(id: string): Promise<void> {
-  await restoreRecoverySnapshot(id)
+  try {
+    await restoreRecoverySnapshot(id)
+  } catch (error) {
+    if (error instanceof RecoveryRestoreCancelled) return
+    throw error
+  }
   drop(id)
 }
 

@@ -9,7 +9,7 @@ import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
 import { useLocale } from '@open-pencil/vue/i18n'
 import { useOverlayOpen } from '@open-pencil/vue/lifecycle/overlays'
 
-import { isCloudBinding } from '@/app/cloud/integration'
+import { supportsMeetingTools } from '@/app/cloud/integration'
 import { useEditorStore } from '@/app/editor/active-store'
 import { pollPads } from '@/app/editor/handoff/controllers'
 import { executeLogic } from '@/app/editor/handoff/logic'
@@ -502,7 +502,7 @@ function chooseFlow(id: string) {
           >{{ ru ? 'Переходы с геймпада отключены' : 'Controller actions paused' }} ·
           {{ activeButtons || (ru ? 'Нет связи' : 'Disconnected') }}</span
         >
-        <SessionPoll v-if="isCloudBinding(store.getStorageBinding())" />
+        <SessionPoll v-if="supportsMeetingTools(store.getStorageBinding())" />
         <button @click="restart">↻ {{ ru ? 'Сначала' : 'Restart' }}</button>
         <select
           v-if="flows.length > 1 || (flows.length && !flows.some((f) => f.id === start))"

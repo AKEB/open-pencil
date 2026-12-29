@@ -53,6 +53,8 @@ export const cloudCapabilitiesSchema = v.object({
   documents: v.boolean(),
   workspaces: v.boolean(),
   collaboration: v.boolean(),
+  /** The server provides document polls, shared timers and workshop music. */
+  meetingTools: v.optional(v.boolean()),
   /**
    * Whether other sites may show this server's shared and community documents in a frame, at
    * `/embed/…`; servers from before embeds leave it out.

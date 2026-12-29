@@ -10,7 +10,6 @@ import { provideCollabPanel } from '@/components/collab-panel/context'
 import VoiceCallControl from '@/components/voice-call/VoiceCallControl.vue'
 
 import CursorComposer from './CursorComposer.vue'
-import SessionPoll from './SessionPoll.vue'
 
 const collab = provideCollabPanel()
 const store = useEditorStore()
@@ -24,7 +23,7 @@ const cloud = computed(() => isCloudBinding(store.getStorageBinding()))
     <CursorComposer v-if="collab.state.inRoom" />
     <VoiceCallControl v-if="collab.state.inRoom" :people="collab.callRows" />
     <div class="flex-1" />
-    <SessionPoll v-if="cloud" />
+    <slot />
     <CloudShareButton v-if="cloud" />
     <CollabSharePopover v-else />
   </div>

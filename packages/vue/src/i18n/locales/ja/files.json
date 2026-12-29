@@ -1,4 +1,9 @@
 {
+  "figPageChoice": "ページを選択",
+  "figClearSelection": "すべて選択解除",
+  "figImportPages": "ページを読み込む",
+  "figPageHint": "一部のページを読み込むと、選択したページで使用されているコンポーネントを含む別のコピーが作成されます。",
+  "chooseImportWorkspace": "ホームで編集権限のある非公開ワークスペースを選択し、「インポート」を押してください。",
   "unsavedChanges": "未保存の変更",
   "saveBeforeClosing": "「{name}」の変更を保存しますか？",
   "saveBeforeClosingDescription": "保存せずに閉じると、変更は失われます。",

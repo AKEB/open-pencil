@@ -2,6 +2,8 @@
 import { onBeforeUnmount } from 'vue'
 
 import { prepareMaterials, type Selection } from '@/app/editor/handoff/model-material'
+
+import PrototypeFile from './PrototypeFile.vue'
 defineProps<{ ru: boolean; disabled: boolean }>()
 const files = defineModel<Selection>({ required: true })
 let generation = 0
@@ -31,14 +33,15 @@ async function select(event: Event) {
   <div class="grid gap-1">
     <label
       >{{ ru ? 'Вложения для локальной модели' : 'Files for local model' }}
-      <input
-        class="w-full"
-        type="file"
-        accept=".csv,.txt,.jpg,.jpeg,.png"
-        multiple
-        :disabled="disabled"
-        @change="select"
-      />
+      <PrototypeFile :ru="ru" multiple
+        ><input
+          class="w-full"
+          type="file"
+          accept=".csv,.txt,.jpg,.jpeg,.png"
+          multiple
+          :disabled="disabled"
+          @change="select"
+      /></PrototypeFile>
     </label>
     <small>{{
       ru

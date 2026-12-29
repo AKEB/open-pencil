@@ -269,7 +269,7 @@ function apply() {
       <WriteCopy v-if="localOnly" :ru="ru" />
       <ImportSlides v-if="handoff.assets && !slideLayer" :ru="ru" />
       <WorkshopPlanner v-if="handoff.assets" :ru="ru" />
-      <select v-model="task" aria-label="Task">
+      <select v-model="task" :aria-label="ru ? 'Задача' : 'Task'">
         <option value="name">{{ ru ? 'Названия' : 'Names' }}</option>
         <option value="copy">{{ ru ? 'Простой текст' : 'Plain text' }}</option>
         <option value="slides">{{ ru ? 'План слайдов' : 'Slide outline' }}</option>
@@ -400,7 +400,7 @@ function apply() {
             @load="instruction = $event"
           />
           <select
-            aria-label="Preset"
+            :aria-label="ru ? 'Шаблон' : 'Preset'"
             @change="instruction = ($event.target as HTMLSelectElement).value"
           >
             <option value="">{{ ru ? 'Своя инструкция' : 'Custom prompt' }}</option>
@@ -540,7 +540,7 @@ function apply() {
         <textarea
           v-else
           readonly
-          aria-label="Outline"
+          :aria-label="ru ? 'Структура' : 'Outline'"
           :value="
             ordered()
               .map((d) => d.after)

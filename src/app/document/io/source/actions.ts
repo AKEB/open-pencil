@@ -305,6 +305,20 @@ export function createDocumentSourceActions({
     void startWatchingFile()
   }
 
+  // Return a final synchronous check: an edit made during the write must keep the tab open.
+  // A file with autosave switched off still needs the person's choice before overwriting it.
+  async function prepareTabClose(): Promise<(() => boolean) | null> {
+    if (retargeting || state.roomKeepsEdits || !changes.hasUnsavedChanges()) return null
+    const version = changes.revision()
+    if (hasWritableSource()) {
+      if (!state.autosaveEnabled) return null
+      await autosave.requestSave(version)
+      return () => !changes.hasUnsavedChanges()
+    }
+    if (!(await recovery.keepDraftForClose())) return null
+    return () => recoveryEnabled.value && !hasWritableSource() && changes.revision() === version
+  }
+
   function disposeDocumentIO() {
     changes.dispose()
     stopWatchingFile()
@@ -323,6 +337,7 @@ export function createDocumentSourceActions({
     saveFigFileCopy: (write: (data: Uint8Array) => Promise<void>) =>
       saveAndTrack(() => saveFigFileCopy(write)),
     saveFigFileToStorage,
+    prepareTabClose,
     startWatchingCurrentFile,
     disposeDocumentIO,
     saveFigFile: () => saveAndTrack(saveFigFile),

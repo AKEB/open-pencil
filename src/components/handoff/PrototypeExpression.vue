@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import type { VariableFormulaNode } from '@open-pencil/scene-graph'
 import {
@@ -19,6 +19,11 @@ const {
 } = defineProps<{ value?: VariableFormulaNode; type: FormulaValueType; ru: boolean }>()
 const emit = defineEmits<{ change: [value: VariableFormulaNode] }>()
 const store = useEditorStore()
+const typeLabel = computed(() =>
+  ru
+    ? { COLOR: 'Цвет', FLOAT: 'Число', STRING: 'Строка', BOOLEAN: 'Логическое значение' }[type]
+    : type
+)
 const text = ref('')
 const error = ref('')
 const vars = useSceneComputed(() =>
@@ -67,14 +72,16 @@ function insert(e: Event) {
       data-test-id="prototype-expression"
       class="w-full font-mono"
       :aria-invalid="!!error"
-      :aria-label="type"
+      :aria-label="typeLabel"
       @input="validate()"
       @change="validate(true)"
       @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
       @keydown.esc.stop="revert"
     />
     <select v-if="vars.length" value="" @change="insert">
-      <option value="" disabled>{{ ru ? 'Взять значение' : 'Use variable' }} · {{ type }}</option>
+      <option value="" disabled>
+        {{ ru ? 'Взять значение' : 'Use variable' }} · {{ typeLabel }}
+      </option>
       <option v-for="v in vars" :key="v.id" :value="v.id">{{ name(v.id) }}</option>
     </select>
     <span v-if="error" role="alert" class="break-words text-error"

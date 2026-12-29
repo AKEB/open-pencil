@@ -1,6 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
-import { stat, open, SeekMode } from '@tauri-apps/plugin-fs'
+import { stat } from '@tauri-apps/plugin-fs'
 import { isEqual } from 'es-toolkit'
 import * as v from 'valibot'
 
@@ -18,6 +18,7 @@ import {
   writeCacheJSON
 } from '@/app/cache'
 import { isFigArchiveName } from '@/app/document/io/names'
+import { withDesktopFile } from '@/app/document/io/ranges'
 import { isTauri } from '@/app/tauri/env'
 
 // One entry per file: its cover and the size and time of the file it was drawn for. v4 holds
@@ -132,24 +133,5 @@ export async function loadRecentFileThumbnail(path: string): Promise<Uint8Array 
   if (!isTauri() || !isFigArchiveName(path)) return null
   const cached = await loadCachedRecentFileThumbnail(path)
   if (cached) return cached
-  const file = await open(path, { read: true })
-  try {
-    const info = await file.stat()
-    return await extractFigThumbnailFromReader({
-      size: info.size,
-      async read(start, endExclusive) {
-        await file.seek(start, SeekMode.Start)
-        const bytes = new Uint8Array(endExclusive - start)
-        let offset = 0
-        while (offset < bytes.byteLength) {
-          const count = await file.read(bytes.subarray(offset))
-          if (count === null) break
-          offset += count
-        }
-        return offset === bytes.byteLength ? bytes : bytes.subarray(0, offset)
-      }
-    })
-  } finally {
-    await file.close()
-  }
+  return withDesktopFile(path, (reader) => extractFigThumbnailFromReader(reader))
 }

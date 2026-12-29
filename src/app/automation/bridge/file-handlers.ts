@@ -6,17 +6,21 @@ import { DOCUMENT_EXTENSIONS } from '@open-pencil/core/io'
 import { parseToolArgs } from '@open-pencil/core/tools'
 import type { DocumentKind } from '@open-pencil/scene-graph'
 
+import { readAgentSession } from '@/app/automation/agents'
 import {
   resolveAutomationTarget,
   responseWithTarget,
   type AutomationTarget,
   type TargetResponse
 } from '@/app/automation/bridge/target'
+import { cloudWorkspaceForCreation } from '@/app/cloud/integration'
 import { resolveBrowserFileURL } from '@/app/document/io/browser'
 import { documentPathFor } from '@/app/document/io/names'
 import type { EditorStore } from '@/app/editor/active-store'
+import { homeDefaultsToWorkspace, homeLocation } from '@/app/home/location'
 import { openBrowserFileFromURL } from '@/app/shell/menu/files'
 import { openFileFromPath } from '@/app/shell/menu/use'
+import { writeDocumentTo } from '@/app/storage/save-to/write'
 import { closeTab, createTab, getTabById } from '@/app/tabs'
 import { isTauri } from '@/app/tauri/env'
 
@@ -25,6 +29,13 @@ export interface AutomationFiles {
   url: (path: string) => URL
   headers: Record<string, string>
 }
+
+const createArgsSchema = v.object({
+  path: v.optional(v.pipe(v.string(), v.minLength(1))),
+  workspace_id: v.optional(v.pipe(v.string(), v.minLength(1))),
+  use_home_workspace: v.optional(v.boolean()),
+  agent: v.optional(v.unknown())
+})
 
 const saveArgsSchema = v.object({ path: v.optional(v.string()) })
 
@@ -160,18 +171,39 @@ export function createFileHandlers(files?: AutomationFiles) {
 
   // Creating and opening work while the selected tab is Home or a New file tab.
   async function handleNewDocument(args: unknown): Promise<TargetResponse> {
-    const { path } = parseToolArgs('create_document', saveArgsSchema, args)
+    const input = parseToolArgs('create_document', createArgsSchema, args)
+    const { path } = input
+    const useHome = input.use_home_workspace || readAgentSession(input.agent)?.kind === 'mcp'
+    const selected = homeLocation.value
+    const workspaceId =
+      input.workspace_id ?? (useHome && selected.kind === 'workspace' ? selected.id : undefined)
+    const useWorkspace = !path && (workspaceId || (useHome && homeDefaultsToWorkspace()))
+    const location = useWorkspace ? await cloudWorkspaceForCreation(workspaceId) : null
+    if (!path && workspaceId && !location) {
+      throw new Error(
+        'Cannot create a document in this workspace. Sign in and select a writable, non-public workspace.'
+      )
+    }
+
     const tab = createTab()
-    if (path) {
-      try {
+    const result: { created: true; storage?: string; workspace_id?: string } = { created: true }
+    try {
+      if (path) {
         await saveWithoutPrompt(tab.store, path)
-      } catch (error) {
-        await closeTab(tab.id, 'discard')
-        throw error
+      } else if (location) {
+        const binding = await writeDocumentTo(tab.store, location, tab.store.state.documentName)
+        if (!binding) throw new Error('Could not save the new document to the workspace.')
+        result.storage = 'workspace'
+        result.workspace_id = binding.containerId
+      } else if (useHome) {
+        result.storage = 'unsaved'
       }
+    } catch (error) {
+      if (!tab.store.hasUnsavedChanges()) await closeTab(tab.id, 'discard')
+      throw error
     }
     const target = resolveAutomationTarget(tab.store, { document_id: tab.id })
-    return responseWithTarget({ ok: true, result: { created: true } }, target)
+    return responseWithTarget({ ok: true, result }, target)
   }
 
   async function handleOpenFile(args: unknown): Promise<TargetResponse> {

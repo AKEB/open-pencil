@@ -17,6 +17,7 @@ import { focusNodes } from '@/app/editor/selection/focus'
 
 import FormMaterials from './FormMaterials.vue'
 import GeneratePlan from './GeneratePlan.vue'
+import PrototypeFile from './PrototypeFile.vue'
 import SavedTemplates from './SavedTemplates.vue'
 const { ru: inputRu } = defineProps<{ ru: boolean }>()
 const store = useEditorStore()
@@ -154,12 +155,14 @@ function replacePlan(json: string) {
     <button @click="replacePlan(catalogExample)">
       {{ ru ? 'Шаблон каталога с корзиной' : 'Catalog and cart template' }}
     </button>
-    <label
-      >{{
+    <label>
+      {{ ru ? 'Товары' : 'Products' }}
+      <textarea v-model="products" rows="3" />
+      <small>{{
         ru
-          ? 'Товары по одному в строке. Первое поле для корзины'
+          ? 'По одному товару в строке. Первое поле формы отведено под корзину.'
           : 'One product per line. First field holds the cart'
-      }}<textarea v-model="products" class="w-full border" rows="3" />
+      }}</small>
     </label>
     <SavedTemplates
       kind="form"
@@ -236,8 +239,9 @@ function replacePlan(json: string) {
       /></label>
       <label
         >{{ ru ? 'Открыть план' : 'Open plan'
-        }}<input type="file" accept=".json" class="w-full" @change="load"
-      /></label>
+        }}<PrototypeFile :ru="ru"
+          ><input type="file" accept=".json" class="w-full" @change="load" /></PrototypeFile
+      ></label>
       <label
         ><input type="checkbox" v-model="confirm" />{{
           ru ? 'Проверка и подтверждение перед отправкой' : 'Review and confirm before submitting'
@@ -261,9 +265,12 @@ function replacePlan(json: string) {
         {{ ru ? 'Проверьте шаблон и имена полей (1–8)' : 'Check template and field names (1–8)' }}
       </p>
       <template v-if="plan">
+        <h4 class="mt-1 border-t border-border pt-2 font-semibold">
+          {{ ru ? 'Предпросмотр' : 'Preview' }}
+        </h4>
         <form
           :key="JSON.stringify([draftId, plan])"
-          class="grid gap-2 rounded border p-2"
+          class="grid gap-2 rounded border border-border p-2"
           @submit.prevent="tryOrder"
         >
           <strong>{{ reviewing ? plan.confirmation?.title : plan.title }}</strong>
@@ -300,7 +307,7 @@ function replacePlan(json: string) {
             ru ? 'Создать кнопки как компоненты' : 'Create buttons as components'
           }}</label
         >
-        <button data-test-id="insert-checkout" @click="insert(true)">
+        <button class="bg-accent text-white" data-test-id="insert-checkout" @click="insert(true)">
           {{ ru ? 'Вставить прототип с проверкой заказа' : 'Insert checkout and review screens' }}
         </button>
         <small>{{

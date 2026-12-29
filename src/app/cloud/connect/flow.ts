@@ -10,10 +10,15 @@ import {
 } from '@open-pencil/cloud/client'
 import type { CloudDiscovery } from '@open-pencil/cloud/contract'
 
-import { IS_TAURI, OFFICIAL_CLOUD_URL } from '@/constants'
+import { IS_TAURI, MY_GAMES_CLOUD_URL, OFFICIAL_CLOUD_URL } from '@/constants'
 
 import { normalizeCloudServerURL } from '../servers/address'
-import { addCloudServer, findCloudServer, type CloudServer } from '../servers/store'
+import {
+  addCloudServer,
+  findCloudServer,
+  showCloudServerOnHome,
+  type CloudServer
+} from '../servers/store'
 import type { CloudAccountCredentials } from '../sessions/account-form'
 import { cloudFetch, discoverCloudServer, refreshCloudConnection } from '../sessions/connection'
 import { createCloudDeviceSignIn } from '../sessions/device'
@@ -32,7 +37,10 @@ type CheckedServer = { url: string; kind: CloudServer['kind']; discovery: CloudD
 
 export const cloudConnectOpen = ref(false)
 export const cloudConnectStep = ref<CloudConnectStep>('server')
-export const cloudConnectKind = ref<CloudServer['kind']>('official')
+// The desktop preset is stored as a regular self-hosted server, keyed by its URL.
+type ConnectChoice = CloudServer['kind'] | 'mygames'
+const defaultChoice = IS_TAURI ? 'mygames' : 'official'
+export const cloudConnectKind = ref<ConnectChoice>(defaultChoice)
 /** Whether the dialog asks which server to use; Settings already asked when it names one. */
 export const cloudConnectChoosing = ref(true)
 export const cloudConnectAddress = ref('')
@@ -81,7 +89,8 @@ export const cloudConnectServer = computed(() => {
 export const cloudConnectCanGoBack = computed(() => {
   const step = cloudConnectStep.value
   if (step === 'sign-up' || step === 'verify') return true
-  if (step === 'sign-in') return cloudConnectChoosing.value || cloudConnectKind.value !== 'official'
+  if (step === 'sign-in')
+    return cloudConnectChoosing.value || cloudConnectKind.value === 'self-hosted'
   return false
 })
 
@@ -113,7 +122,7 @@ async function check(url: string, kind: CloudServer['kind']): Promise<void> {
  * Opens the connect dialog: on the server choice, on one kind of server Settings already chose,
  * or on signing in to a server this app knows, such as one whose sign-in expired.
  */
-export function openCloudConnect(options: { kind?: CloudServer['kind']; serverId?: string } = {}) {
+export function openCloudConnect(options: { kind?: ConnectChoice; serverId?: string } = {}) {
   device.cancel()
   checked.value = null
   resetAttempt()
@@ -121,16 +130,16 @@ export function openCloudConnect(options: { kind?: CloudServer['kind']; serverId
   const known = options.serverId ? findCloudServer(options.serverId) : null
   if (known) {
     cloudConnectChoosing.value = false
-    cloudConnectKind.value = known.kind
+    cloudConnectKind.value = IS_TAURI && known.url === MY_GAMES_CLOUD_URL ? 'mygames' : known.kind
     cloudConnectAddress.value = known.kind === 'self-hosted' ? known.url : ''
     void check(known.url, known.kind)
     return
   }
   cloudConnectChoosing.value = !options.kind
-  cloudConnectKind.value = options.kind ?? 'official'
+  cloudConnectKind.value = options.kind ?? defaultChoice
   cloudConnectAddress.value = ''
-  if (options.kind === 'official') {
-    void check(OFFICIAL_CLOUD_URL, 'official')
+  if (options.kind === 'official' || options.kind === 'mygames') {
+    continueCloudConnect()
     return
   }
   cloudConnectStep.value = 'server'
@@ -153,6 +162,10 @@ export async function signInToOpen(serverId: string): Promise<void> {
 
 /** Checks the chosen server answers as OpenPencil Cloud before asking anyone to sign in. */
 export function continueCloudConnect(): void {
+  if (cloudConnectKind.value === 'mygames') {
+    void check(MY_GAMES_CLOUD_URL, 'self-hosted')
+    return
+  }
   const url =
     cloudConnectKind.value === 'official'
       ? OFFICIAL_CLOUD_URL
@@ -194,6 +207,7 @@ export function cancelCloudConnect(): void {
 async function finishSignIn(server: CloudServer): Promise<void> {
   awaitingVerification = null
   await refreshCloudConnection(server)
+  if (IS_TAURI && server.url === MY_GAMES_CLOUD_URL) showCloudServerOnHome(server.id)
   cloudSignedIn.value = { serverId: server.id }
   cloudConnectOpen.value = false
 }

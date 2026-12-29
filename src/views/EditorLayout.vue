@@ -22,6 +22,7 @@ import { kickSyncEngine } from '@/app/storage/sync'
 import { prepareForReload } from '@/app/tabs'
 import CampaignPromptHost from '@/components/campaigns/CampaignPromptHost.vue'
 import { CloudHosts } from '@/components/cloud/integration'
+import FigPageDialog from '@/components/document/FigPageDialog.vue'
 import OpenURLDialog from '@/components/document/open-url/OpenURLDialog.vue'
 import UnsavedChangesDialog from '@/components/document/UnsavedChangesDialog.vue'
 import PublishLibraryDialog from '@/components/libraries/PublishLibraryDialog.vue'
@@ -79,6 +80,7 @@ onMounted(() => {
     <RouterView />
   </AppShell>
   <SettingsDialog />
+  <FigPageDialog />
   <AISetupDialog />
   <SaveToHost />
   <CloudHosts />

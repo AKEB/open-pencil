@@ -9,14 +9,27 @@ import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
 import { MAX_REMOTE_FILE_BYTES, readBoundedBody } from '@open-pencil/core/io/remote'
 import { errorMessage, isAbortError } from '@open-pencil/std/errors'
 import { anySignal } from '@open-pencil/std/timing'
+import { messageStores } from '@open-pencil/vue/i18n'
 
 import { setOpenPencilOpenFileHandler } from '@/app/browser-bridge'
+import { cloudWorkspaceForCreation } from '@/app/cloud/integration'
 import { resolveBrowserFileURL } from '@/app/document/io/browser'
+import { pickFigPages } from '@/app/document/io/fig-pages/picker'
+import { saveWithFeedback } from '@/app/document/io/save/feedback'
 import type { EditorStore } from '@/app/editor/active-store'
+import { homeDefaultsToWorkspace, homeLocation } from '@/app/home/location'
 import { notificationMessages } from '@/app/i18n/notifications'
+import type { StorageLocation } from '@/app/integrations/storage'
 import { rememberRecentFile } from '@/app/recent-files'
 import { toast } from '@/app/shell/ui'
-import { getTabsSnapshot, openFileInNewTab, switchTab } from '@/app/tabs'
+import { writeDocumentTo } from '@/app/storage/save-to/write'
+import {
+  createHomeTab,
+  getTabForStore,
+  getTabsSnapshot,
+  openFileInNewTab,
+  switchTab
+} from '@/app/tabs'
 import { findTabByFileIdentity } from '@/app/tabs/open/identity'
 import { isTauri } from '@/app/tauri/env'
 import { IS_BROWSER } from '@/constants'
@@ -53,7 +66,23 @@ fileDialog.onChange((files) => {
  */
 export async function openDesignFile(file: File, handle?: FileSystemFileHandle): Promise<void> {
   assertSupportedDesignFile(file.name)
-  await openFileInNewTab(file, { handle })
+  const selection = await pickFigPages(file)
+  if (selection === 'all') await openFileInNewTab(file, { handle })
+  else if (selection) await openSubset(selection)
+}
+
+async function openSubset(file: File) {
+  const store = await openFileInNewTab(file)
+  store.markDocumentChanged()
+}
+
+async function pickDesktopFile(path: string, target?: StorageLocation) {
+  const selection = await pickFigPages(path)
+  if (!selection) return
+  if (target)
+    return saveImport(selection === 'all' ? await readTauriDesignFile(path) : selection, target)
+  if (selection === 'all') return openFileFromPath(path)
+  return openSubset(selection)
 }
 
 if (IS_BROWSER && 'window' in globalThis) {
@@ -166,7 +195,11 @@ export async function activateTabForPath(path: string): Promise<boolean> {
 export async function openFileDialog() {
   if (isTauri()) {
     const paths = await chooseTauriOpenPaths()
-    await openDesignFileBatch(paths, (path) => basename(path) || path, openFileFromPath)
+    await openDesignFileBatch(
+      paths,
+      (path) => basename(path) || path,
+      (path) => pickDesktopFile(path)
+    )
     return
   }
 
@@ -192,8 +225,7 @@ export async function openFileDialog() {
         (handle) => handle.name,
         async (handle) => {
           const file = await handle.getFile()
-          assertSupportedDesignFile(file.name)
-          await openFileInNewTab(file, { handle })
+          await openDesignFile(file, handle)
         }
       )
       return
@@ -206,5 +238,71 @@ export async function openFileDialog() {
 }
 
 export async function importFileDialog() {
-  await openFileDialog()
+  const chosen = homeLocation.value
+  const target =
+    chosen.kind === 'workspace' || homeDefaultsToWorkspace()
+      ? await cloudWorkspaceForCreation(chosen.kind === 'workspace' ? chosen.id : undefined).catch(
+          () => null
+        )
+      : null
+  if (!target) {
+    createHomeTab()
+    toast.info(messageStores.files.get().chooseImportWorkspace)
+    return
+  }
+
+  // Freeze the destination for the whole batch. A picker or a slow decode can outlive Home.
+  if (isTauri()) {
+    try {
+      const paths = await chooseTauriOpenPaths()
+      await openDesignFileBatch(
+        paths,
+        (path) => basename(path) || path,
+        (path) => pickDesktopFile(path, target)
+      )
+    } catch (error) {
+      if (!isAbortError(error))
+        toast.error(notificationMessages.get().operationFailed({ error: errorMessage(error) }))
+    }
+    return
+  }
+  const picker = useFileDialog({ accept: DESIGN_FILE_ACCEPT, multiple: true })
+  picker.onChange((files) => {
+    if (files)
+      void openDesignFileBatch(
+        files,
+        (file) => file.name,
+        (file) => importWorkspaceFile(file, target)
+      )
+  })
+  picker.open()
+}
+
+/** Decode an independent copy even when the original is already open in another tab. */
+export async function importWorkspaceFile(file: File, target: StorageLocation) {
+  assertSupportedDesignFile(file.name)
+  const selection = await pickFigPages(file)
+  if (selection) await saveImport(selection === 'all' ? file : selection, target)
+}
+
+async function saveImport(file: File, target: StorageLocation) {
+  const store = await openFileInNewTab(file)
+  const tab = getTabForStore(store)
+  if (!tab) return
+  await saveWithFeedback(
+    async () => {
+      const binding = await writeDocumentTo(store, target, store.state.documentName)
+      if (!binding) {
+        if (!store.hasUnsavedChanges()) store.markDocumentChanged()
+        throw new Error(notificationMessages.get().saveFailedTitle({ name: file.name }))
+      }
+      return true
+    },
+    {
+      key: store,
+      isOpen: () => getTabForStore(store) === tab,
+      hasUnsavedChanges: store.hasUnsavedChanges,
+      failureMessage: errorMessage
+    }
+  )
 }

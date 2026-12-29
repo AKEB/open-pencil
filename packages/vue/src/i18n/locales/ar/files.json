@@ -1,4 +1,9 @@
 {
+  "figPageChoice": "اختر الصفحات",
+  "figClearSelection": "إلغاء تحديد الكل",
+  "figImportPages": "استيراد الصفحات",
+  "figPageHint": "ينشئ الاستيراد الجزئي نسخة منفصلة تتضمن المكونات المستخدمة في الصفحات المحددة.",
+  "chooseImportWorkspace": "اختر مساحة عمل خاصة يمكنك التعديل فيها من الصفحة الرئيسية، ثم اختر استيراد.",
   "importLabel": "استيراد",
   "importHTMLCSS": "استيراد HTML/CSS",
   "importHTMLCSSDescription": "الصق HTML مع CSS اختياري أو Tailwind CSS مُجمَّع.",

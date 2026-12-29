@@ -8,6 +8,7 @@ interface ImportMetaEnv {
 }
 
 declare const __OPENPENCIL_APP_VERSION__: string
+declare const __OPENPENCIL_BUILD__: string
 /** Whether the build includes OpenPencil Cloud; `VITE_OPENPENCIL_CLOUD=off` leaves it out. */
 declare const __OPENPENCIL_CLOUD__: boolean
 /** Whether this is the editor a Cloud server serves on its own address (`bun run build:cloud`). */

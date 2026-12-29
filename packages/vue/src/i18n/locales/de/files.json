@@ -1,4 +1,9 @@
 {
+  "figPageChoice": "Seiten auswählen",
+  "figClearSelection": "Auswahl aufheben",
+  "figImportPages": "Seiten importieren",
+  "figPageHint": "Ein Teilimport erstellt eine separate Kopie mit den Komponenten der ausgewählten Seiten.",
+  "chooseImportWorkspace": "Wähle auf der Startseite einen privaten Arbeitsbereich mit Bearbeitungsrechten und dann „Importieren“.",
   "unsavedChanges": "Ungespeicherte Änderungen",
   "saveBeforeClosing": "Änderungen an „{name}“ speichern?",
   "saveBeforeClosingDescription": "Wenn du ohne Speichern schließt, werden deine Änderungen verworfen.",

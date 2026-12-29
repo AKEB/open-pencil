@@ -2,7 +2,7 @@ import { watchDebounced } from '@vueuse/core'
 import { watch, type WatchHandle } from 'vue'
 
 import { recoverySessionId } from '@/app/document/recovery/session'
-import { getRecoveryStore } from '@/app/document/recovery/store'
+import { getRecoveryStore, isRecoveryStoreMemoryFallback } from '@/app/document/recovery/store'
 import type { RecoveryStore } from '@/app/document/recovery/types'
 import { createCanvasId } from '@/app/storage/id'
 
@@ -27,6 +27,7 @@ export interface DocumentRecoveryController {
   getRecoveryId(): string
   adoptRecoverySnapshot(id: string): Promise<void>
   persistNow(): Promise<void>
+  keepDraftForClose(): Promise<boolean>
   markProtectedVersion(version: number): Promise<void>
   discardRecovery(): Promise<void>
   disposeRecovery(): void
@@ -156,6 +157,21 @@ export function createDocumentRecovery({
       if (previousId !== nextId) await store.remove(previousId)
     },
     persistNow,
+    async keepDraftForClose() {
+      if (disposed || !isEnabled() || autosaves() || isRecoveryStoreMemoryFallback()) return false
+      await persistNow()
+      const current = () =>
+        !disposed &&
+        isEnabled() &&
+        !autosaves() &&
+        persistedVersion === currentVersion() &&
+        !isRecoveryStoreMemoryFallback()
+      if (!current()) return false
+      // Home hides copies owned by a live window. Release this one without marking a crash.
+      await store.claim(id, '')
+      const copies = await store.list()
+      return current() && copies.some((copy) => copy.id === id && copy.sessionId === '')
+    },
     async markProtectedVersion(version) {
       await invalidateActiveWrite()
       protectedVersion = version

@@ -5,6 +5,7 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { readKit, selectBrand, replaceKit, type DesignKit } from '@/app/editor/handoff/design-kit'
 import { tableFields, inspectAssets, type DesignAssets } from '@/app/editor/handoff/form-assets'
 
+import PrototypeFile from './PrototypeFile.vue'
 import TeamTemplates from './TeamTemplates.vue'
 
 defineProps<{ ru: boolean }>()
@@ -109,8 +110,13 @@ async function load(event: Event, kind: 'banner' | 'fields' | 'kit') {
     <div class="grid gap-1">
       <label
         >{{ ru ? 'Таблица полей TSV' : 'Field table TSV'
-        }}<input class="w-full" type="file" accept=".tsv" @change="load($event, 'fields')"
-      /></label>
+        }}<PrototypeFile :ru="ru"
+          ><input
+            class="w-full"
+            type="file"
+            accept=".tsv"
+            @change="load($event, 'fields')" /></PrototypeFile
+      ></label>
       <small>{{
         ru
           ? 'Колонки field и type, до 8 строк. Типы text и date.'
@@ -118,12 +124,13 @@ async function load(event: Event, kind: 'banner' | 'fields' | 'kit') {
       }}</small>
       <label
         >{{ ru ? 'Баннер формы' : 'Form banner'
-        }}<input
-          class="w-full"
-          type="file"
-          accept="image/png,image/jpeg"
-          @change="load($event, 'banner')"
-      /></label>
+        }}<PrototypeFile :ru="ru"
+          ><input
+            class="w-full"
+            type="file"
+            accept="image/png,image/jpeg"
+            @change="load($event, 'banner')" /></PrototypeFile
+      ></label>
       <small>{{
         ru
           ? 'PNG или JPEG до 4 МиБ. Модель получит только размеры. Вложения не входят в JSON формы.'
@@ -131,8 +138,13 @@ async function load(event: Event, kind: 'banner' | 'fields' | 'kit') {
       }}</small>
       <label
         >{{ ru ? 'Пакет компонентов JSON' : 'Component kit JSON'
-        }}<input type="file" accept=".json" class="w-full" @change="load($event, 'kit')"
-      /></label>
+        }}<PrototypeFile :ru="ru"
+          ><input
+            type="file"
+            accept=".json"
+            class="w-full"
+            @change="load($event, 'kit')" /></PrototypeFile
+      ></label>
       <template v-if="kit">
         <strong>{{ kit.name }} v{{ kit.version }}</strong>
         <label
@@ -146,8 +158,9 @@ async function load(event: Event, kind: 'banner' | 'fields' | 'kit') {
           </select></label
         >
         <small
-          >{{ ru ? 'Кнопка' : 'Button' }} {{ kit.components.button.height }} px ·
-          {{ ru ? 'Поле' : 'Input' }} {{ kit.components.input.height }} px</small
+          >{{ ru ? 'Кнопка' : 'Button' }} {{ kit.components.button.height }}
+          {{ ru ? 'пикс.' : 'px' }} · {{ ru ? 'Поле' : 'Input' }} {{ kit.components.input.height }}
+          {{ ru ? 'пикс.' : 'px' }}</small
         >
       </template>
       <template v-if="pending">

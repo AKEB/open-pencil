@@ -10,7 +10,8 @@ import { formatShortcut } from '@open-pencil/vue/editor/commands'
 import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
 import { useMessages } from '@open-pencil/vue/i18n'
 
-import { floatingChatOpen } from '@/app/ai/chat/panel'
+import { floatingChatOpen, propertiesTab } from '@/app/ai/chat/panel'
+import { supportsMeetingTools } from '@/app/cloud/integration'
 import { provideTabEditorStore } from '@/app/editor/active-store'
 import { handoff } from '@/app/editor/handoff/rollout'
 import { appRuntimeConfig } from '@/app/runtime/config'
@@ -22,6 +23,7 @@ import type { Tab } from '@/app/tabs'
 import CanvasSplitRoot from '@/components/canvas/CanvasSplitRoot.vue'
 import FloatingChat from '@/components/chat/FloatingChat.vue'
 import CollabPanel from '@/components/collab-panel/CollabPanel.vue'
+import SessionPoll from '@/components/collab-panel/SessionPoll.vue'
 import ActiveRoomOverlay from '@/components/collab-room/ActiveRoomOverlay.vue'
 import { useRoomActions } from '@/components/collab-room/useRoomActions'
 import CommentDeleteDialog from '@/components/comments/CommentDeleteDialog.vue'
@@ -47,6 +49,13 @@ const showChrome = appRuntimeConfig.showChrome
  */
 const { tab } = defineProps<{ tab: Tab }>()
 const store = tab.store
+const meetingTools = computed(
+  () =>
+    (store.state.documentKind === 'board' ||
+      store.state.documentKind === 'slides' ||
+      propertiesTab.value === 'prototype') &&
+    supportsMeetingTools(store.getStorageBinding())
+)
 provideTabEditorStore(store)
 // The desktop sidebar unmounts on narrow screens. Keep the active flow with its document.
 const selectedFlow = ref('')
@@ -214,7 +223,9 @@ const { pending: roomPending } = useRoomActions()
             :chat-open="floatingChat"
             @show-ui="store.state.showUI = true"
             @toggle-chat="floatingChat = !floatingChat"
-          />
+          >
+            <SessionPoll v-if="meetingTools" />
+          </WorkspacePill>
           <FloatingChat v-if="!canvasAlone && floatingChat" @close="floatingChat = false" />
         </template>
       </div>
@@ -238,7 +249,9 @@ const { pending: roomPending } = useRoomActions()
         class="flex flex-col"
       >
         <div class="flex shrink-0 items-center gap-1 border-b border-border px-1.5 py-1.5">
-          <CollabPanel class="min-w-0 flex-1" />
+          <CollabPanel class="min-w-0 flex-1">
+            <SessionPoll v-if="meetingTools" />
+          </CollabPanel>
           <IconButton
             :label="
               editor.startPreview({

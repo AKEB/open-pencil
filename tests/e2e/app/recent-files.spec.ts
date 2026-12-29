@@ -133,21 +133,43 @@ test('opens to the recent-files home and starts a new document', async ({ page }
 
   await expect(page.getByTestId('recent-files-home')).toBeHidden()
   const tab = page.getByTestId('tabbar-tab')
-  await expect(tab).toHaveCount(1)
-  await expect(tab).toContainText('Untitled')
+  await expect(tab).toHaveCount(2)
+  await expect(tab.first()).toHaveAccessibleName('Home')
+  await expect(tab.last()).toContainText('Untitled')
   await expect(page.getByTestId('tabbar-close')).toHaveCount(1)
 
   await page.getByTestId('tabbar-new').click()
 
   await expect(page.getByTestId('recent-files-home')).toBeVisible()
-  await expect(page.getByTestId('tabbar-tab')).toHaveCount(2)
-  await expect(page.getByTestId('tabbar-tab').last()).toContainText('New file')
+  await expect(tab).toHaveCount(3)
+  await expect(tab.last()).toContainText('New file')
   await expect(page.getByLabel('Search files…')).toBeFocused()
   await expect(page.getByTestId('tabbar-close')).toHaveCount(2)
 
-  await page.getByTestId('tabbar-tab').first().click()
-  await page.getByTestId('tabbar-tab').first().hover()
-  await page.locator('[data-slot="tab-item"]').first().getByTestId('tabbar-close').click()
+  await tab.nth(1).click()
+  await tab.nth(1).hover()
+  await page.getByRole('button', { name: 'Close Untitled' }).click()
 
   await expect(page.getByTestId('recent-files-home')).toBeVisible()
+})
+
+test('Home opens General settings directly', async ({ page }) => {
+  await page.goto('/?recent-files')
+  await page.getByTestId('home-settings').click()
+  const dialog = page.getByTestId('app-settings-dialog')
+  await expect(dialog.getByRole('tab', { name: 'General', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  )
+})
+
+test('Import leads to workspace selection without opening a local document', async ({ page }) => {
+  await page.goto('/?test')
+  await page.getByTestId('menubar-file').click()
+  await expect(page.getByRole('menuitem', { name: /^Open…/ })).toBeVisible()
+  await page.getByRole('menuitem', { name: 'Import…', exact: true }).click()
+  await expect(page.getByTestId('home-import-file')).toBeVisible()
+  await expect(
+    page.getByRole('listitem').filter({ hasText: 'On Home, select a private workspace' })
+  ).toBeVisible()
 })

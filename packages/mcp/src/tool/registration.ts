@@ -16,7 +16,11 @@ import { CODEGEN_PROMPT, toolInputFor } from '@open-pencil/core/tools'
 import type { RPCJSONObject } from '#mcp/json'
 import { MAX_RESULT_BYTES, fail, ok, resultTooLargeMessage } from '#mcp/result'
 import { readFileInput, withFileInput } from '#mcp/tool/input'
-import { createToolDescriptors, getMCPToolDefinitions } from '#mcp/tool/manifest'
+import {
+  CREATE_DOCUMENT_DESCRIPTION,
+  createToolDescriptors,
+  getMCPToolDefinitions
+} from '#mcp/tool/manifest'
 import type { ToolDescriptor, ToolEffect, ToolPolicy } from '#mcp/tool/metadata'
 import {
   resolveSafePath,
@@ -363,9 +367,17 @@ export function registerTools(mcpServer: McpServer, options: RegisterToolsOption
     register(
       'create_document',
       {
-        description:
-          'Create a new empty document with an optional save path inside the configured MCP root.',
+        description: CREATE_DOCUMENT_DESCRIPTION,
         inputSchema: v.strictObject({
+          workspace_id: v.optional(
+            v.pipe(
+              v.string(),
+              v.minLength(1),
+              v.description(
+                'Workspace ID on the server shown on Home. Defaults to the selected workspace.'
+              )
+            )
+          ),
           path: v.optional(
             v.pipe(
               v.string(),
@@ -376,20 +388,37 @@ export function registerTools(mcpServer: McpServer, options: RegisterToolsOption
           ...automationTargetSchema
         })
       },
-      async (args: { path?: string; document_id?: string; page_id?: string }, context) => {
+      async (
+        args: { workspace_id?: string; path?: string; document_id?: string; page_id?: string },
+        context
+      ) => {
         try {
           const safePath =
             args.path !== undefined ? await resolveSafePath(args.path, resolvedRoot) : undefined
           const { target } = splitAutomationTarget(args)
           const result = await sendRPC({
             command: 'create_document',
-            args: { ...target, path: safePath?.realPath, agent: agent(context.mcpReq._meta) }
+            args: {
+              ...target,
+              ...(safePath
+                ? { path: safePath.realPath }
+                : { use_home_workspace: true, workspace_id: args.workspace_id }),
+              agent: agent(context.mcpReq._meta)
+            }
           })
-          const res = result as { ok?: boolean; result?: unknown; target?: unknown; error?: string }
+          const res = result as {
+            ok?: boolean
+            result?: { storage?: string; workspace_id?: string }
+            target?: unknown
+            error?: string
+          }
           if (res.ok === false) return fail(new Error(res.error))
-          const response: { created: true; target?: unknown } = { created: true }
-          if (res.target) response.target = res.target
-          return ok(response)
+          return ok({
+            created: true,
+            target: res.target,
+            storage: safePath ? 'local' : res.result?.storage,
+            workspace_id: res.result?.workspace_id
+          })
         } catch (e) {
           return fail(e)
         }

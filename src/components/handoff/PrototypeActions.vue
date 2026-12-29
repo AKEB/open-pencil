@@ -96,6 +96,7 @@ function addBranch(j: number, otherwise = false) {
       <select
         class="flex-1"
         data-test-id="prototype-action"
+        :aria-label="ru ? 'Действие' : 'Action'"
         :value="a.kind"
         @change="action(j, make(val($event)), true)"
       >
@@ -112,11 +113,14 @@ function addBranch(j: number, otherwise = false) {
           {{ name[language] }}
         </option>
       </select>
-      <button @click="action(j, null)">−</button>
+      <button :aria-label="ru ? 'Удалить действие' : 'Remove action'" @click="action(j, null)">
+        −
+      </button>
     </div>
     <select
       v-if="choices(a.kind)"
       data-test-id="prototype-destination"
+      :aria-label="ru ? 'Цель' : 'Destination'"
       :value="a.target ?? ''"
       @change="action(j, { target: val($event) })"
     >
@@ -133,6 +137,7 @@ function addBranch(j: number, otherwise = false) {
     <template v-if="a.kind === 'SET_VARIABLE'">
       <select
         data-test-id="logic-variable"
+        :aria-label="ru ? 'Переменная' : 'Variable'"
         :value="a.variableId"
         @change="action(j, make(a.kind, val($event)), true)"
       >
@@ -152,6 +157,7 @@ function addBranch(j: number, otherwise = false) {
     <template v-if="a.kind === 'SET_VARIABLE_MODE'">
       <select
         data-test-id="logic-collection"
+        :aria-label="ru ? 'Коллекция' : 'Collection'"
         :value="a.collectionId"
         @change="action(j, make(a.kind, val($event)), true)"
       >
@@ -159,6 +165,7 @@ function addBranch(j: number, otherwise = false) {
       </select>
       <select
         data-test-id="logic-mode"
+        :aria-label="ru ? 'Режим' : 'Mode'"
         :value="a.modeId"
         @change="action(j, { modeId: val($event) })"
       >
@@ -192,7 +199,13 @@ function addBranch(j: number, otherwise = false) {
                   ? 'Иначе если'
                   : 'Else if'
           }}</strong>
-          <button v-if="h" @click="branch(j, h, null)">×</button>
+          <button
+            v-if="h"
+            :aria-label="ru ? 'Удалить ветку' : 'Remove branch'"
+            @click="branch(j, h, null)"
+          >
+            ×
+          </button>
         </div>
         <PrototypeExpression
           v-if="b.condition !== undefined"

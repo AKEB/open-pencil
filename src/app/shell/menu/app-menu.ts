@@ -102,6 +102,7 @@ export function useAppMenu() {
     'new-board': 'newBoard',
     'new-tab': 'newTab',
     open: 'open',
+    'import-file': 'importFile',
     'open-url': 'openURL',
     place: 'place',
     'open-tour': 'openTour',

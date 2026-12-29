@@ -7,9 +7,29 @@ import {
 
 import { openCloudConnect } from '../connect/flow'
 import { cloudServerHost } from '../servers/address'
-import { cloudServers, findCloudServer } from '../servers/store'
+import { cloudServers, findCloudServer, homeCloudServer } from '../servers/store'
 import { cloudAPIClient, checkedCloudConnection, cloudConnection } from '../sessions/connection'
 import { CLOUD_STORAGE_PROVIDER_ID } from '../sessions/token'
+
+// Resolve only on Home's server. A workspace ID from another server must never redirect a write.
+export async function cloudWorkspaceForCreation(id?: string): Promise<StorageLocation | null> {
+  const server = homeCloudServer.value
+  if (!server) return null
+  const connection = await checkedCloudConnection(server)
+  if (homeCloudServer.value?.id !== server.id || connection.state !== 'signed-in') return null
+  const workspace =
+    id === undefined
+      ? connection.workspaces.at(0)
+      : connection.workspaces.find((entry) => entry.id === id)
+  if (!workspace) return null
+  if (
+    workspace.role === 'viewer' ||
+    connection.discovery?.community?.workspaceId === workspace.id
+  ) {
+    throw new Error('Select a writable, non-public workspace before creating a document.')
+  }
+  return { providerId: CLOUD_STORAGE_PROVIDER_ID, profileId: server.id, containerId: workspace.id }
+}
 
 /**
  * The workspaces of every signed-in server, as places Save to can put a document. Servers still

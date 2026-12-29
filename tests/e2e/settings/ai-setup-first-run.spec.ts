@@ -10,14 +10,40 @@ test('a fresh install offers guided AI setup once and remembers skipping it', as
   await page.goto('/')
   // The offer is made while the workspace starts, over Home, where a first run begins.
   const setup = page.getByTestId('ai-setup-dialog')
+  await setup.waitFor()
   await expect(setup.getByRole('heading', { name: 'Welcome to OpenPencil' })).toBeVisible()
   await expect(page.getByTestId('recent-files-home')).toBeVisible()
-  await setup.getByRole('button', { name: 'Start designing' }).click()
+  await expect(setup.getByTestId('ai-setup-tour')).toHaveCount(0)
+  await expect(setup.getByRole('button', { name: 'Set up AI integration' })).toBeVisible()
+  await setup.getByRole('button', { name: 'Not now' }).click()
   await expect(setup).toHaveCount(0)
 
   await page.reload()
   await expect(page.getByTestId('recent-files-home')).toBeVisible()
   await expect(setup).toHaveCount(0)
+})
+
+test('the Russian welcome opens guided setup on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.addInitScript(() => localStorage.setItem('open-pencil-locale', 'ru'))
+  await page.goto('/')
+  const setup = page.getByTestId('ai-setup-dialog')
+  await setup.waitFor()
+  const actions = setup.locator('[data-slot="dialog-footer"]')
+  await expect(actions.getByRole('button')).toHaveCount(2)
+  await expect(actions.getByRole('button', { name: 'Не сейчас', exact: true })).toBeInViewport({
+    ratio: 1
+  })
+  const start = actions.getByRole('button', { name: 'Настроить ИИ-интеграцию', exact: true })
+  await expect(start).toBeInViewport({ ratio: 1 })
+  await start.click()
+  await expect(setup.locator('[data-ai-setup-step="goals"]')).toBeVisible()
+})
+
+test('the tour remains in Help', async ({ page }) => {
+  await page.goto('/?test')
+  await page.getByTestId('menubar-help').click()
+  await expect(page.getByRole('menuitem', { name: 'Open the Tour' })).toBeVisible()
 })
 
 test('a first visit to the demo offers the welcome without pointing to the tour', async ({

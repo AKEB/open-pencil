@@ -2,6 +2,11 @@ name: OpenPencil MGLabs installers
 
 on:
   workflow_dispatch:
+    inputs:
+      include_macos:
+        description: Also build and sign macOS on GitHub
+        type: boolean
+        default: true
   push:
     branches: [mglabs/corporate-sso]
     paths:
@@ -23,6 +28,8 @@ permissions:
 
 jobs:
   frontend:
+    outputs:
+      targets: ${{ steps.matrix.outputs.targets }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -36,6 +43,16 @@ jobs:
         with:
           node-version: 26.x
           package-manager-cache: false
+      - name: Select installer targets (macOS is built locally on push)
+        id: matrix
+        env:
+          INCLUDE_MACOS: ${{ inputs.include_macos }}
+        run: |
+          node --input-type=commonjs <<'NODE' >> "$GITHUB_OUTPUT"
+          const targets = require('./tools/release/release-packages/src/native/mglabs/targets.json')
+          const include = targets.filter(t => t.bundles !== 'dmg' || process.env.INCLUDE_MACOS === 'true')
+          console.log('targets=' + JSON.stringify({ include }))
+          NODE
       - name: Verify desktop and workspace versions
         run: node tools/release/release-packages/src/release-version.mjs check
       - uses: ./.github/actions/setup/workspace
@@ -66,38 +83,7 @@ jobs:
     needs: frontend
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: windows-x64
-            runner: windows-2025
-            target: x86_64-pc-windows-msvc
-            bundles: nsis
-            arch: x64
-          - name: windows-arm64
-            runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
-            bundles: nsis
-            arch: arm64
-          - name: linux-x64
-            runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            bundles: deb,rpm
-            arch: x64
-          - name: linux-arm64
-            runner: ubuntu-22.04-arm
-            target: aarch64-unknown-linux-gnu
-            bundles: deb,rpm
-            arch: arm64
-          - name: macos-intel
-            runner: macos-15-intel
-            target: x86_64-apple-darwin
-            bundles: dmg
-            arch: x64
-          - name: macos-apple-silicon
-            runner: macos-15
-            target: aarch64-apple-darwin
-            bundles: dmg
-            arch: arm64
+      matrix: ${{ fromJSON(needs.frontend.outputs.targets) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     defaults:
@@ -211,7 +197,7 @@ jobs:
 
   mac-sign:
     needs: verify-saves
-    if: github.repository == 'AKEB/open-pencil' && github.ref == 'refs/heads/mglabs/corporate-sso'
+    if: inputs.include_macos && github.repository == 'AKEB/open-pencil' && github.ref == 'refs/heads/mglabs/corporate-sso'
     environment: mglabs-macos-signing
     runs-on: macos-15-intel
     timeout-minutes: 65

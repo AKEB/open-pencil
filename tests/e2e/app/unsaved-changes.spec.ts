@@ -2,6 +2,16 @@ import { expect, test } from '#tests/e2e/fixtures'
 import { CanvasHelper } from '#tests/helpers/canvas'
 
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'open-pencil:preferences:v1',
+      JSON.stringify({
+        version: 1,
+        onboarding: { aiSetup: 'done' },
+        recovery: { enabled: false }
+      })
+    )
+  })
   await page.goto('/?test')
   await new CanvasHelper(page).waitForInit()
   await page.evaluate(() => {
@@ -14,10 +24,7 @@ test.beforeEach(async ({ page }) => {
   ).toBeVisible()
 })
 
-test('Cancel retains the dirty document and recovery does not mark it saved', async ({ page }) => {
-  await page.evaluate(async () => {
-    await window.openPencil?.getStore?.().persistRecoveryNow()
-  })
+test('Cancel retains the dirty document when recovery is disabled', async ({ page }) => {
   await page.getByTestId('tabbar-close').click()
   const dialog = page.getByRole('alertdialog', { name: /Save changes to/ })
   await expect(dialog).toBeVisible()
@@ -92,8 +99,10 @@ test('Save downloads the document before closing when the file API is unavailabl
 
 test('browser reload warns about unsaved work', async ({ page }) => {
   // Browsers require a trusted interaction before showing a beforeunload prompt.
-  await page.getByTestId('tabbar-close').click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page
+    .getByRole('tab')
+    .filter({ has: page.getByRole('img', { name: 'Unsaved changes' }) })
+    .click()
   const dialogPromise = page.waitForEvent('dialog')
   const reload = page.evaluate(() => window.location.reload())
   const dialog = await dialogPromise

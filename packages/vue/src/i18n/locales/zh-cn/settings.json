@@ -1,4 +1,12 @@
 {
+  "aboutApp": "关于应用",
+  "appName": "应用",
+  "appVersion": "版本",
+  "appBuild": "构建号",
+  "appPlatform": "平台",
+  "copyAppInfo": "复制信息",
+  "updateCheckError": "无法检查更新，请稍后重试。",
+  "corporateDownloads": "请在公司下载页面将当前版本与最新版本进行比较。",
   "interfaceScale": "界面大小",
   "interfaceScaleDescription": "调整面板、文本和控件的大小，不改变画布缩放。",
   "mirrorInterface": "镜像界面",

@@ -67,6 +67,7 @@ export function cloudDiscoveryFromConfig(
       documents: true,
       workspaces: true,
       collaboration: true,
+      meetingTools: true,
       embedding: config.embeddingEnabled,
       apps: config.oauthEnabled
     },

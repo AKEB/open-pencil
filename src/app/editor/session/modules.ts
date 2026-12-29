@@ -4,7 +4,7 @@ import { resolveEditorProfile, type Editor } from '@open-pencil/core'
 import type { IORegistry } from '@open-pencil/core/io'
 import { createSelectedNodeState } from '@open-pencil/vue/editor/selection-state'
 
-import { prepareReceipt } from '@/app/cloud/documents/receipts'
+import { prepareReceipt } from '@/app/cloud/integration/storage'
 import { CLOUD_STORAGE_PROVIDER_ID } from '@/app/cloud/sessions/token'
 import { createDocumentExportActions } from '@/app/document/export'
 import { createDocumentIOActions } from '@/app/document/io'
@@ -109,6 +109,7 @@ export function createEditorStoreModules(
     getStorageBinding: documentIO.getStorageBinding,
     getRecoveryId: documentIO.getRecoveryId,
     adoptRecoverySnapshot: documentIO.adoptRecoverySnapshot,
+    prepareTabClose: documentIO.prepareTabClose,
     persistRecoveryNow: documentIO.persistRecoveryNow,
     discardRecovery: documentIO.discardRecovery,
     setDocumentSource: documentIO.setDocumentSource,

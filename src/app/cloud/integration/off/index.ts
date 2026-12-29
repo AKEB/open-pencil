@@ -65,6 +65,10 @@ export function startCloud(): () => void {
   return noop
 }
 
+export function supportsMeetingTools(): boolean {
+  return false
+}
+
 export function isCloudBinding(): boolean {
   return false
 }
@@ -94,6 +98,10 @@ export function shownEditorStore<Store>(store: Store): Store {
 
 export function versionPreviewKey(): string {
   return ''
+}
+
+export async function cloudWorkspaceForCreation(): Promise<null> {
+  return null
 }
 
 export async function cloudSaveDestinations(): Promise<SaveDestination[]> {

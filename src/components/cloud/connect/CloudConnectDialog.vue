@@ -21,6 +21,7 @@ import AppAlert from '@/components/ui/feedback/AppAlert.vue'
 import AppCopyField from '@/components/ui/input/AppCopyField.vue'
 import AppInput from '@/components/ui/input/AppInput.vue'
 import AppActionRow from '@/components/ui/list/AppActionRow.vue'
+import { IS_TAURI, MY_GAMES_CLOUD } from '@/constants'
 import cloudConnectTheme from '@/theme/cloud/connect'
 
 import type {
@@ -136,6 +137,7 @@ const heading = computed(() => {
     case 'device':
       return t.value.deviceHeading
     case 'sign-in':
+      if (kind.value === 'mygames') return t.value.signInHeading({ name: MY_GAMES_CLOUD.name })
       return kind.value === 'official'
         ? t.value.signInHeading({ name: t.value.productName })
         : t.value.signIn
@@ -144,6 +146,7 @@ const heading = computed(() => {
     case 'verify':
       return portal.value.checkEmailTitle
     default:
+      if (choosing && IS_TAURI) return t.value.settingsConnectServer
       return choosing ? t.value.connectHeading : t.value.connectServerHeading
   }
 })
@@ -181,12 +184,14 @@ function submitAccount(credentials: CloudAccountCredentials) {
 
     <AppDialogBody v-if="step === 'server' || step === 'checking'">
       <RadioGroupRoot v-if="choosing" v-model="kind" :aria-label="t.server" :class="ui.choices()">
-        <RadioGroupItem value="official" :class="ui.choice()">
+        <RadioGroupItem :value="IS_TAURI ? 'mygames' : 'official'" :class="ui.choice()">
           <span :class="ui.choiceIcon()"><icon-lucide-cloud class="size-4" /></span>
           <span :class="ui.choiceBody()">
-            <span :class="ui.choiceLabel()">{{ t.productName }}</span>
+            <span :class="ui.choiceLabel()">{{
+              IS_TAURI ? MY_GAMES_CLOUD.name : t.productName
+            }}</span>
             <span :class="ui.choiceDescription()">{{
-              t.officialDescription({ host: official })
+              IS_TAURI ? MY_GAMES_CLOUD.host : t.officialDescription({ host: official })
             }}</span>
           </span>
           <span :class="ui.choiceMark()" aria-hidden="true" />
@@ -194,7 +199,9 @@ function submitAccount(credentials: CloudAccountCredentials) {
         <RadioGroupItem value="self-hosted" :class="ui.choice()">
           <span :class="ui.choiceIcon()"><icon-lucide-server class="size-4" /></span>
           <span :class="ui.choiceBody()">
-            <span :class="ui.choiceLabel()">{{ t.selfHostedLabel }}</span>
+            <span :class="ui.choiceLabel()">{{
+              IS_TAURI ? t.homeConnectAnotherServer : t.selfHostedLabel
+            }}</span>
             <span :class="ui.choiceDescription()">{{ t.selfHostedDescription }}</span>
           </span>
           <span :class="ui.choiceMark()" aria-hidden="true" />

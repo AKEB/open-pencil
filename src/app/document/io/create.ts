@@ -81,6 +81,7 @@ export function createDocumentIOActions(
     hasWritableSource: sourceState.hasWritableSource,
     getRecoveryId: sourceActions.getRecoveryId,
     adoptRecoverySnapshot: sourceActions.adoptRecoverySnapshot,
+    prepareTabClose: sourceActions.prepareTabClose,
     persistRecoveryNow: sourceActions.persistRecoveryNow,
     discardRecovery: sourceActions.discardRecovery,
     setDocumentSource: sourceActions.setDocumentSource,

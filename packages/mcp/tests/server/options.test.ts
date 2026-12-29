@@ -682,6 +682,25 @@ describe('MCP server with mcpRoot', () => {
     })
   })
 
+  test('create_document forwards workspace selection only without a local path', async () => {
+    await withMCPRootServer(TEST_MCP_ROOT, async (client, browser) => {
+      await client.callTool({ name: 'create_document', arguments: {} })
+      await client.callTool({ name: 'create_document', arguments: { workspace_id: 'design' } })
+      const path = join(TEST_MCP_ROOT, 'local.fig')
+      await client.callTool({
+        name: 'create_document',
+        arguments: { workspace_id: 'design', path }
+      })
+      const requests = browser.requests
+        .filter((item) => item.command === 'create_document')
+        .map((item) => item.args)
+      expect(requests[0]).toMatchObject({ use_home_workspace: true })
+      expect(requests[1]).toMatchObject({ workspace_id: 'design' })
+      expect(requests[2]).toHaveProperty('path')
+      expect(requests[2]).not.toHaveProperty('workspace_id')
+    })
+  })
+
   test('open, create, and activate name the session, so its later calls stay on that document', async () => {
     await withMCPRootServer(TEST_MCP_ROOT, async (client, browser) => {
       const path = join(TEST_MCP_ROOT, 'session.fig')

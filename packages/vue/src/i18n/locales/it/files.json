@@ -1,4 +1,9 @@
 {
+  "figPageChoice": "Scegli pagine",
+  "figClearSelection": "Deseleziona tutto",
+  "figImportPages": "Importa pagine",
+  "figPageHint": "L’importazione parziale crea una copia separata con i componenti usati nelle pagine selezionate.",
+  "chooseImportWorkspace": "Nella pagina iniziale scegli uno spazio di lavoro privato con diritti di modifica, poi seleziona Importa.",
   "unsavedChanges": "Modifiche non salvate",
   "saveBeforeClosing": "Salvare le modifiche a «{name}»?",
   "saveBeforeClosingDescription": "Se chiudi senza salvare, le modifiche andranno perse.",

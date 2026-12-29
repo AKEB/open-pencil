@@ -1,4 +1,9 @@
 {
+  "figPageChoice": "Escolher páginas",
+  "figClearSelection": "Desmarcar tudo",
+  "figImportPages": "Importar páginas",
+  "figPageHint": "A importação parcial cria uma cópia separada com os componentes usados nas páginas selecionadas.",
+  "chooseImportWorkspace": "Na página inicial, escolha um espaço de trabalho privado com permissão de edição e selecione Importar.",
   "importLabel": "Importar",
   "importHTMLCSS": "Importar HTML/CSS",
   "importHTMLCSSDescription": "Cole HTML e, se quiser, CSS ou Tailwind CSS compilado.",

@@ -170,7 +170,8 @@ watch(
   >
     <slot />
   </Primitive>
-  <Teleport v-if="open && label" to="body">
+  <!-- A modal dialog sits above the document, including tooltips mounted on the body. -->
+  <Teleport v-if="open && label" :to="anchor?.closest('dialog[open]') ?? 'body'">
     <div
       ref="content"
       role="tooltip"

@@ -22,6 +22,10 @@
         "accelerator": "CmdOrCtrl+O"
       },
       {
+        "id": "import-file",
+        "label": "Import…"
+      },
+      {
         "id": "open-url",
         "label": "Open from URL…"
       },

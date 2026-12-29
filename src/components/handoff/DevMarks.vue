@@ -88,7 +88,7 @@ const choices = computed<Measure['kind'][]>(() =>
 <template>
   <div v-if="data" class="grid gap-2 border-b border-border p-3">
     <strong>{{ ru ? 'Измерения' : 'Measurements' }}</strong>
-    <div v-if="canWrite" class="flex gap-2">
+    <div v-if="canWrite" class="flex flex-wrap gap-2">
       <button
         v-for="kind of choices"
         :key="kind"

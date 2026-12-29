@@ -42,67 +42,78 @@ function caption(key: string) {
 }
 </script>
 <template>
-  <div class="grid gap-1">
-    <select
-      data-test-id="prototype-motion"
-      :aria-label="ru ? 'Переход' : 'Transition'"
-      :value="type"
-      @change="update(($event.target as HTMLSelectElement).value)"
-    >
-      <option value="INSTANT_TRANSITION">{{ ru ? 'Мгновенно' : 'Instant' }}</option>
-      <option value="DISSOLVE">{{ ru ? 'Растворение' : 'Dissolve' }}</option>
-      <option value="SLIDE">{{ ru ? 'Сдвиг' : 'Slide' }}</option>
-      <option value="PUSH">{{ ru ? 'Выталкивание' : 'Push' }}</option>
-      <option value="SMART_ANIMATE">Smart Animate</option>
-    </select>
-    <select
-      v-if="['SLIDE', 'PUSH'].includes(type)"
-      :value="side"
-      :aria-label="ru ? 'Откуда' : 'From'"
-      @change="update(type, ($event.target as HTMLSelectElement).value)"
-    >
-      <option
-        v-for="(label, key) in { LEFT: '→', RIGHT: '←', TOP: '↓', BOTTOM: '↑' }"
-        :key="key"
-        :value="key"
+  <div class="grid gap-2">
+    <label
+      >{{ ru ? 'Переход' : 'Transition'
+      }}<select
+        data-test-id="prototype-motion"
+        :aria-label="ru ? 'Переход' : 'Transition'"
+        :value="type"
+        @change="update(($event.target as HTMLSelectElement).value)"
       >
-        {{ label }}
-      </option>
-    </select>
-    <div v-if="type !== 'INSTANT_TRANSITION'" class="flex items-center gap-1">
-      <input
-        class="w-16"
-        type="number"
-        min="0"
-        max="10000"
-        step="50"
-        :value="value?.duration ?? 300"
-        :aria-label="ru ? 'Длительность' : 'Duration'"
-        @change="update(type, side, Number(($event.target as HTMLInputElement).value))"
-      />ms
+        <option value="INSTANT_TRANSITION">{{ ru ? 'Мгновенно' : 'Instant' }}</option>
+        <option value="DISSOLVE">{{ ru ? 'Растворение' : 'Dissolve' }}</option>
+        <option value="SLIDE">{{ ru ? 'Сдвиг' : 'Slide' }}</option>
+        <option value="PUSH">{{ ru ? 'Выталкивание' : 'Push' }}</option>
+        <option value="SMART_ANIMATE">{{ ru ? 'Умная анимация' : 'Smart Animate' }}</option>
+      </select></label
+    >
+    <label v-if="['SLIDE', 'PUSH'].includes(type)"
+      >{{ ru ? 'Направление' : 'Direction' }}
       <select
-        class="flex-1"
-        aria-label="Easing"
-        :value="value?.easing ?? 'INOUT_CUBIC'"
-        @change="update(type, side, value?.duration, ($event.target as HTMLSelectElement).value)"
+        :value="side"
+        :aria-label="ru ? 'Откуда' : 'From'"
+        @change="update(type, ($event.target as HTMLSelectElement).value)"
       >
         <option
-          v-for="(name, k) in {
-            LINEAR: 'Linear',
-            IN_CUBIC: 'Ease in',
-            OUT_CUBIC: 'Ease out',
-            INOUT_CUBIC: 'Ease in/out',
-            CUSTOM_CUBIC: ru ? 'Кривая Безье' : 'Cubic Bézier',
-            CUSTOM_SPRING: ru ? 'Пружина' : 'Spring'
-          }"
-          :key="k"
-          :value="k"
+          v-for="(label, key) in { LEFT: '→', RIGHT: '←', TOP: '↓', BOTTOM: '↑' }"
+          :key="key"
+          :value="key"
         >
-          {{ name }}
+          {{ label }}
         </option>
-      </select>
-    </div>
-    <div v-if="type !== 'INSTANT_TRANSITION'" class="grid grid-cols-2 gap-1">
+      </select></label
+    >
+    <template v-if="type !== 'INSTANT_TRANSITION'">
+      <label
+        >{{ ru ? 'Длительность, мс' : 'Duration, ms' }}
+        <input
+          type="number"
+          min="0"
+          max="10000"
+          step="50"
+          :value="value?.duration ?? 300"
+          :aria-label="ru ? 'Длительность' : 'Duration'"
+          @change="update(type, side, Number(($event.target as HTMLInputElement).value))"
+      /></label>
+      <label
+        >{{ ru ? 'Плавность' : 'Easing' }}
+        <select
+          :aria-label="ru ? 'Плавность' : 'Easing'"
+          :value="value?.easing ?? 'INOUT_CUBIC'"
+          @change="update(type, side, value?.duration, ($event.target as HTMLSelectElement).value)"
+        >
+          <option
+            v-for="(name, k) in {
+              LINEAR: ru ? 'Равномерно' : 'Linear',
+              IN_CUBIC: ru ? 'Ускорение' : 'Ease in',
+              OUT_CUBIC: ru ? 'Замедление' : 'Ease out',
+              INOUT_CUBIC: ru ? 'Ускорение и замедление' : 'Ease in/out',
+              CUSTOM_CUBIC: ru ? 'Кривая Безье' : 'Cubic Bézier',
+              CUSTOM_SPRING: ru ? 'Пружина' : 'Spring'
+            }"
+            :key="k"
+            :value="k"
+          >
+            {{ name }}
+          </option>
+        </select></label
+      >
+    </template>
+    <div
+      v-if="type !== 'INSTANT_TRANSITION' && parameters(value?.easing).length"
+      class="grid grid-cols-2 gap-1"
+    >
       <label v-for="([title, min, max, fallback], i) in parameters(value?.easing)" :key="title"
         >{{ caption(title) }}
         <input

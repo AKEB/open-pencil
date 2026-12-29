@@ -1,6 +1,13 @@
 import { params } from '@nanostores/i18n'
 
 export const filesMessageDefaults = {
+  figPageChoice: 'Choose pages',
+  figClearSelection: 'Deselect all',
+  figImportPages: 'Import pages',
+  figPageHint:
+    'A partial import creates a separate copy and keeps the components used by the selected pages.',
+  chooseImportWorkspace:
+    'On Home, select a private workspace where you can edit, then choose Import.',
   importLabel: 'Import',
   importHTMLCSS: 'Import HTML/CSS',
   importHTMLCSSDescription: 'Paste HTML plus optional CSS or compiled Tailwind CSS.',

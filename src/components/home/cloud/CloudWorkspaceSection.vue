@@ -19,6 +19,7 @@ import {
   type StorageLocation
 } from '@/app/integrations/storage'
 import { getLocalCanvasStore, type LocalCanvasMeta } from '@/app/storage/local-store'
+import { documentsWhileRefreshing } from '@/app/storage/reconcile'
 import { pendingSyncCount, syncUIState, uploadProgressByCanvas } from '@/app/storage/sync'
 import { createStoredDocument } from '@/app/storage/workspace/create'
 import { createStorageWorkspaceSource } from '@/app/storage/workspace/source'
@@ -104,7 +105,10 @@ watch(
   { immediate: true }
 )
 
-const listed = computed(() => (files.error.value ? fallback.value : files.documents.value))
+const listed = computed(() => {
+  const previous = files.error.value ? fallback.value : files.documents.value
+  return files.loading.value ? documentsWhileRefreshing(metas.value.values(), previous) : previous
+})
 const rows = computed<CloudDocumentRow[]>(() =>
   listed.value.map((document) => ({
     id: document.id,
@@ -122,7 +126,7 @@ const rows = computed<CloudDocumentRow[]>(() =>
 )
 const state = computed(() => {
   if (files.error.value) return online.value ? 'error' : 'offline'
-  return files.loading.value && !files.documents.value.length ? 'loading' : 'ready'
+  return files.loading.value && !listed.value.length ? 'loading' : 'ready'
 })
 const roles = computed(() => ({
   viewer: t.value.roleViewer,

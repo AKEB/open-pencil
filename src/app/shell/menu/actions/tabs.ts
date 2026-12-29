@@ -1,5 +1,5 @@
 import { showOpenURLDialog } from '@/app/document/io/url/dialog'
-import { openFileDialog } from '@/app/shell/menu/files'
+import { importFileDialog, openFileDialog } from '@/app/shell/menu/files'
 import {
   activeTab,
   closeTab,
@@ -16,6 +16,7 @@ export function createTabMenuActions(): Partial<Record<string, () => void>> {
     'new-board': () => createDocumentTab('board'),
     'new-tab': () => openNewFileTab(),
     open: () => void openFileDialog(),
+    'import-file': () => void importFileDialog(),
     'open-url': showOpenURLDialog,
     close: () => {
       if (activeTab.value) void closeTab(activeTab.value.id)

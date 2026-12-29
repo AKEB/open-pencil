@@ -391,6 +391,7 @@ describe('createCloudApp', () => {
         documents: true,
         workspaces: true,
         collaboration: true,
+        meetingTools: true,
         embedding: false,
         apps: false
       }

@@ -125,7 +125,7 @@ function post() {
 </script>
 <template>
   <section
-    class="wrap-anywhere [&_:is(button,select,textarea,input:not([type]))]:min-w-0 [&_:is(button,select,textarea,input:not([type]))]:rounded-md [&_:is(button,select,textarea,input:not([type]))]:border [&_:is(button,select,textarea,input:not([type]))]:border-border [&_:is(button,select,textarea,input:not([type]))]:bg-panel [&_:is(button,select,textarea,input:not([type]))]:px-1.5 [&_:is(button,select,textarea,input:not([type]))]:py-1 [&_:is(select,textarea,input:not([type]))]:w-full [&_button:hover]:bg-current/10 [&_button:disabled]:opacity-50 grid shrink-0 grid-cols-1 gap-2 border-b border-border p-3"
+    class="grid shrink-0 grid-cols-1 gap-2 border-b border-border p-3"
     data-test-id="dev-notes"
   >
     <div class="flex items-center justify-between">
@@ -138,9 +138,10 @@ function post() {
         ＋ {{ ru ? 'Добавить' : 'Add' }}
       </button>
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       <select
         v-model="filter"
+        class="flex-1 basis-28"
         data-test-id="note-filter"
         :aria-label="ru ? 'Фильтр категорий' : 'Filter categories'"
       >

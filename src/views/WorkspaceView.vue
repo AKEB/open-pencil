@@ -142,10 +142,9 @@ function openFirstTab(): Tab {
   }
 }
 
-// A first visit to the demo link is a first run too; the welcome there skips the tour offer.
 const welcomeShown =
   createdInitialTab && (route.path === '/' || route.meta.demo) && !appRuntimeConfig.test
-    ? offerAISetupOnFirstRun({ inTour: route.meta.demo === true })
+    ? offerAISetupOnFirstRun()
     : false
 const sharingStarted = startSharing()
 // Release builds show campaigns, such as the donation ask; development and test runs would only

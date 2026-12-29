@@ -1,4 +1,12 @@
 {
+  "aboutApp": "Acerca de la aplicación",
+  "appName": "Aplicación",
+  "appVersion": "Versión",
+  "appBuild": "Compilación",
+  "appPlatform": "Plataforma",
+  "copyAppInfo": "Copiar información",
+  "updateCheckError": "No se pudieron buscar actualizaciones. Inténtalo más tarde.",
+  "corporateDownloads": "Compara tu versión con la última disponible en la página de descargas de la empresa.",
   "interfaceScale": "Tamaño de la interfaz",
   "interfaceScaleDescription": "Ajusta el tamaño de los paneles, el texto y los controles sin cambiar el zoom del lienzo.",
   "mirrorInterface": "Reflejar la interfaz",

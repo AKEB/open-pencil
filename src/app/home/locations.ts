@@ -1,10 +1,9 @@
 import { computed } from 'vue'
 
 import { useHomeCloud } from '@/app/cloud/integration'
-import { recentFilesAvailable } from '@/app/recent-files/preferences'
 import { openSettingsDialog } from '@/app/settings/dialog'
 
-import { homeLocation, homeLocationChosen, type HomeLocation } from './location'
+import { homeLocation, homeDefaultsToWorkspace, type HomeLocation } from './location'
 
 /** The places only a Cloud session can show. */
 const CLOUD_PLACES: ReadonlySet<HomeLocation['kind']> = new Set(['workspace', 'shared', 'trash'])
@@ -42,7 +41,7 @@ export function useHomeLocations() {
   const cloud = useHomeCloud()
   const workspaces = cloud.workspaces
 
-  const defaultsToWorkspace = computed(() => !homeLocationChosen.value && !recentFilesAvailable())
+  const defaultsToWorkspace = computed(homeDefaultsToWorkspace)
   // A Cloud place stays chosen while Cloud checks the session: it has no workspaces yet only
   // because it has not answered, so Home waits rather than show Recent and then jump. Recent and
   // storage do not depend on the session.

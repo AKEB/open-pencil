@@ -3,6 +3,8 @@ import { ref, onBeforeUnmount, shallowRef } from 'vue'
 
 import { downloadBlob } from '@/app/document/io/browser'
 
+import PrototypeFile from './PrototypeFile.vue'
+
 defineProps<{ ru: boolean }>()
 const busy = ref(false),
   failed = ref(false)
@@ -58,14 +60,15 @@ function save() {
           : 'Up to 16 MB and 100 slides. Keeps order, text, shapes, groups, embedded PNG/JPEG and notes. Skips animation and external images. Formatting may change.'
       }}
     </p>
-    <input
-      class="w-full"
-      type="file"
-      :disabled="busy"
-      accept=".pptx"
-      aria-label="PPTX"
-      @change="load"
-    />
+    <PrototypeFile :ru="ru"
+      ><input
+        class="w-full"
+        type="file"
+        :disabled="busy"
+        accept=".pptx"
+        aria-label="PPTX"
+        @change="load"
+    /></PrototypeFile>
     <small v-if="busy" role="status">{{ ru ? 'Чтение…' : 'Reading…' }}</small>
     <small v-if="failed" role="alert">{{
       ru ? 'Проверьте состав и размер PPTX' : 'Check PPTX contents and size'

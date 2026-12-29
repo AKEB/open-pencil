@@ -24,6 +24,7 @@ import { png } from '@/app/editor/handoff/versions'
 
 import GeneratePlan from './GeneratePlan.vue'
 import LayerTracks from './LayerTracks.vue'
+import PrototypeFile from './PrototypeFile.vue'
 import TeamTemplates from './TeamTemplates.vue'
 const { id: inputId, ru } = defineProps<{ id: string; ru: boolean }>()
 const store = useEditorStore()
@@ -405,19 +406,28 @@ async function render(format: 'play' | 'svg' | 'webm' | 'mp4' | 'gif') {
         : 'Position in percent. Opacity from 0 to 1. Audio is available for movies.'
     }}</small>
     <fieldset :disabled="busy" class="grid min-w-0 grid-cols-1 gap-2">
-      <div class="grid grid-cols-5 gap-1 text-center">
-        <span>ms</span><span>X</span><span>Y</span><span>α</span>
+      <div class="grid grid-cols-[1.4fr_1fr_1fr_1fr_1.25rem] gap-1 text-center">
+        <span>{{ ru ? 'мс' : 'ms' }}</span
+        ><span>X</span><span>Y</span><span>α</span>
       </div>
-      <div v-for="(item, i) in keys" :key="i" class="grid grid-cols-5 gap-1">
+      <div
+        v-for="(item, i) in keys"
+        :key="i"
+        class="grid grid-cols-[1.4fr_1fr_1fr_1fr_1.25rem] gap-1"
+      >
         <input
           v-for="field in ['ms', 'x', 'y', 'opacity'] as const"
           :key="field"
           v-model.number="item[field]"
           type="number"
           :step="field === 'opacity' ? 0.1 : 1"
-          :aria-label="field + ' ' + (i + 1)"
+          :aria-label="
+            (ru ? { ms: 'Время, мс', x: 'X', y: 'Y', opacity: 'Непрозрачность' }[field] : field) +
+            ' ' +
+            (i + 1)
+          "
           :disabled="i === 0 && field === 'ms'"
-          class="min-w-0 bg-transparent"
+          class="min-w-0 bg-transparent px-0.5! text-center"
         />
         <button
           :disabled="i === 0 || keys.length <= 2"
@@ -489,17 +499,13 @@ async function render(format: 'play' | 'svg' | 'webm' | 'mp4' | 'gif') {
           />
         </div>
         <label
-          >{{ Math.round(position) }} ms<input
-            v-model.number="position"
-            type="range"
-            min="0"
-            :max="duration"
-            @input="stop"
+          >{{ Math.round(position) }} {{ ru ? 'мс' : 'ms'
+          }}<input v-model.number="position" type="range" min="0" :max="duration" @input="stop"
         /></label>
         <label
           >{{ ru ? 'Размер видео' : 'Video size' }}
           <select v-model="resolution">
-            <option :value="0">{{ ru ? 'До 1440 px' : 'Up to 1440 px' }}</option>
+            <option :value="0">{{ ru ? 'До 1440 пикс.' : 'Up to 1440 px' }}</option>
             <option :value="1080">Full HD · 1920 × 1080</option>
             <option :value="2160">4K · 3840 × 2160</option>
           </select></label
@@ -517,14 +523,15 @@ async function render(format: 'play' | 'svg' | 'webm' | 'mp4' | 'gif') {
               ? 'До 8 WAV, 16 МиБ суммарно. Для сведения нужны PCM16 с одной частотой и числом каналов'
               : 'Up to 8 WAV files, 16 MiB total. Mixing requires PCM16 with matching rates and channels'
           }}
-          <input
-            ref="audio"
-            class="block w-full min-w-0"
-            type="file"
-            accept=".wav"
-            multiple
-            @change="selectAudio"
-          />
+          <PrototypeFile :ru="ru" multiple
+            ><input
+              ref="audio"
+              class="block w-full min-w-0"
+              type="file"
+              accept=".wav"
+              multiple
+              @change="selectAudio"
+          /></PrototypeFile>
         </label>
         <template v-if="stored">
           <button @click="loadAudio">
@@ -564,7 +571,7 @@ async function render(format: 'play' | 'svg' | 'webm' | 'mp4' | 'gif') {
           /></label>
           <button @click="clearAudio">{{ ru ? 'Убрать звук' : 'Remove audio' }}</button>
         </template>
-        <div class="flex justify-between">
+        <div class="flex flex-wrap justify-between gap-1">
           <button
             v-for="fmt in ['svg', 'gif', 'webm', 'mp4'] as const"
             :key="fmt"

@@ -129,7 +129,7 @@ async function preview(play: boolean) {
         class="min-w-0 truncate text-start"
         @click="selected = clip.node.id"
       >
-        {{ clip.node.name }} · {{ clip.start }}–{{ clip.end }} ms
+        {{ clip.node.name }} · {{ clip.start }}–{{ clip.end }} {{ ru ? 'мс' : 'ms' }}
         <span
           class="block h-1 bg-accent"
           :style="{
@@ -148,7 +148,7 @@ async function preview(play: boolean) {
           @input="stop"
           @change="preview(false)"
         />
-        <span>{{ position }} / {{ duration }} ms</span>
+        <span>{{ position }} / {{ duration }} {{ ru ? 'мс' : 'ms' }}</span>
         <button @click="preview(true)">{{ ru ? 'Просмотреть слои' : 'Preview layers' }}</button>
         <button @click="stop">{{ ru ? 'Остановить' : 'Stop layers' }}</button>
         <img

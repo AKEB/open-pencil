@@ -31,6 +31,9 @@ export function getMCPToolDefinitions() {
   return ALL_TOOLS.filter((def) => isToolExposed(def, 'mcp'))
 }
 
+export const CREATE_DOCUMENT_DESCRIPTION =
+  'Create a document in the workspace selected on Home, or specify workspace_id on the same server. A local path inside the MCP root takes precedence. Without a workspace or path the tab is unsaved.'
+
 export function createToolDescriptors(filesystemEnabled: boolean): ToolDescriptor[] {
   const descriptors = getMCPToolDefinitions().map(coreToolDescriptor)
   appendAll(descriptors, [
@@ -73,8 +76,7 @@ export function createToolDescriptors(filesystemEnabled: boolean): ToolDescripto
           } satisfies ToolDescriptor,
           {
             name: 'create_document',
-            description:
-              'Create a new empty document with an optional save path inside the configured MCP root.',
+            description: CREATE_DOCUMENT_DESCRIPTION,
             effect: 'write',
             availability: 'filesystem',
             capabilities: ['document:write', 'filesystem:write'],

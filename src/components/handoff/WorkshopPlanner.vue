@@ -18,6 +18,7 @@ import {
 import { useShapeKindLabels } from '@/components/shapes/labels'
 
 import GeneratePlan from './GeneratePlan.vue'
+import PrototypeFile from './PrototypeFile.vue'
 import TeamTemplates from './TeamTemplates.vue'
 defineProps<{ ru: boolean }>()
 const raw = ref(exampleBoard)
@@ -100,7 +101,9 @@ async function save() {
     <fieldset class="grid gap-2 py-2" :disabled="busy">
       <label
         >{{ ru ? 'Открыть шаблон доски' : 'Open board template' }}
-        <input type="file" class="w-full" accept=".json" @change="load" />
+        <PrototypeFile :ru="ru"
+          ><input type="file" class="w-full" accept=".json" @change="load"
+        /></PrototypeFile>
       </label>
       <TeamTemplates kind="board" :content="published" :ru="ru" @load="fromTeam" />
       <GeneratePlan

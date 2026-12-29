@@ -20,6 +20,7 @@ import {
   openPencilAutomationPlugin
 } from './vite/automation'
 import { bootSplashPlugin } from './vite/boot-splash'
+import { buildInfoPlugin } from './vite/build-info'
 import { cloudSitePlugin } from './vite/cloud-site'
 import { donationDefine } from './vite/funding'
 import { aiIconCollection } from './vite/icons'
@@ -76,6 +77,7 @@ export default defineConfig(async ({ command, mode }) => {
     // behind the campaigns, would make the optimizer reload the page mid-test or mid-story.
     optimizeDeps: { include: ['ai/test', 'semver'] },
     plugins: [
+      !metrics && buildInfoPlugin(packageJson.version),
       profilePlugin(env, cloudSite, packageJson.version),
       mediaPolicyPlugin(env.VITE_MGLABS_MEDIA_ORIGINS),
       rawMarkdownPlugin(),

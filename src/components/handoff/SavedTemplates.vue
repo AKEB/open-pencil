@@ -72,12 +72,14 @@ function change(remove?: (typeof items.value)[number]) {
         ? 'Доступны всем пользователям этого профиля браузера. Не сохраняйте секреты.'
         : 'Shared by this browser profile. Do not save secrets.'
     }}</small>
-    <input
-      v-model="name"
-      maxlength="60"
-      :aria-label="ru ? 'Имя шаблона' : 'Template name'"
-      class="w-full bg-transparent"
-    />
+    <label
+      >{{ ru ? 'Имя шаблона' : 'Template name'
+      }}<input
+        v-model="name"
+        maxlength="60"
+        :aria-label="ru ? 'Имя шаблона' : 'Template name'"
+        class="w-full bg-transparent"
+    /></label>
     <button type="button" :disabled="!name.trim() || !content.trim()" @click="change()">
       {{ ru ? 'Сохранить копию' : 'Save copy' }}
     </button>
@@ -88,7 +90,7 @@ function change(remove?: (typeof items.value)[number]) {
           : 'Check name, content and local storage.'
       }}
     </p>
-    <div v-for="item in items" :key="item.name" class="flex justify-between gap-1">
+    <div v-for="item in items" :key="item.name" class="flex flex-wrap justify-between gap-1">
       <button type="button" class="break-all" @click="emit('load', item.content)">
         {{ item.name }}
       </button>

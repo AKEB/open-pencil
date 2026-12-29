@@ -1,4 +1,12 @@
 {
+  "aboutApp": "O aplikacji",
+  "appName": "Aplikacja",
+  "appVersion": "Wersja",
+  "appBuild": "Kompilacja",
+  "appPlatform": "Platforma",
+  "copyAppInfo": "Kopiuj informacje",
+  "updateCheckError": "Nie udało się sprawdzić aktualizacji. Spróbuj ponownie później.",
+  "corporateDownloads": "Porównaj swoją wersję z najnowszą na firmowej stronie pobierania.",
   "interfaceScale": "Rozmiar interfejsu",
   "interfaceScaleDescription": "Skaluj panele, tekst i elementy sterujące bez zmiany powiększenia płótna.",
   "mirrorInterface": "Odwróć interfejs",

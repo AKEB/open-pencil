@@ -25,7 +25,7 @@ const ISSUE_URL = 'https://github.com/open-pencil/open-pencil/issues/new'
 export const MINIMUM_MACOS_VERSION = 13
 export const MINIMUM_WEBKITGTK_VERSION = '2.40'
 
-const BROWSER_LABELS = {
+export const BROWSER_LABELS = {
   chrome: 'Chrome',
   edge: 'Edge',
   opera: 'Opera',

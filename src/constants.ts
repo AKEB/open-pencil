@@ -92,8 +92,13 @@ export const OFFICIAL_CLOUD_URL =
 /** Whether this is the editor a Cloud server serves on its own address (`bun run build:cloud`). */
 export const IS_CLOUD_SITE =
   typeof __OPENPENCIL_CLOUD_SITE__ === 'boolean' && __OPENPENCIL_CLOUD_SITE__
+export const MY_GAMES_CLOUD = {
+  name: 'MY.GAMES Cloud',
+  host: 'figma.vibe.mglabs.pro'
+} as const
+export const MY_GAMES_CLOUD_URL = `https://${MY_GAMES_CLOUD.host}`
 export const HAS_MGLABS_DOWNLOADS =
-  IS_BROWSER && !IS_TAURI && window.location.hostname === 'figma.vibe.mglabs.pro'
+  IS_BROWSER && !IS_TAURI && window.location.hostname === MY_GAMES_CLOUD.host
 export const DESKTOP_DOWNLOAD_URL = HAS_MGLABS_DOWNLOADS
   ? '/downloads'
   : 'https://github.com/open-pencil/open-pencil/releases/latest'

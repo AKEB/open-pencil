@@ -47,7 +47,6 @@ import AppMenubarRoot from '@/components/ui/menu/AppMenubarRoot.vue'
 import AppShortcutText from '@/components/ui/menu/AppShortcutText.vue'
 import { useMenuUI } from '@/components/ui/menu/menu'
 import MenuScrollArea from '@/components/ui/menu/MenuScrollArea.vue'
-import { IS_TAURI } from '@/constants'
 
 const store = useEditorStore()
 
@@ -132,7 +131,7 @@ function runChosenAction() {
         <icon-lucide-sidebar class="size-3.5" />
       </IconButton>
     </div>
-    <div v-if="!IS_TAURI" class="flex items-center px-1 pb-1">
+    <div class="flex items-center px-1 pb-1">
       <div
         ref="menubar"
         class="scrollbar-none min-w-0 flex-1 overflow-x-auto ltr:data-overflow-end:mask-r-from-[calc(100%-2rem)] ltr:data-overflow-start:mask-l-from-[calc(100%-2rem)] rtl:data-overflow-end:mask-l-from-[calc(100%-2rem)] rtl:data-overflow-start:mask-r-from-[calc(100%-2rem)]"

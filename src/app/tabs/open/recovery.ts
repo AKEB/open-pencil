@@ -1,3 +1,5 @@
+import { isAbortError } from '@open-pencil/std/errors'
+
 import { readFigDocument } from '@/app/document/io/fig'
 import { getRecoveryStore, type RecoverySnapshotMeta } from '@/app/document/recovery'
 import { recoverySessionId } from '@/app/document/recovery/session'
@@ -8,6 +10,9 @@ import {
   reusableTabStore,
   showImportedGraph
 } from '@/app/tabs/open/show'
+
+// A cancelled restore must still reject so a pending Cloud draft never saves a different tab.
+export class RecoveryRestoreCancelled extends Error {}
 
 export async function listRecoverySnapshots(): Promise<RecoverySnapshotMeta[]> {
   return getRecoveryStore().list()
@@ -51,8 +56,12 @@ export async function restoreRecoverySnapshot(id: string): Promise<void> {
     )
     succeeded = true
   } catch (error) {
+    // Releasing the tab also aborts its controller. Check first so a storage failure still reports.
+    const cancelled = load.signal.aborted && isAbortError(error)
     failPreparation(load, 'decode-failed', error)
     await releaseOpeningTab(opening, { keepRecovery: true })
+    if (cancelled)
+      throw new RecoveryRestoreCancelled('Recovery restore cancelled', { cause: error })
     throw error
   } finally {
     if (succeeded) load.complete()

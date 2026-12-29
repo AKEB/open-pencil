@@ -269,6 +269,7 @@ function formattedDate(updatedAt: string): string {
     <template v-if="places.settling.value" />
     <CloudWorkspaceSection
       v-else-if="places.workspace.value && places.serverId.value"
+      :key="`${places.serverId.value}:${places.workspace.value.id}`"
       :server-id="places.serverId.value"
       :workspace="places.workspace.value"
       :query="normalizedQuery"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tv } from 'tailwind-variants'
 import { computed, ref, shallowRef, onBeforeUnmount } from 'vue'
 
 import { useLocale } from '@open-pencil/vue/i18n'
@@ -16,6 +17,7 @@ import { handoff } from '@/app/editor/handoff/rollout'
 import { focusNodesOnTheirPage } from '@/app/editor/selection/focus'
 import StatusDot from '@/components/statuses/StatusDot.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
+import handoffPanelTheme from '@/theme/panel/handoff'
 
 import BaselineHistory from './BaselineHistory.vue'
 import CampaignExport from './CampaignExport.vue'
@@ -29,6 +31,7 @@ import ResponsivePreview from './ResponsivePreview.vue'
 import SiteExport from './SiteExport.vue'
 import WorkspaceConnector from './WorkspaceConnector.vue'
 
+const styles = tv(handoffPanelTheme)()
 const emit = defineEmits<{ code: [source: 'react' | 'vue'] }>()
 const store = useEditorStore()
 const { locale } = useLocale()
@@ -194,20 +197,16 @@ function restore() {
 }
 </script>
 <template>
-  <section
-    data-test-id="dev-inspect"
-    class="flex min-h-0 flex-1 flex-col overflow-y-auto text-xs text-surface"
-  >
-    <div class="grid shrink-0 grid-cols-1 gap-2 border-b border-border p-3">
-      <div class="flex items-center justify-between">
-        <strong>{{ ru ? 'Передача в разработку' : 'Handoff' }}</strong
+  <section data-test-id="dev-inspect" :class="[styles.root(), styles.inspect()]">
+    <div :class="styles.section()">
+      <div :class="[styles.title(), 'justify-between']">
+        <span>{{ ru ? 'Передача в разработку' : 'Handoff' }}</span
         ><button v-if="origin" class="text-accent" :disabled="!!progress" @click="restore">
           ← {{ ru ? 'Назад' : 'Return' }}
         </button>
       </div>
       <select
         v-if="pages.length > 1"
-        class="min-w-0 rounded border border-border bg-panel p-1"
         :aria-label="ru ? 'Страница' : 'Page'"
         :value="store.state.currentPageId"
         :disabled="!!progress"
@@ -219,15 +218,10 @@ function restore() {
         v-model="search"
         data-test-id="handoff-search"
         type="search"
-        class="min-w-0 rounded border border-border bg-transparent px-2 py-1.5"
+        :aria-label="ru ? 'Найти экран или страницу' : 'Find screen or page'"
         :placeholder="ru ? 'Найти экран или страницу' : 'Find screen or page'"
       />
-      <select
-        v-model="filter"
-        data-test-id="handoff-filter"
-        class="min-w-0 rounded border border-border bg-panel p-1"
-        :aria-label="ru ? 'Статус' : 'Status'"
-      >
+      <select v-model="filter" data-test-id="handoff-filter" :aria-label="ru ? 'Статус' : 'Status'">
         <option value="">{{ ru ? 'Все статусы' : 'All statuses' }}</option>
         <option v-for="s in states" :key="s.id" :value="s.id">{{ s.name }}</option>
       </select>
@@ -235,14 +229,14 @@ function restore() {
         v-if="pages.length > 1 && indexed !== pageKey"
         data-test-id="handoff-index"
         :disabled="!!progress"
-        class="text-start text-accent"
+        class="text-accent"
         @click="indexPages"
       >
         {{ ru ? 'Загрузить все страницы для поиска' : 'Load all pages for search' }}
       </button>
       <span v-if="progress" role="status" class="truncate text-muted">{{ progress }}</span>
       <p v-if="error" role="alert" class="text-error">{{ error }}</p>
-      <div class="max-h-40 overflow-y-auto">
+      <div class="grid max-h-40 gap-1 overflow-y-auto [&>div]:grid [&>div]:gap-1">
         <div v-for="group in groups" :key="group.page.id">
           <p class="truncate py-1 font-medium text-muted">
             {{ group.page.name }} · {{ group.items.length }}
@@ -277,6 +271,129 @@ function restore() {
         </p>
       </div>
     </div>
+    <template v-if="selected">
+      <div :class="styles.section()">
+        <strong class="break-words pt-3">{{ selected.name }}</strong>
+        <div class="flex flex-wrap gap-2 text-accent empty:hidden">
+          <button
+            v-if="selected.parent && selected.parent !== store.state.currentPageId"
+            @click="focus(selected.parent)"
+          >
+            ↑ {{ ru ? 'Родитель' : 'Parent' }}
+          </button>
+          <button
+            v-if="selected.component"
+            data-test-id="handoff-main"
+            @click="focus(selected.component)"
+          >
+            {{ ru ? 'К компоненту' : 'Main component' }}
+          </button>
+        </div>
+        <select
+          v-if="selected.children.length"
+          :key="selected.id"
+          data-test-id="handoff-child"
+          :aria-label="ru ? 'Вложенные слои' : 'Child layers'"
+          value=""
+          @change="focus(($event.target as HTMLSelectElement).value)"
+        >
+          <option disabled value="">{{ ru ? 'Вложенные слои' : 'Child layers' }}</option>
+          <option v-for="c in selected.children" :key="c.id" :value="c.id">{{ c.name }}</option>
+        </select>
+        <div class="flex flex-wrap gap-1">
+          <button
+            class="grow basis-24 rounded bg-accent px-2 py-1.5 font-medium text-white"
+            data-test-id="handoff-css"
+            @click="copy(selected.css, 'CSS')"
+          >
+            {{ ru ? 'Копировать CSS' : 'Copy CSS' }}
+          </button>
+          <button
+            v-for="source in ['react', 'vue'] as const"
+            :key="source"
+            class="rounded border border-border px-2 capitalize hover:bg-accent/10"
+            v-test-id="'handoff-' + source"
+            @click="emit('code', source)"
+          >
+            {{ source }}
+          </button>
+        </div>
+      </div>
+      <details
+        v-if="formats.length"
+        data-test-id="native-code"
+        @toggle="showNative = ($event.target as HTMLDetailsElement).open"
+      >
+        <summary>SwiftUI / Compose / Flutter</summary>
+        <div class="grid gap-2 pt-2">
+          <select v-model="platform" :aria-label="ru ? 'Платформа' : 'Platform'">
+            <option>SwiftUI</option>
+            <option>Compose</option>
+            <option>Flutter</option>
+          </select>
+          <small>{{
+            ru
+              ? 'Строки и колонки без переноса, однотонная заливка, до 80 слоёв. Без эффектов, обводок, поворотов и подбора шрифтов.'
+              : 'Simple rows, columns and solid fills, up to 80 layers. No effects, strokes, rotation or font matching.'
+          }}</small>
+          <template v-if="snippet">
+            <pre class="max-h-60 select-text overflow-auto whitespace-pre-wrap break-all">{{
+              snippet
+            }}</pre>
+            <button @click="copy(snippet, platform)">
+              {{ ru ? 'Копировать' : 'Copy' }} {{ platform }}
+            </button>
+          </template>
+          <small v-else>{{
+            ru ? 'Выберите более простой видимый слой' : 'Select a simpler visible layer'
+          }}</small>
+        </div>
+      </details>
+      <details v-for="part in selected.sections" :key="part.id" open class="[&>button+button]:mt-1">
+        <summary class="cursor-pointer py-1 font-medium">{{ titles[part.id][ru ? 0 : 1] }}</summary>
+        <button
+          v-for="(row, i) in part.properties"
+          :key="i"
+          class="block w-full text-start"
+          :aria-description="ru ? 'Скопировать значение' : 'Copy value'"
+          @click="copy(row.value, row.key)"
+        >
+          <span class="flex flex-wrap items-center justify-between gap-1.5"
+            ><span class="break-all text-muted">{{ row.key }}</span
+            ><code
+              class="inline-flex min-w-0 max-w-full items-center gap-1 whitespace-pre-wrap [overflow-wrap:anywhere]"
+              dir="ltr"
+              ><span
+                v-if="row.swatch"
+                class="size-3 shrink-0 rounded-sm border border-border"
+                :style="{ backgroundColor: row.swatch }"
+              />{{ row.value }}</code
+            ></span
+          >
+          <span v-if="row.detail" class="block break-words text-2xs text-muted">{{
+            row.detail
+          }}</span>
+        </button>
+      </details>
+      <div
+        v-if="formats.length"
+        class="flex shrink-0 flex-wrap items-center gap-2 border-b border-border p-3"
+      >
+        <strong class="flex-1">{{ ru ? 'Экспорт' : 'Export' }}</strong>
+        <button
+          v-for="fmt in formats"
+          :key="fmt"
+          class="rounded border border-border px-2 py-1 uppercase hover:bg-accent/10"
+          v-test-id="'handoff-' + fmt"
+          @click="run(fmt, () => store.exportSelection(1, fmt))"
+        >
+          {{ fmt }} ↓
+        </button>
+      </div>
+    </template>
+    <p v-else class="border-b border-border px-3 py-4 text-muted">
+      {{ ru ? 'Выберите один слой на холсте' : 'Select one layer on the canvas' }}
+    </p>
     <BaselineHistory
       v-if="selected && isCloudBinding(store.getStorageBinding())"
       :key="selected.id"
@@ -315,135 +432,5 @@ function restore() {
     <DevSpecifications :id="selected?.id" :ru="ru" />
     <DevAnnotations :ru="ru" :id="selected?.id" />
     <DevMarks :ru="ru" />
-    <template v-if="selected">
-      <div class="grid shrink-0 grid-cols-1 gap-2 p-3">
-        <strong class="break-words">{{ selected.name }}</strong>
-        <div class="flex flex-wrap gap-2 text-accent">
-          <button
-            v-if="selected.parent && selected.parent !== store.state.currentPageId"
-            @click="focus(selected.parent)"
-          >
-            ↑ {{ ru ? 'Родитель' : 'Parent' }}
-          </button>
-          <button
-            v-if="selected.component"
-            data-test-id="handoff-main"
-            @click="focus(selected.component)"
-          >
-            {{ ru ? 'К компоненту' : 'Main component' }}
-          </button>
-        </div>
-        <select
-          v-if="selected.children.length"
-          :key="selected.id"
-          data-test-id="handoff-child"
-          class="min-w-0 rounded border border-border bg-panel p-1"
-          :aria-label="ru ? 'Вложенные слои' : 'Child layers'"
-          value=""
-          @change="focus(($event.target as HTMLSelectElement).value)"
-        >
-          <option disabled value="">{{ ru ? 'Вложенные слои' : 'Child layers' }}</option>
-          <option v-for="c in selected.children" :key="c.id" :value="c.id">{{ c.name }}</option>
-        </select>
-        <div class="flex gap-1">
-          <button
-            class="flex-1 rounded bg-accent px-2 py-1.5 font-medium text-white"
-            data-test-id="handoff-css"
-            @click="copy(selected.css, 'CSS')"
-          >
-            {{ ru ? 'Копировать CSS' : 'Copy CSS' }}
-          </button>
-          <button
-            v-for="source in ['react', 'vue'] as const"
-            :key="source"
-            class="rounded border border-border px-2 capitalize hover:bg-accent/10"
-            v-test-id="'handoff-' + source"
-            @click="emit('code', source)"
-          >
-            {{ source }}
-          </button>
-        </div>
-      </div>
-      <details
-        v-if="formats.length"
-        class="shrink-0 border-t border-border p-3"
-        data-test-id="native-code"
-        @toggle="showNative = ($event.target as HTMLDetailsElement).open"
-      >
-        <summary>SwiftUI / Compose / Flutter</summary>
-        <div class="grid gap-2 pt-2">
-          <select v-model="platform" class="bg-panel" aria-label="Platform">
-            <option>SwiftUI</option>
-            <option>Compose</option>
-            <option>Flutter</option>
-          </select>
-          <small>{{
-            ru
-              ? 'Строки и колонки без переноса, однотонная заливка, до 80 слоёв. Без эффектов, обводок, поворотов и подбора шрифтов.'
-              : 'Simple rows, columns and solid fills, up to 80 layers. No effects, strokes, rotation or font matching.'
-          }}</small>
-          <template v-if="snippet">
-            <pre class="max-h-60 select-text overflow-auto whitespace-pre-wrap break-all">{{
-              snippet
-            }}</pre>
-            <button @click="copy(snippet, platform)">
-              {{ ru ? 'Копировать' : 'Copy' }} {{ platform }}
-            </button>
-          </template>
-          <small v-else>{{
-            ru ? 'Выберите более простой видимый слой' : 'Select a simpler visible layer'
-          }}</small>
-        </div>
-      </details>
-      <details
-        v-for="part in selected.sections"
-        :key="part.id"
-        open
-        class="shrink-0 border-t border-border px-3 py-2"
-      >
-        <summary class="cursor-pointer py-1 font-medium">{{ titles[part.id][ru ? 0 : 1] }}</summary>
-        <button
-          v-for="(row, i) in part.properties"
-          :key="i"
-          class="block w-full rounded py-1.5 text-start hover:bg-accent/10"
-          :aria-description="ru ? 'Скопировать значение' : 'Copy value'"
-          @click="copy(row.value, row.key)"
-        >
-          <span class="flex flex-wrap items-center justify-between gap-1.5"
-            ><span class="break-all text-muted">{{ row.key }}</span
-            ><code
-              class="inline-flex min-w-0 items-center gap-1 whitespace-pre-wrap [overflow-wrap:anywhere]"
-              dir="ltr"
-              ><span
-                v-if="row.swatch"
-                class="size-3 shrink-0 rounded-sm border border-border"
-                :style="{ backgroundColor: row.swatch }"
-              />{{ row.value }}</code
-            ></span
-          >
-          <span v-if="row.detail" class="block break-words text-2xs text-muted">{{
-            row.detail
-          }}</span>
-        </button>
-      </details>
-      <div
-        v-if="formats.length"
-        class="flex shrink-0 items-center gap-2 border-t border-border p-3"
-      >
-        <strong class="flex-1">{{ ru ? 'Экспорт' : 'Export' }}</strong>
-        <button
-          v-for="fmt in formats"
-          :key="fmt"
-          class="rounded border border-border px-2 py-1 uppercase hover:bg-accent/10"
-          v-test-id="'handoff-' + fmt"
-          @click="run(fmt, () => store.exportSelection(1, fmt))"
-        >
-          {{ fmt }} ↓
-        </button>
-      </div>
-    </template>
-    <p v-else class="p-3 text-muted">
-      {{ ru ? 'Выберите один слой на холсте' : 'Select one layer on the canvas' }}
-    </p>
   </section>
 </template>

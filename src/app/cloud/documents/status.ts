@@ -34,6 +34,16 @@ export function isCloudBinding(binding: StorageDocumentBinding | null): boolean 
   return binding?.providerId === CLOUD_STORAGE_PROVIDER_ID
 }
 
+// Only trust the server that owns this document, even if Home shows a different workspace.
+export function supportsMeetingTools(binding: StorageDocumentBinding | null): boolean {
+  if (!binding?.profileId || !isCloudBinding(binding) || !findCloudServer(binding.profileId))
+    return false
+  const connection = cloudConnection(binding.profileId)
+  return (
+    connection.state === 'signed-in' && connection.discovery?.capabilities.meetingTools === true
+  )
+}
+
 /** Documents on this device with changes that have not reached this server yet. */
 export async function unsentCloudDocumentCount(serverId: string): Promise<number> {
   const metas = await getLocalCanvasStore().listMetas()

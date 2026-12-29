@@ -20,3 +20,5 @@ export const CLOUD_STORAGE_PROVIDERS: readonly StorageProviderRegistration[] = [
     createAdapter: (runtime) => createCloudStorageAdapter(runtime)
   })
 ]
+
+export { prepareReceipt } from '../documents/receipts'

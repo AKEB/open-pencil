@@ -21,6 +21,7 @@ import { interfaceScalePreference } from '@/app/shell/interface-scale'
 import { animationPreference } from '@/app/shell/motion'
 import { useAppTheme } from '@/app/shell/theme'
 import CredentialSettingsSection from '@/components/settings/credentials/CredentialSettingsSection.vue'
+import AboutSettingsSection from '@/components/settings/general/AboutSettingsSection.vue'
 import AccentColorPicker from '@/components/settings/general/AccentColorPicker.vue'
 import CollaborationNameSection from '@/components/settings/general/CollaborationNameSection.vue'
 import SupportSettingsSection from '@/components/settings/general/SupportSettingsSection.vue'
@@ -213,6 +214,7 @@ const interfaceScaleOptions = computed(() => {
       </SettingsGroup>
     </SettingsSection>
 
+    <AboutSettingsSection />
     <UpdatesSettingsSection />
 
     <CredentialSettingsSection />

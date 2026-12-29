@@ -1,4 +1,12 @@
 {
+  "aboutApp": "À propos",
+  "appName": "Nom de l’application",
+  "appVersion": "Version actuelle",
+  "appBuild": "Compilation",
+  "appPlatform": "Plateforme",
+  "copyAppInfo": "Copier les informations",
+  "updateCheckError": "Impossible de rechercher les mises à jour. Réessayez plus tard.",
+  "corporateDownloads": "Comparez votre version avec la dernière sur la page de téléchargement de votre entreprise.",
   "interfaceScale": "Taille de l’interface",
   "interfaceScaleDescription": "Redimensionne les panneaux, le texte et les commandes sans modifier le zoom du canevas.",
   "mirrorInterface": "Inverser l’interface",

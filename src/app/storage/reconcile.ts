@@ -7,6 +7,17 @@ export type StorageReconciliation = {
   localIdsToPurge: string[]
 }
 
+/** While the server is listing, show unsent edits alongside the last confirmed list.
+ * Index entries alone cannot establish that a previously synced file still exists. */
+export function documentsWhileRefreshing(
+  local: Iterable<LocalCanvasMeta>,
+  previous: readonly StorageDocument[]
+): readonly StorageDocument[] {
+  const pending = Array.from(local).filter((meta) => meta.syncStatus !== 'synced')
+  if (!pending.length) return previous
+  return reconcileStorageDocuments(pending, [...previous]).documents
+}
+
 /**
  * Merge a successful remote listing with pending local work without reviving tombstones, except
  * for a document restored on the server since this device deleted it.

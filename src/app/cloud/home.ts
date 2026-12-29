@@ -5,7 +5,7 @@ import type { WorkspaceSummary } from '@open-pencil/cloud/contract'
 import { useAutoRefresh } from '@open-pencil/vue/shared/refresh'
 
 import { openExternalLink } from '@/app/shell/ui'
-import { IS_CLOUD_SITE } from '@/constants'
+import { IS_CLOUD_SITE, IS_TAURI } from '@/constants'
 
 import { openCloudConnect } from './connect/flow'
 import { cloudServerHost } from './servers/address'
@@ -63,8 +63,8 @@ export function useHomeCloud() {
       }))
     }),
     serverId: computed(() => signedIn.value?.server.id ?? null),
-    // Signing back in goes straight to the server Home shows; without one, choose a server.
-    connect: () => openCloudConnect({ serverId: homeCloudServer.value?.id }),
+    // Desktop also uses this action to switch away from an existing account.
+    connect: () => openCloudConnect({ serverId: IS_TAURI ? undefined : homeCloudServer.value?.id }),
     /** The server's own account pages, in the browser. */
     openAccount: () => {
       const server = signedIn.value?.server

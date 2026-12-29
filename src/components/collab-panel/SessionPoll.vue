@@ -3,14 +3,17 @@ import { useIntervalFn } from '@vueuse/core'
 import { compact } from 'es-toolkit'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 
-import { useLocale } from '@open-pencil/vue/i18n'
+import { useLocale, useMessages } from '@open-pencil/vue/i18n'
 import { useOverlayOpen } from '@open-pencil/vue/lifecycle/overlays'
 
 import { cloudHandoff } from '@/app/cloud/integration'
 import { useEditorStore } from '@/app/editor/active-store'
+import IconButton from '@/components/ui/button/IconButton.vue'
 
 import WorkshopClock from './WorkshopClock.vue'
 import WorkshopMusic from './WorkshopMusic.vue'
+
+const collaboration = useMessages('collaboration')
 const { locale } = useLocale()
 const ru = computed(() => locale.value === 'ru')
 const store = useEditorStore()
@@ -84,23 +87,30 @@ function showPoll() {
 }
 </script>
 <template>
-  <button class="text-xs" data-test-id="session-poll" @click="showPoll">
-    {{ ru ? 'Опрос и таймер' : 'Poll and timer' }}
-  </button>
+  <IconButton
+    :label="collaboration.meetingTools"
+    aria-haspopup="dialog"
+    data-test-id="session-poll"
+    @click="showPoll"
+  >
+    <icon-lucide-users-round class="size-4" aria-hidden="true" />
+  </IconButton>
   <Teleport to="body">
     <dialog
       ref="dialog"
+      :aria-label="collaboration.meetingTools"
       class="m-auto w-96 max-w-full rounded-xl bg-panel p-5 text-sm text-surface backdrop:bg-black/30"
       @close="reset"
       @keydown.stop
     >
       <div class="grid gap-3">
         <header class="flex justify-between">
-          <strong>{{ ru ? 'Опрос команды' : 'Team poll' }}</strong
-          ><button @click="reset">{{ ru ? 'Закрыть' : 'Close' }}</button>
+          <strong>{{ collaboration.meetingTools }}</strong>
+          <button @click="reset">{{ ru ? 'Закрыть' : 'Close' }}</button>
         </header>
         <WorkshopClock v-if="open" :ru="ru" />
         <WorkshopMusic v-if="open" :ru="ru" />
+        <strong>{{ ru ? 'Опрос команды' : 'Team poll' }}</strong>
         <span v-if="failed" role="alert">{{
           ru ? 'Проверьте доступ и параметры опроса.' : 'Check access and poll settings.'
         }}</span>

@@ -24,6 +24,16 @@ const discovery = {
 }
 
 describe('Cloud services contract', () => {
+  test('meeting tools require an explicit server capability', () => {
+    expect(parseCloudDiscovery(discovery).capabilities.meetingTools).toBeUndefined()
+    for (const meetingTools of [false, true]) {
+      const capabilities = { ...discovery.capabilities, meetingTools }
+      expect(parseCloudDiscovery({ ...discovery, capabilities }).capabilities.meetingTools).toBe(
+        meetingTools
+      )
+    }
+  })
+
   test('discovery stays valid without services, so older servers still parse', () => {
     expect(parseCloudDiscovery(discovery).services).toBeUndefined()
   })

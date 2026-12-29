@@ -1,4 +1,12 @@
 {
+  "aboutApp": "Informazioni sull’app",
+  "appName": "Applicazione",
+  "appVersion": "Versione",
+  "appBuild": "Numero di build",
+  "appPlatform": "Piattaforma",
+  "copyAppInfo": "Copia informazioni",
+  "updateCheckError": "Impossibile verificare gli aggiornamenti. Riprova più tardi.",
+  "corporateDownloads": "Confronta la tua versione con quella più recente nella pagina dei download aziendali.",
   "interfaceScale": "Dimensione dell’interfaccia",
   "interfaceScaleDescription": "Ridimensiona pannelli, testo e controlli senza modificare lo zoom della tela.",
   "mirrorInterface": "Rispecchia l’interfaccia",

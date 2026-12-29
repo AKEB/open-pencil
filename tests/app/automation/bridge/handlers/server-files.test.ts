@@ -29,6 +29,18 @@ describe('file paths in a browser go through the MCP server', () => {
     return tab
   }
 
+  test('create_document always prefers an explicit local path over a workspace', async () => {
+    createTab()
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'))
+    await requestThroughServer('create_document', {
+      path: '/root/local.fig',
+      use_home_workspace: true,
+      workspace_id: 'missing'
+    })
+    expect(String(fetch.mock.calls[0][0])).toBe('http://mcp.test/files//root/local.fig')
+    expect(getActiveStore().getStorageBinding()).toBeNull()
+  })
+
   test('saving to a path hands the server a copy, saved as a download is', async () => {
     const tab = dirtyTab()
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'))

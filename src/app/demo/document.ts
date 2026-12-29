@@ -58,7 +58,7 @@ export async function openDemoDocument(
 }
 
 /**
- * Open the tour in a tab of its own, from the welcome dialog or the File menu. If the tour fails
+ * Open the tour in a tab of its own, from the Help menu. If the tour fails
  * to load, its tab closes again unless something was opened or drawn in it meanwhile. Resolves
  * whether the tour opened, which it does not when the tab was used while it loaded.
  */

@@ -1,4 +1,5 @@
 export const menuMessageDefaults = {
+  importFile: 'Import…',
   file: 'File',
   edit: 'Edit',
   view: 'View',

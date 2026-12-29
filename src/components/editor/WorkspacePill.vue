@@ -34,6 +34,7 @@ const editor = useMessages('editor')
   >
     <BrandMark variant="app-icon" :appearance="resolvedAppTheme" class="size-6" />
     <span data-test-id="editor-document-name" class="text-xs text-surface">{{ documentName }}</span>
+    <slot />
     <IconButton
       v-if="mode === 'collapsed'"
       :label="editor.showUI({ shortcut })"

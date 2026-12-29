@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { tv } from 'tailwind-variants'
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 
 import { useMessages } from '@open-pencil/vue/i18n'
 
@@ -27,22 +27,14 @@ import AISetupWelcome from './AISetupWelcome.vue'
 
 const {
   entry,
-  offersTour = true,
-  tourOpening = false,
-  tourFailed = false,
   agentsAvailable = canRunHostProcesses(),
   subscriptionsAvailable = isTauri()
 } = defineProps<{
   entry: AISetupEntry
-  offersTour?: boolean
-  /** The tour is loading after the person chose it. */
-  tourOpening?: boolean
-  /** The tour could not be opened; the person can try again. */
-  tourFailed?: boolean
   agentsAvailable?: boolean
   subscriptionsAvailable?: boolean
 }>()
-const emit = defineEmits<{ close: []; advanced: []; tour: [] }>()
+const emit = defineEmits<{ close: []; advanced: [] }>()
 const ai = useMessages('ai')
 const common = useMessages('common')
 const styles = tv(theme)()
@@ -63,9 +55,14 @@ const {
 } = onboarding
 const { isRecommended } = roles
 const phase = ref<'welcome' | 'wizard' | 'saved'>(entry === 'welcome' ? 'welcome' : 'wizard')
-// The welcome opens before sign-in, and signing in to Cloud sets AI up while it shows.
-const cloudReady = computed(
-  () => designModelConnection.value?.providerID === OPENPENCIL_AI_PROVIDER
+// A Cloud sign-in can finish during the welcome. Leave an in-progress wizard alone.
+watch(
+  () =>
+    phase.value === 'welcome' && designModelConnection.value?.providerID === OPENPENCIL_AI_PROVIDER,
+  (ready) => {
+    if (ready) emit('close')
+  },
+  { immediate: true }
 )
 
 const goals = computed(() => [
@@ -136,14 +133,7 @@ async function finish(): Promise<void> {
 
   <AppDialogBody>
     <div :class="styles.body()" :data-ai-setup-step="phase === 'wizard' ? step : phase">
-      <AISetupWelcome
-        v-if="phase === 'welcome'"
-        :offers-tour="offersTour"
-        :tour-opening="tourOpening"
-        :tour-failed="tourFailed"
-        :cloud-ready="cloudReady"
-        @tour="emit('tour')"
-      />
+      <AISetupWelcome v-if="phase === 'welcome'" />
 
       <template v-else-if="phase === 'saved'">
         <AISetupReview :plan="plan" />
@@ -246,17 +236,12 @@ async function finish(): Promise<void> {
     </div>
   </AppDialogBody>
 
-  <AppDialogFooter>
+  <AppDialogFooter :ui="phase === 'welcome' ? { footer: 'flex-wrap' } : undefined">
     <template v-if="phase === 'welcome'">
-      <AppButton v-if="cloudReady" color="primary" variant="solid" @click="emit('close')">
-        {{ ai.aiSetupSkip }}
+      <AppButton variant="outline" @click="emit('close')">{{ ai.aiSetupSkip }}</AppButton>
+      <AppButton color="primary" variant="solid" @click="phase = 'wizard'">
+        {{ ai.aiSetupStart }}
       </AppButton>
-      <template v-else>
-        <AppButton variant="outline" @click="emit('close')">{{ ai.aiSetupSkip }}</AppButton>
-        <AppButton color="primary" variant="solid" @click="phase = 'wizard'">
-          {{ ai.aiSetupStart }}
-        </AppButton>
-      </template>
     </template>
     <template v-else-if="phase === 'saved'">
       <AppButton color="primary" variant="solid" @click="emit('close')">

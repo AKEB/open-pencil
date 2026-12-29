@@ -4,6 +4,8 @@ import { computed, ref } from 'vue'
 
 import { IS_BROWSER } from '@open-pencil/core/constants'
 
+import { recentFilesAvailable } from '@/app/recent-files/preferences'
+
 const homeLocationSchema = v.variant('kind', [
   v.object({ kind: v.literal('recent') }),
   v.object({ kind: v.literal('storage') }),
@@ -38,3 +40,8 @@ export const homeLocation = computed<HomeLocation>({
 
 /** Whether the person picked a place on Home, rather than Home showing its default. */
 export const homeLocationChosen = computed(() => v.is(homeLocationSchema, stored.value))
+
+/** Without a selection, Home opens the first workspace only where Recent is unavailable. */
+export function homeDefaultsToWorkspace(): boolean {
+  return !homeLocationChosen.value && !recentFilesAvailable()
+}

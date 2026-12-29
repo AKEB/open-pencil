@@ -33,10 +33,15 @@ export {
 } from '../ai/access'
 export { fetchOfficialTour } from '../community/tour'
 export { cloudDocumentAddress } from '../documents/link'
-export { isCloudBinding } from '../documents/status'
+export { isCloudBinding, supportsMeetingTools } from '../documents/status'
 export { saveDocument } from '../drafts/save'
 export { openCloudShare } from '../sharing/dialog'
-export { cloudSaveDestinations, cloudUploadFailure, signInToSaveTo } from '../documents/save'
+export {
+  cloudWorkspaceForCreation,
+  cloudSaveDestinations,
+  cloudUploadFailure,
+  signInToSaveTo
+} from '../documents/save'
 export { useHomeCloud } from '../home'
 export { officialCloudSignedIn } from '../servers/official'
 export { openingCloudLink } from '../sessions/startup'
@@ -69,9 +74,9 @@ export function startCloud(options: {
         : homeCloudServer.value?.id
     const serverId = IS_CLOUD_SITE
       ? cloudServers.value.find((entry) => isCloudSiteServer(entry.id))?.id
-      : (IS_TAURI
+      : IS_TAURI
         ? desktopServer
-        : null)
+        : null
     const connection = serverId ? cloudConnection(serverId) : null
     siteProfile.value = connection?.state === 'signed-in' ? connection.account : null
   })

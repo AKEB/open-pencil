@@ -1,6 +1,15 @@
 import { params } from '@nanostores/i18n'
 
 export const settingsMessageDefaults = {
+  aboutApp: 'About',
+  appName: 'Application',
+  appVersion: 'Version',
+  appBuild: 'Build',
+  appPlatform: 'Platform',
+  copyAppInfo: 'Copy information',
+  updateCheckError: 'Could not check for updates. Try again later.',
+  corporateDownloads:
+    'Compare your version with the latest release on the corporate downloads page.',
   appearance: 'Appearance',
   interfaceScale: 'Interface size',
   interfaceScaleDescription: 'Scale panels, text, and controls without changing canvas zoom.',

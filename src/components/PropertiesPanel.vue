@@ -87,6 +87,11 @@ const modes = computed(() =>
     ? (['design', 'prototype', 'inspect'] as const)
     : (['design', 'prototype'] as const)
 )
+const modeLabels = computed(() => ({
+  design: panels.value.design,
+  prototype: locale.value === 'ru' ? 'Прототип' : 'Prototype',
+  inspect: locale.value === 'ru' ? 'Разработка' : 'Dev Mode'
+}))
 const inspecting = computed(() => handoffProfile(store.state).inspecting)
 const designFile = computed(() => handoffProfile(store.state).design)
 function chooseMode(mode: 'design' | 'inspect' | 'prototype') {
@@ -152,10 +157,10 @@ const problemCount = computed(() => {
                 ? mode === 'prototype'
                 : mode === 'design'
           "
-          class="flex-1 rounded px-1 py-1.5 font-medium hover:bg-accent/10 aria-pressed:bg-accent/15 aria-pressed:text-accent"
+          class="min-w-0 flex-auto rounded px-0.5 py-1.5 font-medium hover:bg-accent/10 aria-pressed:bg-accent/15 aria-pressed:text-accent"
           @click="chooseMode(mode)"
         >
-          {{ mode === 'inspect' ? 'Dev Mode' : mode === 'prototype' ? 'Prototype' : panels.design }}
+          {{ modeLabels[mode] }}
         </button>
       </div>
       <TabsList v-if="activeTab !== 'prototype'" :class="tabStyles.list()">
@@ -164,7 +169,7 @@ const problemCount = computed(() => {
           data-test-id="properties-tab-design"
           :class="tabStyles.trigger()"
         >
-          {{ inspecting ? 'Inspect' : panels.design }}
+          {{ inspecting ? (locale === 'ru' ? 'Свойства' : 'Inspect') : panels.design }}
         </TabsTrigger>
         <TabsTrigger
           v-if="!disabled"

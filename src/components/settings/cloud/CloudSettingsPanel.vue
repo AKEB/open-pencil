@@ -18,6 +18,7 @@ import IconButton from '@/components/ui/button/IconButton.vue'
 import AppActionRow from '@/components/ui/list/AppActionRow.vue'
 import AppDropdownMenuRoot from '@/components/ui/menu/AppDropdownMenuRoot.vue'
 import { menu } from '@/components/ui/menu/menu'
+import { IS_TAURI, MY_GAMES_CLOUD } from '@/constants'
 
 import type { CloudServerEntry } from './types'
 import { cloudServers } from './ui'
@@ -32,7 +33,7 @@ const { servers, listed = true } = defineProps<{
   listed?: boolean
 }>()
 const emit = defineEmits<{
-  connect: [kind?: 'official' | 'self-hosted']
+  connect: [kind?: 'official' | 'self-hosted' | 'mygames']
   signIn: [id: string]
   manageAccount: [id: string]
   reviewTerms: [id: string]
@@ -53,7 +54,11 @@ const hasSession = (server: CloudServerEntry) =>
 const menuUI = menu()
 const t = useMessages('cloud/editor')
 const title = (server: CloudServerEntry) =>
-  server.kind === 'official' ? t.value.productName : server.host
+  IS_TAURI && server.host === MY_GAMES_CLOUD.host
+    ? MY_GAMES_CLOUD.name
+    : server.kind === 'official'
+      ? t.value.productName
+      : server.host
 </script>
 
 <template>
@@ -67,7 +72,7 @@ const title = (server: CloudServerEntry) =>
         <AppButton
           size="sm"
           variant="outline"
-          @click="emit('connect', listed ? undefined : 'self-hosted')"
+          @click="emit('connect', IS_TAURI || listed ? undefined : 'self-hosted')"
         >
           <template #leading><icon-lucide-plus class="size-3.5" /></template>
           {{ t.settingsConnectServer }}
@@ -77,13 +82,15 @@ const title = (server: CloudServerEntry) =>
       <!-- A campaign's note, such as what OpenPencil Cloud offers, for an install signed out. -->
       <slot name="campaign" />
       <div v-if="!servers.length" :class="ui.choices()">
-        <slot v-if="!listed" name="hosted" />
-        <AppActionRow v-else @click="emit('connect', 'official')">
+        <slot v-if="!IS_TAURI && !listed" name="hosted" />
+        <AppActionRow v-else @click="emit('connect', IS_TAURI ? 'mygames' : 'official')">
           <template #leading>
             <span :class="ui.choiceIcon()"><icon-lucide-cloud class="size-4" /></span>
           </template>
-          {{ t.productName }}
-          <template #description>{{ t.settingsOfficialDescription }}</template>
+          {{ IS_TAURI ? MY_GAMES_CLOUD.name : t.productName }}
+          <template #description>{{
+            IS_TAURI ? MY_GAMES_CLOUD.host : t.settingsOfficialDescription
+          }}</template>
           <template #trailing
             ><icon-lucide-chevron-right data-direction="reading" class="size-3.5"
           /></template>
@@ -92,7 +99,7 @@ const title = (server: CloudServerEntry) =>
           <template #leading>
             <span :class="ui.choiceIcon()"><icon-lucide-server class="size-4" /></span>
           </template>
-          {{ t.selfHostedLabel }}
+          {{ IS_TAURI ? t.homeConnectAnotherServer : t.selfHostedLabel }}
           <template #description>{{ t.settingsSelfHostedDescription }}</template>
           <template #trailing
             ><icon-lucide-chevron-right data-direction="reading" class="size-3.5"

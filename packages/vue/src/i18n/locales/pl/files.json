@@ -1,4 +1,9 @@
 {
+  "figPageChoice": "Wybierz strony",
+  "figClearSelection": "Odznacz wszystko",
+  "figImportPages": "Importuj strony",
+  "figPageHint": "Częściowy import tworzy osobną kopię z komponentami używanymi na wybranych stronach.",
+  "chooseImportWorkspace": "Na stronie głównej wybierz prywatny obszar roboczy z prawem do edycji, a następnie wybierz Importuj.",
   "unsavedChanges": "Niezapisane zmiany",
   "saveBeforeClosing": "Zapisać zmiany w „{name}”?",
   "saveBeforeClosingDescription": "Jeśli zamkniesz dokument bez zapisywania, zmiany zostaną utracone.",

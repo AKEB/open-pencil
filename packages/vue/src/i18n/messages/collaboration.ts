@@ -1,6 +1,7 @@
 import { params } from '@nanostores/i18n'
 
 export const collaborationMessageDefaults = {
+  meetingTools: 'Meeting tools',
   inThisRoom: 'In this room',
   onThisPage: 'On this page',
   yourName: 'Your name',

@@ -1,4 +1,12 @@
 {
+  "aboutApp": "アプリについて",
+  "appName": "アプリ",
+  "appVersion": "バージョン",
+  "appBuild": "ビルド",
+  "appPlatform": "プラットフォーム",
+  "copyAppInfo": "情報をコピー",
+  "updateCheckError": "アップデートを確認できませんでした。後でもう一度お試しください。",
+  "corporateDownloads": "社内ダウンロードページで最新バージョンと比較してください。",
   "interfaceScale": "インターフェースのサイズ",
   "interfaceScaleDescription": "キャンバスのズームを変更せずに、パネル、テキスト、コントロールのサイズを調整します。",
   "mirrorInterface": "インターフェースを反転",

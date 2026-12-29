@@ -1,7 +1,7 @@
 import type { CloudAuthFailure } from '@open-pencil/cloud/client'
 import type { CloudSocialProvider } from '@open-pencil/cloud/contract'
 
-export type CloudServerKind = 'official' | 'self-hosted'
+export type CloudServerKind = 'official' | 'self-hosted' | 'mygames'
 
 export type CloudSignInMethod = CloudSocialProvider | 'email' | 'sso'
 

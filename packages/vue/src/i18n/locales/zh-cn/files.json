@@ -1,4 +1,9 @@
 {
+  "figPageChoice": "选择页面",
+  "figClearSelection": "取消全选",
+  "figImportPages": "导入页面",
+  "figPageHint": "部分导入时会创建独立副本，并保留所选页面使用的组件。",
+  "chooseImportWorkspace": "请在主页选择有编辑权限的非公开工作区，然后点击“导入”。",
   "unsavedChanges": "未保存的更改",
   "saveBeforeClosing": "保存对“{name}”的更改吗？",
   "saveBeforeClosingDescription": "如果不保存就关闭，更改将丢失。",

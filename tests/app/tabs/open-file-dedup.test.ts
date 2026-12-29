@@ -27,6 +27,8 @@ import {
   type Tab
 } from '@/app/tabs'
 import { fileIdentitiesMatch, findTabByFileIdentity } from '@/app/tabs/open/identity'
+import { restoreRecoverable } from '@/app/tabs/recovery'
+
 function setupGlobals() {
   Reflect.defineProperty(globalThis, 'window', {
     value: {
@@ -245,6 +247,45 @@ describe('openFileInNewTab deduplication', () => {
     expect(getActiveStore()).toBe(home.store)
     expect(await getRecoveryStore().read('broken')).not.toBeNull()
     resetRecoveryStoreForTests()
+  })
+
+  test('closing a restoring tab cancels quietly and leaves the copy available to retry', async () => {
+    resetRecoveryStoreForTests(createMemoryRecoveryStore())
+    try {
+      await getRecoveryStore().write({
+        id: 'interrupted',
+        sessionId: 'previous',
+        documentName: 'Draft',
+        figBytes: new Uint8Array([1])
+      })
+      const home = createHomeTab()
+      const started = Promise.withResolvers<undefined>()
+      const read = Promise.withResolvers<SceneGraph>()
+      ;(figModule.readFigFile as ReturnType<typeof vi.fn>).mockImplementationOnce(() => {
+        started.resolve(undefined)
+        return read.promise
+      })
+      const restoring = restoreRecoverable('interrupted')
+      await started.promise
+      const tab = expectDefined(
+        getTabsSnapshot().find((entry) => entry.store === getActiveStore()),
+        'restoring tab'
+      )
+      await closeTab(tab.id)
+      read.reject(new DOMException('The operation was aborted.', 'AbortError'))
+      await restoring
+      expect(getTabsSnapshot()).not.toContain(tab)
+      switchTab(home.id)
+      expect(await getRecoveryStore().read('interrupted')).not.toBeNull()
+
+      const failure = new DOMException('Storage transaction aborted', 'AbortError')
+      ;(figModule.readFigFile as ReturnType<typeof vi.fn>).mockRejectedValueOnce(failure)
+      await expect(restoreRecoverable('interrupted')).rejects.toBe(failure)
+      await settleFileOpen(restoreRecoverable('interrupted'))
+      expect(getActiveStore().getRecoveryId()).toBe('interrupted')
+    } finally {
+      resetRecoveryStoreForTests()
+    }
   })
 
   test('opens a file beside a restored Untitled copy, never over it', async () => {

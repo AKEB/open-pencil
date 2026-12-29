@@ -7,6 +7,8 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { isField, parseRows } from '@/app/editor/handoff/fields'
 import { field } from '@/app/editor/handoff/measure'
 import { orderSource } from '@/app/editor/handoff/order-source'
+
+import PrototypeFile from './PrototypeFile.vue'
 const { id, ru } = defineProps<{ id: string; ru: boolean }>()
 const store = useEditorStore()
 const text = ref('')
@@ -104,8 +106,9 @@ function save(remove = false) {
     <summary>{{ ru ? 'Таблица с поиском' : 'Filterable table' }}</summary>
     <label
       >{{ ru ? 'Обновить из JSON' : 'Refresh from JSON'
-      }}<input type="file" accept=".json" class="w-full" @change="source"
-    /></label>
+      }}<PrototypeFile :ru="ru"
+        ><input type="file" accept=".json" class="w-full" @change="source" /></PrototypeFile
+    ></label>
     <code class="block break-all">{{
       '{"columns":["id","total"],"items":[{"id":"A","total":30}]}'
     }}</code>
@@ -157,7 +160,7 @@ function save(remove = false) {
     <small v-if="!slotsValid" role="alert">{{
       ru ? 'Нужны свободные номера до 32.' : 'All columns must fit within fields 1–32.'
     }}</small>
-    <div class="flex gap-2">
+    <div class="flex flex-wrap gap-2">
       <button :disabled="!valid || !slotsValid" @click="save()">
         {{ ru ? 'Применить таблицу' : 'Apply table' }}
       </button>

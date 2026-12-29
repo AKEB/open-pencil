@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import type { StorageDocument } from '@/app/integrations/storage'
 import type { LocalCanvasMeta } from '@/app/storage/local-store'
-import { reconcileStorageDocuments } from '@/app/storage/reconcile'
+import { documentsWhileRefreshing, reconcileStorageDocuments } from '@/app/storage/reconcile'
 
 function localMeta(
   id: string,
@@ -35,6 +35,25 @@ function remoteDocument(id: string): StorageDocument {
 }
 
 describe('storage workspace reconciliation', () => {
+  test('shows an unsent import before the first listing, without reviving deleted or stale files', () => {
+    const local = [
+      localMeta('new', 'pending'),
+      localMeta('stale', 'synced'),
+      localMeta('deleted', 'pending', true)
+    ]
+    expect(documentsWhileRefreshing(local, []).map((doc) => doc.id)).toEqual(['new'])
+  })
+
+  test('shows edits once and keeps other listed files during refresh', () => {
+    const previous = [remoteDocument('edited'), remoteDocument('deleted'), remoteDocument('other')]
+    const local = [localMeta('edited', 'pending'), localMeta('deleted', 'pending', true)]
+    expect(documentsWhileRefreshing(local, previous).map((doc) => doc.name)).toEqual([
+      'Local edited',
+      'Remote other'
+    ])
+    expect(documentsWhileRefreshing([], previous)).toBe(previous)
+  })
+
   test('keeps pending local metadata ahead of the remote listing', () => {
     const result = reconcileStorageDocuments(
       [localMeta('pending', 'pending')],

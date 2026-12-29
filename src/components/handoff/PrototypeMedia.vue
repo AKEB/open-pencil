@@ -9,6 +9,7 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { mediaClip, mediaEntry } from '@/app/editor/handoff/media'
 
 import BranchEditor from './BranchEditor.vue'
+import PrototypeFile from './PrototypeFile.vue'
 const {
   id: inputId,
   ru,
@@ -89,12 +90,13 @@ function load(e: Event) {
           ? 'До 1 МиБ в файле. Только для плеера редактора.'
           : 'Up to 1 MiB embedded in the file. Editor playback only.'
       }}</small>
-      <input
-        type="file"
-        class="min-w-0"
-        accept="video/mp4,video/webm,audio/mpeg,audio/wav,audio/ogg"
-        @change="load"
-      />
+      <PrototypeFile :ru="ru"
+        ><input
+          type="file"
+          class="min-w-0"
+          accept="video/mp4,video/webm,audio/mpeg,audio/wav,audio/ogg"
+          @change="load"
+      /></PrototypeFile>
       <select
         v-model="target"
         :aria-label="ru ? 'Переход' : 'Destination'"
@@ -128,7 +130,7 @@ function load(e: Event) {
           maxlength="16384"
           rows="3"
           class="w-full"
-          placeholder="0 2 Welcome&#10;2 4 Next step"
+          :placeholder="ru ? '0 2 Приветствие\n2 4 Следующий шаг' : '0 2 Welcome\n2 4 Next step'"
         />
       </label>
       <label
