@@ -2,6 +2,23 @@ import { createServer } from 'node:http'
 
 import { getRequestListener } from '@hono/node-server'
 
+// Hono's bodyLimit reconstructs requests of unknown length with the native Request
+// constructor. Node cannot use the adapter's lazy Request wrapper as its input.
+function streamingRequest(request: Request): Request {
+  const { method, headers } = request
+  if (headers.has('content-length') && !headers.has('transfer-encoding')) return request
+  if (!request.body || method === 'TRACE') return request
+
+  const init = {
+    method,
+    headers,
+    signal: request.signal,
+    body: request.body,
+    duplex: 'half' as const
+  }
+  return new Request(request.url, init)
+}
+
 /** Serves a fetch handler over Node HTTP and resolves once the port is bound. */
 export async function listen(
   fetch: (request: Request) => Promise<Response>,
@@ -9,7 +26,9 @@ export async function listen(
   hostname: string
 ) {
   // Other servers may share this process and require native Fetch responses.
-  const listener = getRequestListener(fetch, { overrideGlobalObjects: false })
+  const listener = getRequestListener((request) => fetch(streamingRequest(request)), {
+    overrideGlobalObjects: false
+  })
   const server = createServer((request, response) => {
     void listener(request, response)
   })
