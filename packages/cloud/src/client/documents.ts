@@ -9,6 +9,7 @@ import type {
   DocumentSummary,
   SharedDocument,
   TrashedDocument,
+  RetryDeleteInput,
   UpdateDocumentInput
 } from '#cloud/contract'
 
@@ -52,6 +53,9 @@ export function createDocumentRequests(
     /** Sets a document's description, or with null clears it. */
     async updateDocument(documentId: string, input: UpdateDocumentInput): Promise<void> {
       await contract.update({ params: { documentId }, body: input })
+    },
+    async retryDeleteDocument(documentId: string, body: RetryDeleteInput): Promise<void> {
+      await contract.retryDelete({ params: { documentId }, body })
     },
     async deleteDocument(documentId: string): Promise<void> {
       await contract.remove({ params: { documentId } })

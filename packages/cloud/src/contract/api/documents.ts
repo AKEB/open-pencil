@@ -15,6 +15,7 @@ import {
   objectUploadSchema,
   requestImageLinksSchema,
   requestImageUploadsSchema,
+  retryDeleteSchema,
   sharedDocumentSchema,
   trashSchema,
   updateDocumentSchema,
@@ -55,6 +56,9 @@ export const documentsContract = {
   update: route
     .meta(at('PATCH', '/documents/{documentId}', { successStatus: 204 }))
     .input(v.object({ params: documentParamsSchema, body: updateDocumentSchema })),
+  retryDelete: route
+    .meta(at('POST', '/documents/{documentId}/retry-delete', { successStatus: 204 }))
+    .input(v.object({ params: documentParamsSchema, body: retryDeleteSchema })),
   remove: route
     .meta(at('DELETE', '/documents/{documentId}', { successStatus: 204 }))
     .input(v.object({ params: documentParamsSchema })),

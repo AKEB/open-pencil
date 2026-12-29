@@ -12,6 +12,7 @@ import {
   type LocalCanvasStore
 } from '@/app/storage/local-store'
 import { reconcileStorageDocuments } from '@/app/storage/reconcile'
+import { retryParkedDeletes } from '@/app/storage/sync/retry-deletes'
 import { onStorageWorkspaceEvent } from '@/app/storage/workspace/events'
 
 export type StorageWorkspaceSnapshot = {
@@ -83,7 +84,11 @@ export function createStorageWorkspaceSource(
 
       let remote: StorageDocument[]
       try {
-        remote = await createStorageAdapter(requested).listDocuments()
+        const adapter = createStorageAdapter(requested)
+        remote = await adapter.listDocuments()
+        if (isCurrent(requested) && adapter.retryDeleteDocument) {
+          remote = await retryParkedDeletes(localStore, local, remote, adapter.retryDeleteDocument)
+        }
       } catch (error) {
         // Out of reach or signed out: this device's copies still show, beside the error.
         if (isCurrent(requested)) onSnapshot({ documents: localDocuments, configured })

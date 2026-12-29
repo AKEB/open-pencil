@@ -162,6 +162,13 @@ export type CreateDocumentRequest = v.InferInput<typeof createDocumentSchema>
 /** The longest description a document keeps: a few sentences, as a search result shows. */
 export const CLOUD_DOCUMENT_DESCRIPTION_MAX_LENGTH = 500
 
+export const retryDeleteSchema = v.object({
+  workspaceId: v.pipe(v.string(), v.uuid()),
+  revision: v.pipe(v.string(), v.uuid()),
+  requestedAt: v.pipe(v.string(), v.isoTimestamp())
+})
+export type RetryDeleteInput = v.InferOutput<typeof retryDeleteSchema>
+
 /** What an editor may change about a document besides its file: its description, or null for none. */
 export const updateDocumentSchema = v.object({
   description: v.nullable(

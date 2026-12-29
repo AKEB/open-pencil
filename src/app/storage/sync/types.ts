@@ -1,5 +1,7 @@
 import { randomHex } from '@open-pencil/std/random'
 
+export const MAX_SYNC_ATTEMPTS = 8
+
 export type OutboxJobType = 'putCanvas' | 'deleteCanvas'
 
 export type OutboxJob = {

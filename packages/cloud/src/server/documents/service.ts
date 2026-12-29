@@ -3,6 +3,7 @@ import type {
   DocumentDownload,
   DocumentSummary,
   SharedDocument,
+  RetryDeleteInput,
   UpdateDocumentInput
 } from '#cloud/contract'
 import { workspaceRoleCan } from '#cloud/server/auth/access-control'
@@ -14,7 +15,11 @@ import {
   canEditDocument,
   resolveDocumentAccess
 } from '#cloud/server/documents/access'
-import { DocumentForbiddenError, DocumentNotFoundError } from '#cloud/server/documents/errors'
+import {
+  DocumentConflictError,
+  DocumentForbiddenError,
+  DocumentNotFoundError
+} from '#cloud/server/documents/errors'
 import {
   createDocumentImages,
   currentImageUsage,
@@ -220,18 +225,28 @@ export function createDocumentService(
         .execute()
     },
 
-    async remove(userId: string, documentId: string): Promise<void> {
+    async remove(userId: string, documentId: string, retry?: RetryDeleteInput): Promise<void> {
       const access = await resolveDocumentAccess(database, userId, documentId)
       if (!access) throw new DocumentNotFoundError()
       if (!canEditDocument(access) || !(await canDeleteDocument(database, userId, documentId))) {
         throw new DocumentForbiddenError()
       }
-      await database
+      let removal = database
         .updateTable('document')
         .set({ deletedAt: new Date(), deletedBy: userId })
         .where('id', '=', documentId)
         .where('deletedAt', 'is', null)
-        .execute()
+      if (retry) {
+        // Legacy jobs carry no actor. Only replay the creator's own unchanged document.
+        // Restoring from Trash advances updatedAt even when the revision stays the same.
+        removal = removal
+          .where('createdBy', '=', userId)
+          .where('workspaceId', '=', retry.workspaceId)
+          .where('currentRevisionId', '=', retry.revision)
+          .where('updatedAt', '<', new Date(retry.requestedAt))
+      }
+      const result = await removal.executeTakeFirst()
+      if (retry && result.numUpdatedRows === 0n) throw new DocumentConflictError()
     },
 
     async create(

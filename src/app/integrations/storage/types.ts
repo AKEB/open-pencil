@@ -116,6 +116,8 @@ export interface StorageAdapter {
     options?: StoragePutOptions
   ): Promise<StoragePutResult>
   deleteDocument(id: string): Promise<void>
+  /** Never fall back to an unconditional delete when replaying an old request. */
+  retryDeleteDocument?(id: string, revision: string, requestedAt: string): Promise<void>
   getDocumentMetadata?(id: string): Promise<StorageDocumentMetadata | null>
   getUsage(): Promise<StorageUsage>
   getThumbnail?(id: string): Promise<Uint8Array | null>

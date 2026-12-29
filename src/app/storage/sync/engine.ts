@@ -20,10 +20,8 @@ import { getLocalCanvasStore } from '@/app/storage/local-store'
 import { getOutbox } from '@/app/storage/sync/outbox'
 import { setUploadProgress } from '@/app/storage/sync/progress'
 import { setPendingSyncCount, setSyncUI } from '@/app/storage/sync/status'
-import { PARKED_ATTEMPT_AT, type OutboxJob } from '@/app/storage/sync/types'
+import { MAX_SYNC_ATTEMPTS, PARKED_ATTEMPT_AT, type OutboxJob } from '@/app/storage/sync/types'
 import { emitStorageWorkspaceEvent } from '@/app/storage/workspace/events'
-
-const MAX_ATTEMPTS = 8
 
 let pumping = false
 let wakeTimer: ReturnType<typeof setTimeout> | null = null
@@ -199,7 +197,7 @@ async function pumpOnce(): Promise<void> {
     }
 
     const attempts = job.attempts + 1
-    const permanent = isPermanentError(error) || attempts >= MAX_ATTEMPTS
+    const permanent = isPermanentError(error) || attempts >= MAX_SYNC_ATTEMPTS
     console.warn('[Storage sync] job failed:', job.type, job.canvasId, message)
 
     if (permanent) {

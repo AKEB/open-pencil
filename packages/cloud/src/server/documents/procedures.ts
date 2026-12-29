@@ -69,6 +69,9 @@ export function createDocumentProcedures(service: DocumentService) {
     update: documents.update.handler(async ({ context, input }) => {
       await service.update(context.actor.userId, input.params.documentId, input.body)
     }),
+    retryDelete: documents.retryDelete.handler(async ({ context, input }) => {
+      await service.remove(context.actor.userId, input.params.documentId, input.body)
+    }),
     remove: documents.remove.handler(async ({ context, input }) => {
       await service.remove(context.actor.userId, input.params.documentId)
     }),

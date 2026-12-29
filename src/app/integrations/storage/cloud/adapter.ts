@@ -165,6 +165,12 @@ export function createCloudStorageAdapter(
       })
     },
 
+    async retryDeleteDocument(id, revision, requestedAt) {
+      await (
+        await client()
+      ).retryDeleteDocument(id, { workspaceId: workspaceId(), revision, requestedAt })
+    },
+
     async deleteDocument(id) {
       // Already gone, deleted by someone else or by a try whose answer was lost, is deleted.
       await (await client()).deleteDocument(id).catch((error: unknown) => {

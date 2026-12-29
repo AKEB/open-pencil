@@ -162,6 +162,7 @@ export {
   trashedDocumentSchema,
   type TrashedDocument,
   updateDocumentSchema,
+  type RetryDeleteInput,
   type UpdateDocumentInput,
   workspaceUsageSchema,
   isCloudChecksum,
