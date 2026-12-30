@@ -48,7 +48,7 @@ function matchesUpload(
 /** Only an identical direct successor can acknowledge a save from a stale base.
  * The offer knows only the file. Verify the full manifest again under the document lock.
  */
-async function matchingSuccessor(
+async function matchingSnapshot(
   db: Kysely<CloudDatabase>,
   documentId: string,
   head: string | null,
@@ -70,7 +70,12 @@ async function matchingSuccessor(
     .where('r.id', '=', head)
     .where('r.documentId', '=', documentId)
     .executeTakeFirst()
-  if (current && current.parentRevisionId === base && matchesUpload(file, current)) return current
+  if (
+    current &&
+    (head === base || current.parentRevisionId === base) &&
+    matchesUpload(file, current)
+  )
+    return current
 }
 
 /**
@@ -154,14 +159,17 @@ export function createDocumentUploads(
     if (lockedUpload.status !== 'finalizing') throw new UploadInvalidError()
     const document = await transaction
       .selectFrom('document')
-      .select(['currentRevisionId', 'name', 'kind'])
+      .select(['currentRevisionId', 'name', 'kind', 'collaborationFormat'])
       .where('id', '=', upload.documentId)
       .forUpdate()
       .executeTakeFirstOrThrow()
     const head = document.currentRevisionId
-    const concurrent = head !== upload.baseRevisionId
-    if (concurrent) {
-      const current = await matchingSuccessor(
+    const stale = head !== upload.baseRevisionId
+    // Reopening a live room can flush the exact same snapshot again. Advancing
+    // the head for that no-op would make other editors' next real edit stale.
+    let duplicate = false
+    if (head && (stale || document.collaborationFormat > 0)) {
+      const current = await matchingSnapshot(
         transaction,
         upload.documentId,
         head,
@@ -169,26 +177,26 @@ export function createDocumentUploads(
         stored
       )
       if (
-        !head ||
-        !current ||
-        (name !== undefined && name !== document.name) ||
-        (kind !== undefined && kind !== document.kind) ||
-        current.coverChecksum !== (cover ?? null) ||
-        !isEqual(current.statuses, statuses ?? null)
-      )
-        throw new DocumentConflictError()
-      const attached = await transaction
-        .selectFrom('revisionImage')
-        .select(['name', 'checksum'])
-        .where('revisionId', '=', head)
-        .execute()
-      const expected = new Map(attached.map((image) => [image.name, image.checksum]))
-      if (revisionImages.length !== expected.size) throw new DocumentConflictError()
-      for (const image of revisionImages) {
-        if (expected.get(image.name) !== image.checksum) throw new DocumentConflictError()
-        expected.delete(image.name)
+        current &&
+        (name === undefined || name === document.name) &&
+        (kind === undefined || kind === document.kind) &&
+        current.coverChecksum === (cover ?? null) &&
+        isEqual(current.statuses, statuses ?? null)
+      ) {
+        const attached = await transaction
+          .selectFrom('revisionImage')
+          .select(['name', 'checksum'])
+          .where('revisionId', '=', head)
+          .execute()
+        const expected = new Map(attached.map((image) => [image.name, image.checksum]))
+        duplicate =
+          revisionImages.length === expected.size &&
+          revisionImages.every(
+            (image) => expected.get(image.name) === image.checksum && expected.delete(image.name)
+          )
       }
     }
+    if (stale && !duplicate) throw new DocumentConflictError()
     await transaction
       .insertInto('storageObject')
       .values({
@@ -199,7 +207,7 @@ export function createDocumentUploads(
         contentType: stored.contentType
       })
       .execute()
-    if (concurrent) {
+    if (duplicate) {
       // Like duplicate image uploads, leave the unreferenced object for normal GC.
       // No second revision, usage charge, history entry or webhook.
       await transaction
@@ -521,7 +529,7 @@ export function createDocumentUploads(
       )
       if (
         document.currentRevisionId !== input.baseRevisionId &&
-        !(await matchingSuccessor(
+        !(await matchingSnapshot(
           database,
           documentId,
           document.currentRevisionId,

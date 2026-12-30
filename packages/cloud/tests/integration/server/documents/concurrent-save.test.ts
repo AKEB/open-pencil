@@ -27,10 +27,10 @@ test('concurrent identical saves acknowledge a single revision without hiding di
       checksum,
       contentType: 'application/octet-stream' as const
     }
-    const offer = async (hash = checksum) => {
+    const offer = async (hash = checksum, base = baseRevisionId) => {
       const { id } = await c.api.documents.createUpload({
         params: { documentId: c.documentId },
-        body: { ...file, baseRevisionId, checksum: hash }
+        body: { ...file, baseRevisionId: base, checksum: hash }
       })
       const row = await c.runtime.database
         .selectFrom('upload')
@@ -77,6 +77,16 @@ test('concurrent identical saves acknowledge a single revision without hiding di
     ]) {
       expect(await outcome(commit(await offer(), change))).toMatchObject(conflict)
     }
+    const head = first.document.currentRevisionId
+    if (!head) throw new Error('Missing revision')
+    await c.runtime.database
+      .updateTable('document')
+      .set({ collaborationFormat: 12 })
+      .where('id', '=', c.documentId)
+      .execute()
+    const reopened = await commit(await offer(checksum, head))
+    expect(reopened.document.currentRevisionId).toBe(head)
+    expect(reopened.document.version).toBe(first.document.version)
     const rows = await c.runtime.database
       .selectFrom('documentRevision')
       .select('id')
@@ -90,6 +100,9 @@ test('concurrent identical saves acknowledge a single revision without hiding di
       .execute()
     expect(reservations.filter((r) => r.committedAt && !r.releasedAt)).toHaveLength(1)
     expect(reservations.filter((r) => r.releasedAt && !r.committedAt)).toHaveLength(1)
+    const next = await commit(await offer(other, head), { checksum: other })
+    expect(next.document.currentRevisionId).not.toBe(head)
+    expect(await outcome(offer(other))).toMatchObject(conflict)
   } finally {
     await c.runtime.close()
   }
