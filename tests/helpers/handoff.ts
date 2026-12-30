@@ -63,6 +63,12 @@ export function setupHandoff() {
         },
         { bytes: Array.from(bytes), name }
       )
+    const title = test.info().title
+    if (title.startsWith('B28') || title.endsWith('in rooms')) {
+      const picker = id('fig-page-picker')
+      await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(2)
+      await id('fig-import-confirm').click()
+    }
   }
   async function inspect(name: string) {
     await id('dev-inspect')

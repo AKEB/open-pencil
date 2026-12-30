@@ -36,10 +36,7 @@ impl DesktopCapabilities {
     }
 
     /// The main window's script that `src/app/tauri/capabilities.ts` reads before any other.
-    #[expect(
-        clippy::expect_used,
-        reason = "a struct of booleans always serializes"
-    )]
+    #[expect(clippy::expect_used, reason = "a struct of booleans always serializes")]
     pub fn init_script(&self) -> String {
         let json = serde_json::to_string(self).expect("capability flags serialize");
         format!("window.__OPENPENCIL_DESKTOP_CAPABILITIES__ = Object.freeze({json});")

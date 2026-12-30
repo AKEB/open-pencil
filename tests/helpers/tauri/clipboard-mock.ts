@@ -35,6 +35,8 @@ const APP_COMMAND_RESULTS: Record<string, unknown> = {
   credential_status: 'missing',
   family_font_files: [],
   set_native_menu_checked: null,
+  set_native_menu_disabled: null,
+  check_for_update: null,
   'plugin:event|listen': null,
   'plugin:event|unlisten': null,
   'plugin:process|exit': null,
@@ -52,7 +54,8 @@ export async function installTauriClipboardMock(page: Page): Promise<TauriClipbo
   let sketch: Uint8Array = new Uint8Array()
 
   await page.exposeBinding(IPC_BINDING, (_, cmd: string, args?: Record<string, unknown>) => {
-    state.writes.push({ cmd, args })
+    // Background menu and update IPC can arrive during a clipboard assertion.
+    if (!Object.hasOwn(APP_COMMAND_RESULTS, cmd)) state.writes.push({ cmd, args })
     switch (cmd) {
       case 'plugin:clipboard-manager|write_html': {
         if (rejectHTMLWrites) throw new Error('Clipboard write failed')

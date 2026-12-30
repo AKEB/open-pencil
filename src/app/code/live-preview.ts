@@ -146,6 +146,16 @@ export async function previewDesignJSX(
         results.map(({ id }) => id),
         results[0]?.keepChildrenIds
       )
+      if (program) {
+        const owner = reconciled.rootIds[0] && store.graph.getNode(reconciled.rootIds[0])
+        if (!owner || owner.type !== 'FRAME' || reconciled.rootIds.length !== 1)
+          throw new Error('Could not update the program container.')
+        const pluginData = owner.pluginData.filter(
+          (item) => item.pluginId !== 'mglabs-code' || item.key !== 'jsx'
+        )
+        pluginData.push({ pluginId: 'mglabs-code', key: 'jsx', value: source })
+        store.graph.updateNode(owner.id, { pluginData })
+      }
       if (session.targetIndex >= 0) {
         for (const [index, id] of reconciled.rootIds.entries()) {
           store.graph.insertChildAt(id, session.targetParentId, session.targetIndex + index)

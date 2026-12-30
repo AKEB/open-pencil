@@ -20,6 +20,7 @@ import { ensureGraphFonts } from '@/app/editor/fonts'
 const {
   graph,
   nodeId,
+  otherId,
   alt,
   size = 320,
   scale,
@@ -28,6 +29,7 @@ const {
 } = defineProps<{
   graph: SceneGraph
   nodeId: string
+  otherId?: string
   alt: string
   size?: number
   scale?: number
@@ -59,14 +61,16 @@ function rasterDensity(nodeId: string, requested: number): number {
 }
 
 watch(
-  () => [graph, nodeId, size, scale, version] as const,
+  () => [graph, nodeId, otherId, size, scale, zoom, version] as const,
   async () => {
     const request = ++requestId
     const renderer = editor.renderer
     const node = graph.getNode(nodeId)
     const pageId = graph.pageOf(nodeId)
     if (!renderer || !node || !pageId) return
-    const maxDimension = Math.max(node.width, node.height, 1)
+    // Keep the two versions at the same scale so a resize stays visible.
+    const other = otherId ? graph.getNode(otherId) : undefined
+    const maxDimension = Math.max(node.width, node.height, other?.width ?? 0, other?.height ?? 0, 1)
     const density = rasterDensity(nodeId, scale ?? size / maxDimension)
     // Text from a library this document has not used yet needs its faces before it draws. Nothing
     // shows the layer meanwhile, and hiding it would announce a change that draws it again.
