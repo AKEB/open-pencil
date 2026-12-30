@@ -8,6 +8,7 @@ import {
   createLoggingErrorReporter,
   loadServicesSigningKey,
   createCloudAuthenticationRuntime,
+  createAgentPairingHub,
   createCollaborationRelay,
   createCollaborationStateStore,
   cleanupPassOptions,
@@ -16,12 +17,17 @@ import {
   relayDocumentLookups,
   reportCloudError,
   startCleanupWorker,
+  startPeriodicWorker,
   startTransactionalEmailWorker,
+  createWebhookDeliveries,
   writeJSONLine,
   type CloudErrorReporter,
   type CloudServerConfig
 } from '#cloud/server'
 import { validateTeams, defaultTeams, assignDefaultTeam } from '#cloud/server/auth/directory'
+import { fetchClientMetadataResource } from '@better-auth/cimd/node'
+
+import { MAX_COLLAB_MESSAGE_BYTES } from '@open-pencil/collab'
 
 import { migratedNodeCloudDatabase } from './bootstrap'
 import { loadNodeCloudServerConfig } from './config'
@@ -32,6 +38,7 @@ import { attachCollaborationRelay } from './relay'
 import { proxyRequestId } from './request-id'
 import { applySessionPolicy, sessionPolicy } from './session-policy'
 import { developmentSiteFiles, nodeSiteFiles } from './site'
+import { createNodeWebhookTransport } from './webhooks'
 
 export type NodeCloudServerOptions = {
   environment?: Readonly<Record<string, string | undefined>>
@@ -80,6 +87,7 @@ async function startConfiguredServer(
 ) {
   const sessions = sessionPolicy(environment)
   const teams = defaultTeams(environment.OPENPENCIL_PROXY_SSO_DEFAULT_TEAMS, sessions.domains)
+  console.log('[Cloud] Connecting to PostgreSQL and applying migrations')
   const { database } = await migratedNodeCloudDatabase(config)
   try {
     await validateTeams(database, teams)
@@ -108,7 +116,8 @@ async function startConfiguredServer(
     validateSchema: true,
     idleSeconds: sessions.idleSeconds,
     onProxyCreated: assignDefaultTeam(database, teams),
-    proxySSO: environment.OPENPENCIL_PROXY_SSO === 'on'
+    proxySSO: environment.OPENPENCIL_PROXY_SSO === 'on',
+    fetchClientMetadata: fetchClientMetadataResource
   })
   const policy = createConfiguredCloudPolicy(config, database)
   // Cleanup sweeps may run longer than a request should, so they have a connection of their own
@@ -139,6 +148,13 @@ async function startConfiguredServer(
         }
       )
     : undefined
+  // Tabs of this server's editor pair with coding agents through it, where the deployment lets them.
+  const pairing = config.agentPairing
+    ? createAgentPairingHub({
+        maximumMessageBytes: config.technicalLimits.maximumCollaborationMessageBytes,
+        maximumAnswerBytes: MAX_COLLAB_MESSAGE_BYTES
+      })
+    : undefined
   const relay = createCollaborationRelay({
     authSecret: config.authSecret,
     store: createCollaborationStateStore(database, objects),
@@ -152,6 +168,45 @@ async function startConfiguredServer(
       }),
     ...relayDocumentLookups(database, policy, config.deployment, config.shareLifetimeDays)
   })
+  const site = siteFiles(environment)
+  const webhookDeliveries = createWebhookDeliveries(database, config, {
+    transport: createNodeWebhookTransport({
+      allowPrivateAddresses: config.webhookAllowPrivateAddresses
+    }),
+    policy,
+    email: emailTransport ? email : undefined
+  })
+  const webhookWorker = startPeriodicWorker({
+    intervalMs: config.webhookIntervalMs,
+    run: () =>
+      webhookDeliveries.deliverPending({
+        batchSize: config.webhookBatchSize,
+        leaseDurationMs: config.webhookLeaseDurationMs
+      }),
+    onError: (error) =>
+      void reportCloudError(reportError, 'Webhook worker failed', error, { source: 'webhooks' })
+  })
+  // A delivery queued by a request goes out right after it, not at the worker's next pass; the
+  // claim keeps a pass that runs meanwhile from sending it twice. Shutdown waits for these passes,
+  // so none loses its result to a closed database.
+  let sendSoon: ReturnType<typeof setTimeout> | undefined
+  const sending = new Set<Promise<unknown>>()
+  const sendWebhooksSoon = () => {
+    if (sendSoon) return
+    sendSoon = setTimeout(() => {
+      sendSoon = undefined
+      const pass = webhookWorker
+        .runOnce()
+        .catch(
+          (error: unknown) =>
+            void reportCloudError(reportError, 'Webhook delivery failed', error, {
+              source: 'webhooks'
+            })
+        )
+        .finally(() => sending.delete(pass))
+      sending.add(pass)
+    }, 0)
+  }
   const app = createCloudApp({
     config,
     database,
@@ -167,6 +222,10 @@ async function startConfiguredServer(
     onDocumentVersionsChanged: (documentId) => relay.announceVersions(documentId),
     onDocumentCommentsChanged: (documentId, threadId) =>
       relay.announceComments(documentId, threadId),
+    callDocumentTool: (documentId, userId, call) => relay.callTool(documentId, userId, call),
+    callPairedTool: pairing && ((pairingId, call) => pairing.call(pairingId, call)),
+    servesSite: Boolean(site),
+    onWebhookQueued: sendWebhooksSoon,
     reportError,
     forwardedRequestId: proxyRequestId
   })
@@ -181,7 +240,7 @@ async function startConfiguredServer(
       })
     : undefined
   const cloudServer = createCloudServer(app, {
-    site: siteFiles(environment),
+    site,
     indexingPolicy: config.indexingPolicy,
     publicURL: config.publicURL,
     embedding: config.embeddingEnabled ? { allowedOrigins: config.embeddingOrigins } : undefined,
@@ -199,7 +258,8 @@ async function startConfiguredServer(
   const relayListener = attachCollaborationRelay(
     server.http,
     relay,
-    config.technicalLimits.maximumCollaborationMessageBytes
+    config.technicalLimits.maximumCollaborationMessageBytes,
+    pairing
   )
   return {
     app,
@@ -211,6 +271,9 @@ async function startConfiguredServer(
       await cleanup?.stop()
       await cleanupDatabase?.destroy()
       await emailWorker?.stop()
+      clearTimeout(sendSoon)
+      await webhookWorker.stop()
+      await Promise.allSettled(sending)
       await database.destroy()
     }
   }

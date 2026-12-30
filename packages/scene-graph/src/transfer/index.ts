@@ -9,7 +9,6 @@ export {
   type VariableTransferReferences
 } from './variables'
 export {
-  instanceSwapPropertyIds,
   remapCopiedReferences,
   resolvedReferences,
   type CopiedReferenceOptions,
@@ -25,3 +24,9 @@ export {
 export { remappedResourceReferences, type ResourceReferences } from './resources'
 
 export { prototypeActions } from './prototype'
+export {
+  libraryModeOf,
+  matchLibraryResources,
+  withoutLibraryKey,
+  type LibraryReuse
+} from './library'

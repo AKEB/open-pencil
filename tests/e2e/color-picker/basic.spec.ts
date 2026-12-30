@@ -1,7 +1,8 @@
-import { expect, test, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 import { parseOkHCLPayload } from '@open-pencil/scene-graph/color'
 
+import { expect, test, openPage } from '#tests/e2e/fixtures'
 import { CanvasHelper } from '#tests/helpers/canvas'
 
 let page: Page
@@ -10,7 +11,7 @@ let canvas: CanvasHelper
 test.describe.configure({ mode: 'serial' })
 
 test.beforeAll(async ({ browser }) => {
-  page = await browser.newPage()
+  page = await openPage(browser)
   await page.goto('/?test')
   canvas = new CanvasHelper(page)
   await canvas.waitForInit()
@@ -174,6 +175,25 @@ test('gradient stops support keyboard nudging and removal', async () => {
   await expect(stops).toHaveCount(2)
 })
 
+test('in-place gradient and mesh conversion activates canvas editing immediately', async () => {
+  await page.keyboard.press('Escape')
+  await canvas.clearCanvas()
+  await canvas.drawRect(100, 100, 160, 120)
+  await canvas.waitForRender()
+  await openFillPicker()
+
+  await page.getByTestId('fill-picker-tab-gradient').click()
+  await expect
+    .poll(() => page.evaluate(() => window.openPencil?.getStore?.().state.gradientEdit))
+    .toMatchObject({ paint: 'fills', index: 0, stop: 0 })
+
+  await page.getByTestId('fill-picker-tab-mesh').click()
+  await expect
+    .poll(() => page.evaluate(() => window.openPencil?.getStore?.().state.meshEdit))
+    .toMatchObject({ paint: 'fills', index: 0, point: 0 })
+  expect(await page.evaluate(() => window.openPencil?.getStore?.().state.gradientEdit)).toBeNull()
+})
+
 test('okhcl channels preserve intent metadata while updating the fill', async () => {
   await openFillPicker()
   await page.getByTestId('fill-picker-tab-solid').click()
@@ -192,9 +212,10 @@ test('okhcl channels preserve intent metadata while updating the fill', async ()
 })
 
 test('switching paint types keeps the tab row where it was', async () => {
-  // Tall enough for every type to fit below the swatch; one that does not is shifted up to fit.
+  // Tall enough for every type to fit below the swatch, the image's adjustments included; one that
+  // does not is shifted up to fit.
   const viewport = page.viewportSize()
-  await page.setViewportSize({ width: viewport?.width ?? 1280, height: 1000 })
+  await page.setViewportSize({ width: viewport?.width ?? 1280, height: 1200 })
   await page.keyboard.press('Escape')
   await canvas.clearCanvas()
   await canvas.drawRect(100, 100, 160, 120)
@@ -240,12 +261,20 @@ test('a gradient stop’s colour opens a picker beside this one, and one undo pu
   const picker = page.locator('[data-picker-content]')
   await picker.first().getByRole('button', { name: 'Edit color' }).last().click()
   await expect(picker).toHaveCount(2)
+  // Measured once the stop's picker has finished scaling in.
+  await picker
+    .last()
+    .evaluate((element) =>
+      Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished))
+    )
   const [outer, stop] = await Promise.all([
     picker.first().boundingBox(),
     picker.last().boundingBox()
   ])
   if (!outer || !stop) throw new Error('Missing pickers')
   expect(stop.x + stop.width).toBeLessThanOrEqual(outer.x)
+  // Their bottom edges line up, as Figma's do, whichever stop opened it.
+  expect(stop.y + stop.height).toBeCloseTo(outer.y + outer.height, 0)
 
   await dragSlider('color-slider-hue', 0.4)
   await expect.poll(async () => (await stops())[1].color).not.toEqual(before[1].color)
@@ -253,7 +282,8 @@ test('a gradient stop’s colour opens a picker beside this one, and one undo pu
 
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
-  await canvas.undo()
+  await page.keyboard.press('ControlOrMeta+z')
+  await canvas.waitForRender()
   await expect.poll(stops).toEqual(before)
 })
 

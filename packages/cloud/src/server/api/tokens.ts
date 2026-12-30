@@ -1,9 +1,12 @@
 import {
   commentsContract,
+  documentToolsContract,
   documentsContract,
+  librariesContract,
   sessionContract,
   sharingContract,
   versionsContract,
+  webhooksContract,
   workspacesContract
 } from '#cloud/contract'
 import {
@@ -31,6 +34,7 @@ export const documentTokenRoutes = {
   update: write.document,
   remove: write.document,
   access: read.document,
+  summary: read.document,
   download: read.document,
   createUpload: write.document,
   commitUpload: write.upload,
@@ -38,6 +42,11 @@ export const documentTokenRoutes = {
   commitImageUploads: write.document,
   imageLinks: read.document
 } satisfies TokenRoutesOf<typeof documentsContract>
+
+export const documentToolTokenRoutes = {
+  read: read.document,
+  write: write.document
+} satisfies TokenRoutesOf<typeof documentToolsContract>
 
 export const versionTokenRoutes = {
   baseline: read.document,
@@ -49,6 +58,13 @@ export const versionTokenRoutes = {
   restore: write.document,
   duplicate: write.document
 } satisfies TokenRoutesOf<typeof versionsContract>
+
+export const libraryTokenRoutes = {
+  list: read.workspace,
+  download: read.workspace,
+  createUpload: write.document,
+  publish: write.document
+} satisfies TokenRoutesOf<typeof librariesContract>
 
 export const commentTokenRoutes = {
   people: read.document,
@@ -78,8 +94,8 @@ export const sharingTokenRoutes = {
   listInvitations: read.personal,
   createInvitation: write.personal,
   revokeInvitation: write.personal,
-  // A ticket lets its holder edit, so a token that may only read gets none.
-  collaborationTicket: write.document
+  // A token that may only read gets a ticket that only views the room.
+  collaborationTicket: read.document
 } satisfies TokenRoutesOf<typeof sharingContract>
 
 export const workspaceTokenRoutes = {
@@ -96,6 +112,18 @@ export const workspaceTokenRoutes = {
   removeMember: write.personal,
   entitlements: read.workspace
 } satisfies TokenRoutesOf<typeof workspacesContract>
+
+/** Webhooks are people management: personal access tokens reach them, apps never do. */
+export const webhookTokenRoutes = {
+  list: read.personal,
+  create: write.personal,
+  update: write.personal,
+  remove: write.personal,
+  rotateSecret: write.personal,
+  test: write.personal,
+  deliveries: read.personal,
+  redeliver: write.personal
+} satisfies TokenRoutesOf<typeof webhooksContract>
 
 export const sessionTokenRoutes = {
   session: read.grant
@@ -121,9 +149,12 @@ function declared<Contract extends Record<string, AnyProcedureContract>>(
  */
 export const declaredContractTokenRoute = contractTokenRoutes([
   ...declared(documentsContract, documentTokenRoutes, '/api'),
+  ...declared(documentToolsContract, documentToolTokenRoutes, '/api'),
   ...declared(versionsContract, versionTokenRoutes, '/api'),
+  ...declared(librariesContract, libraryTokenRoutes, '/api'),
   ...declared(commentsContract, commentTokenRoutes, '/api'),
   ...declared(sharingContract, sharingTokenRoutes, '/api'),
   ...declared(workspacesContract, workspaceTokenRoutes, '/api'),
+  ...declared(webhooksContract, webhookTokenRoutes, '/api'),
   ...declared(sessionContract, sessionTokenRoutes, '/api')
 ])

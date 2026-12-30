@@ -1,4 +1,4 @@
-export { createCanvasViewActions } from './actions'
+export { exitDisabledInspect, createCanvasViewActions } from './actions'
 export {
   EDIT_VIEW,
   NO_HOST_RESTRICTIONS,
@@ -6,11 +6,13 @@ export {
   offeredTool,
   resolveEditorProfile
 } from './profile'
+export { canvasRootId, stagedSlide } from './stage'
 export type {
   CanvasView,
   EditorProfile,
   EditorProfileInputs,
   EditorRestrictions,
   LayerEdits,
+  LiveRun,
   PathEdits
 } from './types'

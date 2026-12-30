@@ -23,7 +23,7 @@ pub struct McpLookup {
 }
 
 /// Tauri installs externalBin beside the desktop executable, without the target triple.
-pub(super) fn bundled_path() -> Option<std::path::PathBuf> {
+pub(crate) fn bundled_path() -> Option<std::path::PathBuf> {
     let name = "openpencil-mglabs-mcp";
     let path = std::env::current_exe()
         .ok()?

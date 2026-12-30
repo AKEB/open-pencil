@@ -1,10 +1,19 @@
-import { computed } from 'vue'
+import { tryOnScopeDispose } from '@vueuse/core'
+import { computed, shallowRef } from 'vue'
 import type { ComputedRef } from 'vue'
 
 import type { Editor } from '@open-pencil/core'
-import { faceForStyle, fontManager, nearestFamilyFace } from '@open-pencil/core/text'
+import {
+  faceForStyle,
+  fontFeaturesSync,
+  fontManager,
+  nearestFamilyFace
+} from '@open-pencil/core/text'
 import type {
+  Fill,
+  LeadingTrim,
   SceneNode,
+  TextDecorationStyle,
   TextLength,
   TextListType,
   TextParagraphSpacingField
@@ -18,9 +27,15 @@ import {
   paragraphSpacingChanges,
   paragraphSpacingOf
 } from '#vue/canvas/text-edit/paragraphs'
+import { useNodePreview } from '#vue/controls/node-preview/use'
 import { MIXED, type MixedValue } from '#vue/controls/node-props/use'
 import { styleFontVariations } from '#vue/controls/typography/axes'
 import { useFamilyFaces } from '#vue/controls/typography/faces'
+import {
+  fontFeatureSections,
+  withFeatures,
+  type FontFeatureSections
+} from '#vue/controls/typography/features'
 import type { UseTypographyOptions } from '#vue/controls/typography/use'
 import { useUndoBatch } from '#vue/controls/undo-batch/use'
 import { selectedNodesAsShown } from '#vue/editor/selection-state/nodes'
@@ -33,7 +48,8 @@ type TextVerticalAlign = SceneNode['textAlignVertical']
 type TextCase = SceneNode['textCase']
 type TextTruncation = SceneNode['textTruncation']
 /** A value the panel previews and commits on every selected text. */
-type PropValue = number | string | TextLength | null
+/** A value a field previews: a number or length, or a paint list such as a decoration's colour. */
+type PropValue = number | string | TextLength | Fill[] | null
 
 function sharedValue<T>(values: readonly T[]): MixedValue<T> {
   const [first] = values
@@ -91,10 +107,21 @@ export function createTypographyState(editor: Editor) {
     return sharedValue(nodes.value.map((n) => n[key]))
   }
 
+  // A previewed spacing changes the layer without a new scene version, so its field follows here.
+  const previewedParagraphs = shallowRef(0)
+  tryOnScopeDispose(
+    editor.onEditorEvent('node:previewUpdated', (_id, changes) => {
+      if (changes.textParagraphs) previewedParagraphs.value++
+    })
+  )
+
   /** A spacing every paragraph changes apply to shares, or MIXED when they differ. */
   function paragraphSpacing(field: TextParagraphSpacingField): MixedValue<number> {
     void editor.state.textSelectionVersion
-    const values = nodes.value.map((n) => paragraphSpacingOf(editor, n, field))
+    void previewedParagraphs.value
+    const values = nodes.value.map((n) =>
+      paragraphSpacingOf(editor, editor.graph.getNode(n.id) ?? n, field)
+    )
     const shared = sharedValue(values)
     return shared === null ? MIXED : shared
   }
@@ -110,12 +137,20 @@ export function createTypographyState(editor: Editor) {
     )
   }
 
+  /** The features the first text's font offers, by section, once the font is loaded. */
+  const fontFeatures = useSceneComputed<FontFeatureSections | null>(() => {
+    const first = node.value
+    const available = first && fontFeaturesSync(first.fontFamily, faceStyleKey(first))
+    return available ? fontFeatureSections(available) : null
+  })
+
   return {
     node,
     nodes,
     merged,
     paragraphSpacing,
     fontFeature,
+    fontFeatures,
     fontFamily,
     fontWeight,
     fontSize,
@@ -303,13 +338,26 @@ export function createTypographyActions({
     update('Change text truncation', { textTruncation })
   }
 
+  /** Trims the text's box to its cap height and baseline, or back to its full line height. */
+  function setLeadingTrim(leadingTrim: LeadingTrim) {
+    update('Change vertical trim', { leadingTrim })
+  }
+
+  function setDecorationStyle(textDecorationStyle: TextDecorationStyle) {
+    update('Change underline style', { textDecorationStyle })
+  }
+
+  function setDecorationSkipInk(textDecorationSkipInk: boolean) {
+    update('Change underline skip ink', { textDecorationSkipInk })
+  }
+
   function setFontFeature(tag: string, enabled: boolean) {
-    updateEach(`Change ${tag} feature`, (target) => ({
-      fontFeatures: [
-        ...target.fontFeatures.filter((feature) => feature.tag !== tag),
-        { tag, enabled }
-      ]
-    }))
+    setFontFeatures(`Change ${tag} feature`, { [tag]: enabled })
+  }
+
+  /** Turns features on or off, or with `null` back to the font's default, in one undo step. */
+  function setFontFeatures(label: string, changes: Readonly<Record<string, boolean | null>>) {
+    updateEach(label, (target) => ({ fontFeatures: withFeatures(target.fontFeatures, changes) }))
   }
 
   function setListType(listType: TextListType) {
@@ -320,34 +368,17 @@ export function createTypographyActions({
     })
   }
 
-  type SpacingPreview = Pick<SceneNode, TextParagraphSpacingField | 'textParagraphs'>
-  let spacingPreviewField: TextParagraphSpacingField | undefined
-  const beforeSpacing = new Map<string, SpacingPreview>()
+  const spacingPreview = useNodePreview(editor)
 
   function previewParagraphSpacing(field: TextParagraphSpacingField, value: number) {
-    if (spacingPreviewField !== field) {
-      restoreSpacingPreview()
-      spacingPreviewField = field
-    }
-    for (const target of nodes.value) {
-      if (!beforeSpacing.has(target.id)) {
-        const { listSpacing, paragraphSpacing, paragraphIndent, textParagraphs } = target
-        beforeSpacing.set(target.id, {
-          listSpacing,
-          paragraphSpacing,
-          paragraphIndent,
-          textParagraphs
-        })
-      }
-      editor.updateNode(target.id, paragraphSpacingChanges(editor, target, field, value))
-    }
-    editor.requestRender()
-  }
-
-  function restoreSpacingPreview() {
-    for (const [id, before] of beforeSpacing) editor.updateNode(id, before)
-    beforeSpacing.clear()
-    spacingPreviewField = undefined
+    spacingPreview.update(
+      nodes.value.map((target) => target.id),
+      (id) => {
+        const target = editor.graph.getNode(id)
+        return target ? paragraphSpacingChanges(editor, target, field, value) : {}
+      },
+      `Change ${field}`
+    )
   }
 
   /**
@@ -355,7 +386,7 @@ export function createTypographyActions({
    * while text is edited the change is a step of its own after what was typed.
    */
   function setParagraphSpacing(field: TextParagraphSpacingField, value: number) {
-    restoreSpacingPreview()
+    spacingPreview.cancel()
     const targets = nodes.value
     if (targets.length === 0) return
     const label = `Change ${field}`
@@ -439,29 +470,28 @@ export function createTypographyActions({
     }
   }
 
-  function commitProp(key: keyof SceneNode, _value: PropValue, previous: PropValue) {
-    const targets = nodes.value
-    if (targets.length === 0) return
-    const snapshots = previewKey === key ? beforePreview : new Map<string, Preview>()
-    editor.undo.runBatch(`Change ${String(key)}`, () => {
-      for (const target of targets) {
-        const snapshot = snapshots.get(target.id)
-        // While text is edited, the editor records the selected characters' ranges itself.
-        const ranges =
-          snapshot && editor.state.editingTextId !== target.id
-            ? { styleRuns: snapshot.styleRuns }
-            : {}
-        editor.commitNodeUpdate(
-          target.id,
-          {
-            [key]: snapshot ? snapshot.value : previous,
-            ...(snapshot ? { textStyleId: snapshot.textStyleId } : {}),
-            ...ranges
-          },
-          `Change ${String(key)}`
-        )
-      }
-    })
+  /**
+   * Records what `updateProp` previewed as one undo step. A field committed at the value it had,
+   * such as `2.50` typed over `2.5`, previewed nothing, so there is nothing to undo.
+   */
+  function commitProp(key: keyof SceneNode, _value: PropValue, _previous: PropValue) {
+    const targets = previewKey === key ? nodes.value.filter(({ id }) => beforePreview.has(id)) : []
+    if (targets.length > 0) {
+      editor.undo.runBatch(`Change ${String(key)}`, () => {
+        for (const target of targets) {
+          const snapshot = beforePreview.get(target.id)
+          if (!snapshot) continue
+          // While text is edited, the editor records the selected characters' ranges itself.
+          const ranges =
+            editor.state.editingTextId === target.id ? {} : { styleRuns: snapshot.styleRuns }
+          editor.commitNodeUpdate(
+            target.id,
+            { [key]: snapshot.value, textStyleId: snapshot.textStyleId, ...ranges },
+            `Change ${String(key)}`
+          )
+        }
+      })
+    }
     previewKey = undefined
     beforePreview.clear()
     batch.flush()
@@ -488,10 +518,15 @@ export function createTypographyActions({
     setVerticalAlign,
     setTextCase,
     setTruncation,
+    setLeadingTrim,
+    setDecorationStyle,
+    setDecorationSkipInk,
     setFontFeature,
+    setFontFeatures,
     setListType,
     previewParagraphSpacing,
     setParagraphSpacing,
+    cancelParagraphSpacing: spacingPreview.cancel,
     setHangingList,
     toggleBold,
     toggleItalic,

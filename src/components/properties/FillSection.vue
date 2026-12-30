@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Fill, SceneNode } from '@open-pencil/scene-graph'
 import { colorToHexRaw } from '@open-pencil/scene-graph/color'
+import { meshOfPaint } from '@open-pencil/scene-graph/mesh'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 import { shaderOfPaint } from '@open-pencil/scene-graph/shaders'
 import { useColorBindingProvider } from '@open-pencil/vue/controls/binding-provider'
@@ -13,7 +14,11 @@ import {
 } from '@open-pencil/vue/primitives/BindableValue'
 
 import { useEditorStore } from '@/app/editor/active-store'
+import { useGradientEditing } from '@/components/fill-picker/edit/gradient'
+import { useImageCropEditing } from '@/components/fill-picker/edit/image-crop'
+import { useMeshEditing } from '@/components/fill-picker/edit/mesh'
 import FillPicker from '@/components/fill-picker/FillPicker.vue'
+import { useShaderHandlePress } from '@/components/fill-picker/shader/shader-edit'
 import PaintField from '@/components/inputs/PaintField.vue'
 import VariableBindingPicker from '@/components/properties/binding/VariableBindingPicker.vue'
 import {
@@ -29,7 +34,6 @@ import {
   paintBindingTargets
 } from '@/components/properties/paint/binding'
 import DeletedVariableMark from '@/components/properties/paint/DeletedVariableMark.vue'
-import { useGradientEditing } from '@/components/properties/paint/gradient-edit'
 import { createFillOkhclAdapter } from '@/components/properties/paint/okhcl'
 import PaintValue from '@/components/properties/paint/PaintValue.vue'
 import PropertyListRoot from '@/components/properties/PropertyListRoot.vue'
@@ -43,8 +47,14 @@ const fillCtx = useFillControls()
 const store = useEditorStore()
 const okhcl = useOkHCL()
 const gradients = useGradientEditing()
+const imageCrops = useImageCropEditing()
+const meshes = useMeshEditing()
+const pressesShaderHandle = useShaderHandlePress()
 
-/** Opening a paint's picker shows its gradient handles on the canvas; closing commits the edit. */
+/**
+ * Opening a paint's picker shows its gradient or mesh handles on the canvas; closing commits the
+ * edit.
+ */
 function onPickerOpenChange(
   nodeIds: readonly string[],
   index: number,
@@ -52,6 +62,7 @@ function onPickerOpenChange(
   binding: BindableValueActions<Color>
 ) {
   gradients.setOpen(gradients.target(nodeIds, 'fills', index), open)
+  meshes.setOpen(meshes.target(nodeIds, 'fills', index), open)
   if (!open) commitPaintMutation(binding)
 }
 const colorProvider = useColorBindingProvider()
@@ -62,13 +73,23 @@ const {
   visible: stylesVisible,
   hasStyle,
   value: styleValue,
-  options: styleOptions,
+  groups: styleGroups,
   update: updateStyle
 } = useSharedStylePicker('fill')
 
 /** The shader a fill of the layer the panel shows draws, if it draws one. */
 function fillShader(node: SceneNode | null, fill: Fill) {
   return node ? shaderOfPaint(node, fill) : null
+}
+
+/** The mesh a fill of the layer the panel shows draws, if it draws one. */
+function fillMesh(node: SceneNode | null, fill: Fill) {
+  return node ? meshOfPaint(node, fill) : null
+}
+
+/** A press on a gradient's, mesh's, or shader's handles leaves the picker open. */
+function pressesHandle(event: PointerEvent) {
+  return gradients.pressesHandle(event) || meshes.pressesHandle(event) || pressesShaderHandle(event)
 }
 
 function displayFill(fill: Fill, resolvedColor: Color | undefined): Fill {
@@ -79,18 +100,33 @@ function updatePickerFill(
   binding: BindableValueActions<Color>,
   flush: () => void,
   nextFill: Fill,
-  update: (fill: Fill) => void
+  update: (fill: Fill) => void,
+  activate: () => void
 ) {
-  applyPaintMutation(binding, flush, () => update(nextFill))
+  applyPaintMutation(binding, flush, () => {
+    update(nextFill)
+    activate()
+  })
 }
 
 /**
- * A shader joins the picker's paint edit, so a drag in its colour is one step. It replaces the
- * paint, so a binding that refuses the edit, such as an unresolved one, does not stop it: the
- * shader is then written as a step of its own.
+ * A shader or mesh joins the picker's paint edit, so a drag in its colour is one step. It
+ * replaces the paint, so a binding that refuses the edit, such as an unresolved one, does not
+ * stop it: the shader or mesh is then written as a step of its own.
  */
-function updateShader(binding: BindableValueActions<Color>, flush: () => void, write: () => void) {
+function updateDrawnPaint(
+  binding: BindableValueActions<Color>,
+  flush: () => void,
+  write: () => void,
+  activate: () => void
+) {
   if (!applyPaintMutation(binding, flush, write)) write()
+  activate()
+}
+
+function activatePaintEditing(nodeIds: readonly string[], index: number) {
+  gradients.activate(gradients.target(nodeIds, 'fills', index))
+  meshes.activate(meshes.target(nodeIds, 'fills', index))
 }
 
 function updateSolidColor(
@@ -117,7 +153,7 @@ function updateSolidColor(
         <AppSelect
           v-if="stylesVisible && !hasStyle"
           :model-value="styleValue"
-          :options="styleOptions"
+          :groups="styleGroups"
           @update:model-value="updateStyle"
         >
           <template #trigger>
@@ -134,7 +170,7 @@ function updateSolidColor(
       <AppSelect
         v-if="stylesVisible && hasStyle"
         :model-value="styleValue"
-        :options="styleOptions"
+        :groups="styleGroups"
         :label="panels.fillStyle"
         data-property="fill-style"
         class="mb-1.5"
@@ -178,20 +214,54 @@ function updateSolidColor(
                     )
                   "
                   :shader="fillShader(activeNode, fill)"
+                  :shader-target="{ list: 'fills', index }"
+                  :mesh="fillMesh(activeNode, fill)"
                   :layer-size="selectedNodeIds.length === 1 ? activeNode : null"
-                  :keep-open="gradients.pressesHandle"
+                  :crop-target="imageCrops.target(selectedNodeIds, 'fills', index)"
+                  :keep-open="pressesHandle"
+                  :mesh-point="meshes.point(meshes.target(selectedNodeIds, 'fills', index))"
+                  @update:mesh-point="
+                    meshes.setPoint(meshes.target(selectedNodeIds, 'fills', index), $event)
+                  "
+                  :mesh-mirror="meshes.mirror(meshes.target(selectedNodeIds, 'fills', index))"
+                  @update:mesh-mirror="
+                    meshes.setMirror(meshes.target(selectedNodeIds, 'fills', index), $event)
+                  "
                   :active-stop="gradients.stop(gradients.target(selectedNodeIds, 'fills', index))"
                   @update:active-stop="
                     gradients.setStop(gradients.target(selectedNodeIds, 'fills', index), $event)
                   "
                   @update="
-                    updatePickerFill(binding.actions, flush, $event, (next) =>
-                      actions.update(index, next)
+                    updatePickerFill(
+                      binding.actions,
+                      flush,
+                      $event,
+                      (next) => actions.update(index, next),
+                      () => activatePaintEditing(selectedNodeIds, index)
                     )
                   "
                   @update-shader="
-                    updateShader(binding.actions, flush, () =>
-                      store.setShaderPaint(selectedNodeIds, 'fills', index, $event)
+                    updateDrawnPaint(
+                      binding.actions,
+                      flush,
+                      () => store.setShaderPaint(selectedNodeIds, 'fills', index, $event),
+                      () => activatePaintEditing(selectedNodeIds, index)
+                    )
+                  "
+                  @update-mesh="
+                    updateDrawnPaint(
+                      binding.actions,
+                      flush,
+                      () => store.setMeshPaint(selectedNodeIds, 'fills', index, $event),
+                      () => activatePaintEditing(selectedNodeIds, index)
+                    )
+                  "
+                  @crop-update="
+                    applyPaintMutation(
+                      binding.actions,
+                      flush,
+                      () => actions.update(index, $event),
+                      'geometry'
                     )
                   "
                   @open-change="onPickerOpenChange(selectedNodeIds, index, $event, binding.actions)"
@@ -217,7 +287,14 @@ function updateSolidColor(
                   "
                 />
                 <span v-else class="min-w-0 flex-1 truncate font-mono text-xs text-surface">
-                  {{ fillLabel(fill, undefined, fillShader(activeNode, fill)) }}
+                  {{
+                    fillLabel(
+                      fill,
+                      undefined,
+                      fillShader(activeNode, fill),
+                      fillMesh(activeNode, fill)
+                    )
+                  }}
                 </span>
               </template>
 

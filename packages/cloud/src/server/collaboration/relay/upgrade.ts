@@ -3,7 +3,7 @@ import * as Y from 'yjs'
 
 import { TREE_FORMAT } from '@open-pencil/collab'
 
-const targetFormat: 7 = TREE_FORMAT
+const targetFormat = 7
 const entrySchema = v.object({ pluginId: v.string(), key: v.string(), value: v.string() })
 /** Convert only Stage 7 snapshots. Keep the original v1 log and append one atomic delta. */
 export function upgradeRoom(snapshot: Uint8Array | null, updates: Uint8Array[]) {
@@ -26,7 +26,8 @@ export function upgradeRoom(snapshot: Uint8Array | null, updates: Uint8Array[]) 
     for (const part of parts) Y.applyUpdate(doc, part)
     const meta = doc.getMap('meta')
     const format = meta.get('treeFormat')
-    if (format === TREE_FORMAT) return undefined
+    if (typeof format === 'number' && format >= targetFormat && format <= TREE_FORMAT)
+      return undefined
     if (format !== 6 || doc.store.pendingStructs || doc.store.pendingDs)
       throw new Error('Incompatible or incomplete collaboration snapshot')
     const before = Y.encodeStateVector(doc)

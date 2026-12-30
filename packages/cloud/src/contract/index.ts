@@ -2,6 +2,8 @@ export { campaignSchema } from './campaign'
 export { widgetSchema } from './inspector'
 export * from './account'
 export * from './locale'
+export * from './agent-tools'
+export * from './widget'
 export * from './api'
 export * from './oauth'
 export {
@@ -24,6 +26,30 @@ export {
   searchResponseSchema,
   MAX_SEARCH_RESULTS,
   MAX_SEARCH_QUERY_LENGTH,
+  INSPIRATION_TAG_KINDS,
+  MAX_INSPIRATION_RESULTS,
+  inspirationRequestSchema,
+  inspirationResultSchema,
+  inspirationResponseSchema,
+  parseInspirationRequest,
+  ASPECT_RATIOS,
+  IMAGE_MEDIA_TYPES,
+  IMAGE_QUALITIES,
+  IMAGE_RESOLUTIONS,
+  MAX_PROMPT_LENGTH,
+  imageCatalogSchema,
+  imageModelSchema,
+  imagePricingSchema,
+  imageRequestSchema,
+  imageHold,
+  parseImageRequest,
+  VECTOR_MEDIA_TYPE,
+  vectorCatalogSchema,
+  vectorModelSchema,
+  vectorPricingSchema,
+  vectorRequestSchema,
+  vectorHold,
+  parseVectorRequest,
   CLOUD_SERVICES_API_PATHS,
   CLOUD_SERVICES_CONTRACT_VERSION,
   CLOUD_SERVICES_JWKS_PATH,
@@ -50,6 +76,25 @@ export {
   type SearchRequestInput,
   type SearchResult,
   type SearchResponse,
+  type InspirationRequest,
+  type InspirationRequestInput,
+  type InspirationResult,
+  type InspirationResponse,
+  type InspirationTagKind,
+  type AspectRatio,
+  type ImageCatalog,
+  type ImageMediaType,
+  type ImageModel,
+  type ImagePricing,
+  type ImageQuality,
+  type ImageRequest,
+  type ImageRequestInput,
+  type ImageResolution,
+  type VectorCatalog,
+  type VectorModel,
+  type VectorPricing,
+  type VectorRequest,
+  type VectorRequestInput,
   type CloudServicesDiscovery,
   type CreateServicesTokenInput,
   sendsTokenSafely
@@ -94,10 +139,14 @@ export * from './admin'
 export {
   cloudPresenceSchema,
   collaborationPrincipalSchema,
+  collaborationReadOnlySchema,
+  collaborationTicketRequestSchema,
   collaborationTicketSchema,
   type CloudPresence,
   type CollaborationPrincipal,
-  type CollaborationTicket
+  type CollaborationReadOnly,
+  type CollaborationTicket,
+  type CollaborationTicketRequest
 } from './collaboration'
 export * from './relay'
 export {
@@ -135,6 +184,8 @@ export {
   type CloudListing
 } from './discovery'
 export {
+  CLOUD_COVER_MAX_BYTES,
+  CLOUD_COVER_SIZE,
   CLOUD_DOCUMENT_DESCRIPTION_MAX_LENGTH,
   CLOUD_DOCUMENT_NAME_MAX_LENGTH,
   CLOUD_IMAGE_NAME_PATTERN,
@@ -145,6 +196,10 @@ export {
   cloudSessionSchema,
   commitImageUploadsSchema,
   commitUploadSchema,
+  MAX_SAVED_LAYER_STATUSES,
+  savedLayerStatusSchema,
+  savedLayerStatusesSchema,
+  type SavedLayerStatus,
   createDocumentSchema,
   createUploadSchema,
   documentAccessSchema,
@@ -155,7 +210,15 @@ export {
   documentPermissionSchema,
   imageUploadOfferSchema,
   objectUploadSchema,
+  documentKindSchema,
+  type CloudDocumentKind,
   documentSummarySchema,
+  CLOUD_DOCUMENT_CREDITS_MAX,
+  documentCreditSchema,
+  documentCreditsSchema,
+  documentLicenseSchema,
+  spdxLicenseURL,
+  publishedLibraryNameSchema,
   sharedDocumentSchema,
   type SharedDocument,
   trashSchema,
@@ -189,6 +252,8 @@ export {
   type DocumentImageLink,
   type DocumentPermission,
   type DocumentSummary,
+  type DocumentCredit,
+  type PublishedLibraryName,
   type RequestImageLinksInput,
   type ImageUploadOffer,
   type ObjectUploadTarget,
@@ -282,12 +347,14 @@ export {
   cloudEmbedCommunityURL,
   cloudEmbedShareURL,
   parseCloudEmbedPath,
+  cloudEmbedViewURL,
   type CloudEmbedKind,
   type CloudLinkKind,
   type CloudLinkPathKind
 } from './links'
 export { CLOUD_PORTAL_COMMUNITY_PAGES, CLOUD_PORTAL_PAGE_ROOTS, isCloudPortalPage } from './portal'
 export * from './versions'
+export * from './libraries'
 export * from './comments'
 export * from './community'
 export {
@@ -299,3 +366,4 @@ export {
   type DocumentReportReason,
   type FileDocumentReportInput
 } from './reports'
+export * from './webhooks'

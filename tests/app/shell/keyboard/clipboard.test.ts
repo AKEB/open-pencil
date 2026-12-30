@@ -12,7 +12,7 @@ function storeWithCopyResult(result: Promise<void>) {
         await result
         return true
       },
-      paste: async () => false
+      paste: async () => 'unavailable' as const
     },
     store: {
       state: { selectedIds: new Set<string>() },

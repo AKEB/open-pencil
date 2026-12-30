@@ -1,11 +1,11 @@
 import { compact } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { blurReach, shadowReach, widestBlurRadius } from '@open-pencil/scene-graph/blur'
 import { getNodeLocalMatrix, getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
 import {
-  blurReach,
   geometryBlobBounds,
-  shadowReach,
+  rectToVisualBounds,
   shadowSpreadOf,
   intersectVisualBounds,
   strokeOverflow,
@@ -14,8 +14,7 @@ import {
   type SideWeights,
   textDecorationOverflow,
   unionVisualBounds,
-  type VisualBounds,
-  widestBlurRadius
+  type VisualBounds
 } from '@open-pencil/scene-graph/geometry'
 import { isVisibleMask, maskRuns } from '@open-pencil/scene-graph/masks'
 import Matrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
@@ -37,6 +36,19 @@ import type { RotationPreview } from './types'
  * reaches, which a canvas must hold so it clips none of a blur.
  */
 export type EffectReach = 'figma' | 'drawn'
+
+export function isFiniteVisualBounds(bounds: VisualBounds): boolean {
+  return (
+    Number.isFinite(bounds.minX) &&
+    Number.isFinite(bounds.minY) &&
+    Number.isFinite(bounds.maxX) &&
+    Number.isFinite(bounds.maxY)
+  )
+}
+
+function finiteOrNull(bounds: VisualBounds | null): VisualBounds | null {
+  return bounds && isFiniteVisualBounds(bounds) ? bounds : null
+}
 
 /**
  * What a subtree draws in each node's own axes, already measured: a walk with `drawn` reach takes
@@ -152,6 +164,24 @@ function ownShape(node: SceneNode): VisualBounds | null {
 }
 
 /**
+ * How many times past its own reach a text's stroke can run: at a letter's sharp corners, which it
+ * miters up to its limit, and at the corners of square dash ends on slanted edges. 1 for other
+ * layers, whose reach already counts their corners.
+ */
+export function textCornerReach(node: SceneNode): number {
+  if (node.type !== 'TEXT') return 1
+  let reach = 1
+  for (const stroke of node.strokes) {
+    if ((stroke.join ?? node.strokeJoin) === 'MITER') {
+      reach = Math.max(reach, node.strokeMiterLimit)
+    }
+    const dashed = stroke.dashPattern?.some((length) => length > 0)
+    if (dashed && (stroke.cap ?? node.strokeCap) === 'SQUARE') reach = Math.max(reach, Math.SQRT2)
+  }
+  return reach
+}
+
+/**
  * What a node paints itself, in its own axes: its shape grown by its strokes, with its path
  * geometry, before its effects. With `figma` reach, `null` for a node that paints nothing of its
  * own, as Figma counts it; with `drawn` reach every layer's box counts.
@@ -160,7 +190,8 @@ function ownPaint(node: SceneNode, reach: EffectReach): VisualBounds | null {
   if (reach === 'figma' && !paints(node)) return null
   const shape = ownShape(node)
   if (!shape) return null
-  const stroke = strokeOverflow(node.strokes, node.strokeCap, node.vectorNetwork, node)
+  const overflow = strokeOverflow(node.strokes, node.strokeCap, node.vectorNetwork, node)
+  const stroke = reach === 'drawn' ? overflow * textCornerReach(node) : overflow
   const drawn = drawsStrokeSides(node)
     ? grownBySides(shape, strokeSideReach(node))
     : grown(shape, stroke)
@@ -170,12 +201,7 @@ function ownPaint(node: SceneNode, reach: EffectReach): VisualBounds | null {
     ...(outside ? node.strokeGeometry : [])
   ])
   if (!geometry) return drawn
-  const paths: VisualBounds = {
-    minX: geometry.x,
-    minY: geometry.y,
-    maxX: geometry.x + geometry.width,
-    maxY: geometry.y + geometry.height
-  }
+  const paths = rectToVisualBounds(geometry)
   return unionVisualBounds(drawn, strokedWithoutSavedPaths(node, paths, stroke, reach)) ?? drawn
 }
 
@@ -332,7 +358,7 @@ export function hasFiniteGeometry(node: SceneNode): boolean {
 
 /** Whether a node draws at all: shown, and, as Figma counts it, not fully transparent. */
 function draws(node: SceneNode, reach: EffectReach): boolean {
-  return node.visible && hasFiniteGeometry(node) && (reach === 'drawn' || node.opacity > 0)
+  return node.visible && (reach === 'drawn' || node.opacity > 0)
 }
 
 const POINT: VisualBounds = { minX: 0, minY: 0, maxX: 0, maxY: 0 }
@@ -451,7 +477,7 @@ function drawnSubtree(
 ): VisualBounds | null {
   const { reach } = options
   const own = ownPaint(node, reach)
-  let content = own && mapVisualBounds(matrix, own)
+  let content = finiteOrNull(own && mapVisualBounds(matrix, own))
   if (!(reach === 'drawn' && clipsChildren(node))) {
     const box = clipsChildren(node)
       ? mapVisualBounds(matrix, { minX: 0, minY: 0, maxX: node.width, maxY: node.height })
@@ -471,7 +497,7 @@ function drawnSubtree(
     }
   }
   const drawn = content && withEffects(node, content, matrix, reach)
-  return clipped(withBox(node, drawn, matrix, reach), clip)
+  return finiteOrNull(clipped(withBox(node, drawn, matrix, reach), clip))
 }
 
 function childSubtree(
@@ -499,7 +525,7 @@ function measuredSubtree(
     own = drawnSubtree(graph, node, Matrix.identity(), null, options)
     measured.set(node, own)
   }
-  return own && mapVisualBounds(matrix, own)
+  return finiteOrNull(own && mapVisualBounds(matrix, own))
 }
 
 /**
@@ -514,7 +540,7 @@ function withBox(
 ): VisualBounds | null {
   if (reach === 'drawn' || !PAINTING_CONTAINERS.has(node.type)) return bounds
   const box = mapVisualBounds(matrix, { minX: 0, minY: 0, maxX: node.width, maxY: node.height })
-  return unionVisualBounds(bounds, box)
+  return unionVisualBounds(bounds, finiteOrNull(box))
 }
 
 /**

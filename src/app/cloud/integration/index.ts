@@ -1,5 +1,6 @@
 import { watchEffect } from 'vue'
 
+import { useLibraryService } from '@/app/libraries/service'
 import { siteProfile } from '@/app/settings/site-profile'
 import { activeTab } from '@/app/tabs'
 import { IS_CLOUD_SITE, IS_TAURI } from '@/constants'
@@ -12,6 +13,8 @@ import { watchCloudDocumentNotices } from '../documents/notifications'
  * stays out of that build; app code outside Cloud's folders imports Cloud only from here.
  */
 import type { SaveToCloud } from '../drafts/save'
+import { communityLibraryCatalog, workspaceLibraries } from '../libraries'
+import type { HandleAutomationRequest } from '../pairing/run'
 import { watchCloudRooms } from '../rooms/live'
 import { cloudServers, homeCloudServer, isCloudSiteServer } from '../servers/store'
 import { cloudConnection } from '../sessions/connection'
@@ -43,6 +46,7 @@ export {
   signInToSaveTo
 } from '../documents/save'
 export { useHomeCloud } from '../home'
+export { pairedWithAgent } from '../pairing/stored'
 export { officialCloudSignedIn } from '../servers/official'
 export { openingCloudLink } from '../sessions/startup'
 export { CLOUD_STORAGE_PROVIDER_ID } from '../sessions/token'
@@ -58,13 +62,14 @@ export {
 export const CLOUD_INCLUDED: boolean = true
 
 /**
- * Starts Cloud sign-ins, links, live rooms, comments, document notifications, and forgetting an
- * account another replaced;
- * returns what stops their watchers.
+ * Starts Cloud sign-ins, links, live rooms, comments, document notifications, forgetting an
+ * account another replaced, and the community gallery's libraries; returns what stops their
+ * watchers.
  */
 export function startCloud(options: {
   leaveLinkAddress(): Promise<unknown>
   saveTo: SaveToCloud
+  handleAutomationRequest: HandleAutomationRequest
 }): () => void {
   const stopProfile = watchEffect(() => {
     const binding = IS_TAURI ? activeTab.value?.store.getStorageBinding() : null
@@ -72,11 +77,10 @@ export function startCloud(options: {
       binding?.providerId === CLOUD_STORAGE_PROVIDER_ID
         ? binding.profileId
         : homeCloudServer.value?.id
+    const fallbackServerId = IS_TAURI ? desktopServer : null
     const serverId = IS_CLOUD_SITE
       ? cloudServers.value.find((entry) => isCloudSiteServer(entry.id))?.id
-      : IS_TAURI
-        ? desktopServer
-        : null
+      : fallbackServerId
     const connection = serverId ? cloudConnection(serverId) : null
     siteProfile.value = connection?.state === 'signed-in' ? connection.account : null
   })
@@ -84,6 +88,9 @@ export function startCloud(options: {
   const stopComments = watchCloudComments()
   const stopAccountSwitches = watchCloudAccountSwitches()
   const stopNotices = watchCloudDocumentNotices()
+  const libraries = useLibraryService()
+  libraries.places.useWorkspaces(workspaceLibraries)
+  libraries.places.useCommunity(communityLibraryCatalog())
   void startCloudSessions(options)
   return () => {
     stopProfile()

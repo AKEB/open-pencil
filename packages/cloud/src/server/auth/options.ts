@@ -1,9 +1,11 @@
+import type { ClientMetadataResourceFetch } from '@better-auth/oauth-provider'
 import type { BetterAuthOptions } from 'better-auth'
 
 import type { AuthenticationEmailService } from './email'
 import type { ProxyIdentity } from './schema'
 
 export type CloudAuthRuntimeOptions = {
+  fetchClientMetadata?: ClientMetadataResourceFetch
   proxySSO?: boolean
   onProxyCreated?: (userId: string, identity: ProxyIdentity) => Promise<void>
   idleSeconds?: number

@@ -92,7 +92,7 @@ const invert = (m: Mat3): Mat3 | null => {
   ]
 }
 
-const mapPoints = (matrix: Mat3, ptArr: number[]): number[] => {
+const mapPoints = (matrix: Mat3, ptArr: readonly number[]): number[] => {
   if (ptArr.length % 2) throw new Error('mapPoints requires even length [x,y,...].')
   const out = ptArr.slice()
   for (let i = 0; i < out.length; i += 2) {
@@ -115,6 +115,15 @@ const mapPoint = (m: Mat3, p: Vector): Vector => {
 /** A 2 × 3 affine transform, as Figma stores gradient and image transforms, as a 3 × 3 matrix. */
 const fromAffine = (t: AffineTransform): Mat3 => [t.m00, t.m01, t.m02, t.m10, t.m11, t.m12, 0, 0, 1]
 
+const toAffine = ([m00, m01, m02, m10, m11, m12]: Mat3): AffineTransform => ({
+  m00,
+  m01,
+  m02,
+  m10,
+  m11,
+  m12
+})
+
 const Matrix = {
   identity,
   multiply,
@@ -124,6 +133,7 @@ const Matrix = {
   invert,
   mapPoints,
   mapPoint,
-  fromAffine
+  fromAffine,
+  toAffine
 }
 export default Matrix

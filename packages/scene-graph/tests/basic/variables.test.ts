@@ -27,6 +27,29 @@ describe('Variables', () => {
     expect(graph.variables.get(accent.id)?.name).toBe('Accent')
   })
 
+  test('deleting a variable or its collection keeps the records and the layers bound', () => {
+    const graph = new SceneGraph()
+    const collection = graph.createCollection('Sizes')
+    const gap = graph.createVariable('Gap', 'FLOAT', collection.id, 6)
+    const pad = graph.createVariable('Pad', 'FLOAT', collection.id, 2)
+    const node = graph.createNode('FRAME', pageId(graph), { name: 'Box' })
+    graph.bindVariable(node.id, 'itemSpacing', gap.id)
+
+    graph.deleteVariable(gap.id)
+
+    expect(graph.variables.get(gap.id)?.deleted).toBe(true)
+    expect(collection.variableIds).toEqual([pad.id])
+    expect(node.boundVariables.itemSpacing).toBe(gap.id)
+    expect(graph.resolveVariableForNode(node.id, gap.id)).toBe(6)
+
+    graph.deleteCollection(collection.id)
+    expect(graph.variableCollections.get(collection.id)?.deleted).toBe(true)
+    expect(graph.variableCollections.get(collection.id)?.variableIds).toEqual([])
+    expect(graph.variables.get(pad.id)?.deleted).toBe(true)
+    expect(graph.getLiveCollections()).toEqual([])
+    expect(node.boundVariables.itemSpacing).toBe(gap.id)
+  })
+
   test('add and resolve color variable', () => {
     const graph = new SceneGraph()
     graph.addCollection({
@@ -418,6 +441,31 @@ describe('Variables', () => {
     )
     expect(() => graph.bindVariable(node.id, 'fontFamily', count.id)).toThrow(
       'Cannot bind FLOAT variable to string field "fontFamily"'
+    )
+  })
+
+  test('a text style binds its face and paragraph fields, which a layer does not', () => {
+    const graph = new SceneGraph()
+    const collection = graph.createCollection('Type')
+    const weight = graph.createVariable('Weight', 'FLOAT', collection.id, 700)
+    const face = graph.createVariable('Face', 'STRING', collection.id, 'Bold')
+    const style = graph.createNode('TEXT', pageId(graph), { sharedStyleType: 'TEXT' })
+    const text = graph.createNode('TEXT', pageId(graph))
+
+    graph.bindVariable(style.id, 'fontWeight', weight.id)
+    graph.bindVariable(style.id, 'fontStyle', face.id)
+    graph.bindVariable(style.id, 'paragraphSpacing', weight.id)
+
+    expect(Object.keys(style.boundVariables)).toEqual([
+      'fontWeight',
+      'fontStyle',
+      'paragraphSpacing'
+    ])
+    expect(() => graph.bindVariable(style.id, 'fontStyle', weight.id)).toThrow(
+      'Cannot bind FLOAT variable to text style field "fontStyle"'
+    )
+    expect(() => graph.bindVariable(text.id, 'fontWeight', weight.id)).toThrow(
+      'Unknown binding field "fontWeight"'
     )
   })
 

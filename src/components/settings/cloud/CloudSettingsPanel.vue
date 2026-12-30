@@ -29,7 +29,7 @@ import { cloudServers } from './ui'
  */
 const { servers, listed = true } = defineProps<{
   servers: CloudServerEntry[]
-  /** Whether the hosted service takes sign-ins yet; until then the `hosted` slot stands in. */
+  /** Whether the hosted service takes sign-ins from this editor; until then only self-hosted is offered. */
   listed?: boolean
 }>()
 const emit = defineEmits<{
@@ -53,12 +53,10 @@ const hasSession = (server: CloudServerEntry) =>
   server.session === 'terms'
 const menuUI = menu()
 const t = useMessages('cloud/editor')
-const title = (server: CloudServerEntry) =>
-  IS_TAURI && server.host === MY_GAMES_CLOUD.host
-    ? MY_GAMES_CLOUD.name
-    : server.kind === 'official'
-      ? t.value.productName
-      : server.host
+function title(server: CloudServerEntry) {
+  if (IS_TAURI && server.host === MY_GAMES_CLOUD.host) return MY_GAMES_CLOUD.name
+  return server.kind === 'official' ? t.value.productName : server.host
+}
 </script>
 
 <template>

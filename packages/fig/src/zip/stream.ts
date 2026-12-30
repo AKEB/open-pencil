@@ -1,10 +1,23 @@
 import { Zip, ZipDeflate, ZipPassThrough } from 'fflate'
 
+import { assertWritableArchive } from './limits'
+
 /** A file a streamed archive holds, deflated or stored as given. */
 export interface ZipStreamEntry {
   name: string
   data: Uint8Array
   deflate?: boolean
+}
+
+/**
+ * The modification time every entry of a written archive records. fflate otherwise stamps the
+ * time of the write, so the same files written a moment apart differ in their entry headers. ZIP
+ * stores the time as a DOS date, which starts at 1980, and fflate writes it from the local fields
+ * of the zone current at the write, so the date is built at each write: one built earlier would
+ * read as 1979 after the zone moves west, which fflate refuses.
+ */
+export function zipEntryMtime(): Date {
+  return new Date(1980, 0, 1)
 }
 
 /** How much of an entry is handed on at a time, so a large image never moves as one piece. */
@@ -18,6 +31,7 @@ function* zipChunks(entries: readonly ZipStreamEntry[]): Generator<Uint8Array> {
   })
   for (const entry of entries) {
     const file = entry.deflate ? new ZipDeflate(entry.name) : new ZipPassThrough(entry.name)
+    file.mtime = zipEntryMtime()
     zip.add(file)
     let start = 0
     do {
@@ -54,6 +68,7 @@ export function pullStream(iterator: Iterator<Uint8Array>): ReadableStream<Uint8
  * writing one costs the file's bytes once rather than a second copy of them.
  */
 export function zipStream(entries: readonly ZipStreamEntry[]): ReadableStream<Uint8Array> {
+  assertWritableArchive(entries)
   return pullStream(zipChunks(entries))
 }
 

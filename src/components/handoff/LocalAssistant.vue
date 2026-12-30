@@ -28,6 +28,7 @@ import { deckTheme } from '@/app/editor/handoff/palette'
 import { planAnswer } from '@/app/editor/handoff/plan-prompt'
 import { handoff } from '@/app/editor/handoff/rollout'
 import { focusNodes } from '@/app/editor/selection/focus'
+import AppNumberInput from '@/components/ui/input/AppNumberInput.vue'
 
 import ImportSlides from './ImportSlides.vue'
 import PaintAssistant from './PaintAssistant.vue'
@@ -342,7 +343,7 @@ function apply() {
         >
         <label v-if="entrance"
           >{{ ru ? 'Секунды' : 'Seconds' }}
-          <input type="number" min="0.1" max="3" step="0.05" v-model.number="seconds"
+          <AppNumberInput min="0.1" max="3" step="0.05" v-model="seconds"
         /></label>
       </template>
       <div v-for="item in draft" :key="item.id">

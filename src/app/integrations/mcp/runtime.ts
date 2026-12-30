@@ -8,11 +8,9 @@ import {
 } from '@open-pencil/core/constants'
 
 import { getMCPServerURL } from '@/app/automation/mcp/spawn'
-import { describeDiagnosticError, recordMCPConnectionFailure } from '@/app/diagnostics'
-import { appCredentialServices } from '@/app/settings/credentials/app'
 
-import { enabledMCPConnections, mcpAccessRevision, requireCurrentAccess } from './store'
-import type { MCPConnection } from './types'
+import { mcpAgentConnections } from './headers'
+import { mcpAccessRevision, requireCurrentAccess } from './store'
 import { recheckWorkspace } from './workspace'
 
 export type BuiltInMCPServerOptions = {
@@ -40,33 +38,16 @@ export function builtInMCPServer(options: BuiltInMCPServerOptions): McpServer {
   }
 }
 
-async function externalMCPServer(connection: MCPConnection): Promise<McpServer> {
-  const headers = []
-  if (connection.authentication.type === 'bearer') {
-    try {
-      const token = await appCredentialServices.resolver.resolve(
-        connection.authentication.credentialRef
-      )
-      if (!token) throw new Error('MCP connection needs a bearer token')
-      headers.push({ name: 'Authorization', value: `Bearer ${token}` })
-    } catch (error) {
-      recordMCPConnectionFailure({ operation: 'connect', ...describeDiagnosticError(error) })
-      throw error
-    }
-  }
-  return {
-    type: 'http',
-    name: connection.name,
-    url: connection.transport.url,
-    headers
-  }
-}
-
 export async function buildACPMCPServers(options: BuiltInMCPServerOptions): Promise<McpServer[]> {
   const revision = mcpAccessRevision.value
   await recheckWorkspace()
   requireCurrentAccess(revision)
-  const external = await Promise.all(enabledMCPConnections.value.map(externalMCPServer))
+  const external = (await mcpAgentConnections()).map(({ connection, headers }): McpServer => ({
+    type: 'http',
+    name: connection.name,
+    url: connection.transport.url,
+    headers: Object.entries(headers).map(([name, value]) => ({ name, value }))
+  }))
   requireCurrentAccess(revision)
   return [builtInMCPServer(options), ...external]
 }

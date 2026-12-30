@@ -18,6 +18,7 @@ import { duplicateCampaign } from '@/app/editor/handoff/campaign-copy'
 import { checkSafeArea } from '@/app/editor/handoff/campaign-presets'
 import { requireNode } from '@/app/editor/handoff/require-node'
 import { paintKind, validatedPreset } from '@/app/editor/handoff/retouch'
+import AppNumberInput from '@/components/ui/input/AppNumberInput.vue'
 
 import CampaignKits from './CampaignKits.vue'
 import GeneratePlan from './GeneratePlan.vue'
@@ -213,7 +214,7 @@ async function exportPack(editable = false) {
         ru
           ? 'Проверять отступ полей при экспорте, px (0 выключено)'
           : 'Check slot margins on export, px (0 off)'
-      }}<input v-model.number="safeArea" type="number" min="0" max="200" class="w-full border"
+      }}<AppNumberInput v-model="safeArea" min="0" max="200" class="w-full border"
     /></label>
     <button :disabled="busy || (!slots.length && !photos.length)" @click="exportPack()">
       {{ ru ? 'Скачать два PNG' : 'Download two PNGs' }} · 768 / 1440

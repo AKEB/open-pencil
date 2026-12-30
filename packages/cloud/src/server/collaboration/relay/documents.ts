@@ -7,18 +7,21 @@ import { protectedLink } from '#cloud/server/sharing/password'
 import { anyBanned } from '#cloud/server/sharing/suspended'
 import type { Kysely } from 'kysely'
 
-import type { CollaborationRelayOptions } from './hub'
+import type { CollaborationRelayOptions } from './options'
 
 /**
  * The relay's lookups of a document: its participant limit under `policy`, none while it is taken
- * down, and its epoch.
+ * down, its epoch, and its collaboration format.
  */
 export function relayDocumentLookups(
   database: Kysely<CloudDatabase>,
   policy: CloudPolicy,
   deploymentMode: 'official' | 'self-hosted',
   shareLifetimeDays?: number
-): Pick<CollaborationRelayOptions, 'maximumParticipants' | 'currentRoomEpoch' | 'stillAllowed'> {
+): Pick<
+  CollaborationRelayOptions,
+  'maximumParticipants' | 'currentRoomFormat' | 'currentRoomEpoch' | 'stillAllowed'
+> {
   async function allowedLink(
     context: Awaited<ReturnType<typeof workspacePolicyContext>>,
     shareId: string,
@@ -127,6 +130,14 @@ export function relayDocumentLookups(
         .where('id', '=', documentId)
         .executeTakeFirst()
       return document?.collaborationEpoch ?? null
+    },
+    async currentRoomFormat(documentId) {
+      const document = await database
+        .selectFrom('document')
+        .select('collaborationFormat')
+        .where('id', '=', documentId)
+        .executeTakeFirst()
+      return document?.collaborationFormat ?? 0
     }
   }
 }

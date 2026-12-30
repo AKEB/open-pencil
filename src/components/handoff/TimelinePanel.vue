@@ -21,6 +21,7 @@ import {
 } from '@/app/editor/handoff/timeline'
 import { applyTiming, linkedTiming, readTiming, timingPayload } from '@/app/editor/handoff/timing'
 import { png } from '@/app/editor/handoff/versions'
+import AppNumberInput from '@/components/ui/input/AppNumberInput.vue'
 
 import GeneratePlan from './GeneratePlan.vue'
 import LayerTracks from './LayerTracks.vue'
@@ -407,19 +408,17 @@ async function render(format: 'play' | 'svg' | 'webm' | 'mp4' | 'gif') {
     }}</small>
     <fieldset :disabled="busy" class="grid min-w-0 grid-cols-1 gap-2">
       <div class="grid grid-cols-[1.4fr_1fr_1fr_1fr_1.25rem] gap-1 text-center">
-        <span>{{ ru ? 'мс' : 'ms' }}</span
-        ><span>X</span><span>Y</span><span>α</span>
+        <span>{{ ru ? 'мс' : 'ms' }}</span><span>X</span><span>Y</span><span>α</span>
       </div>
       <div
         v-for="(item, i) in keys"
         :key="i"
         class="grid grid-cols-[1.4fr_1fr_1fr_1fr_1.25rem] gap-1"
       >
-        <input
+        <AppNumberInput
           v-for="field in ['ms', 'x', 'y', 'opacity'] as const"
           :key="field"
-          v-model.number="item[field]"
-          type="number"
+          v-model="item[field]"
           :step="field === 'opacity' ? 0.1 : 1"
           :aria-label="
             (ru ? { ms: 'Время, мс', x: 'X', y: 'Y', opacity: 'Непрозрачность' }[field] : field) +
@@ -456,14 +455,13 @@ async function render(format: 'play' | 'svg' | 'webm' | 'mp4' | 'gif') {
         >
           <label v-for="(name, j) in ['X1', 'Y1', 'X2', 'Y2']" :key="name"
             >{{ name }}
-            <input
+            <AppNumberInput
               class="w-full bg-transparent"
-              type="number"
               min="0"
               max="1"
               step="0.01"
               :aria-label="name + ' ' + (i + 1)"
-              v-model.number="item.easing[j]"
+              v-model="item.easing[j]"
             />
           </label>
         </div>
@@ -552,15 +550,15 @@ async function render(format: 'play' | 'svg' | 'webm' | 'mp4' | 'gif') {
           </button>
           <label
             >{{ ru ? 'Начало звука, мс' : 'Audio start (ms)'
-            }}<input type="number" v-model.number="offset" min="0" :max="duration - 1"
+            }}<AppNumberInput v-model="offset" min="0" :max="duration - 1"
           /></label>
           <label
             >{{ ru ? 'Обрезать начало, мс' : 'Trim start (ms)'
-            }}<input type="number" v-model.number="trim" min="0" max="3600000"
+            }}<AppNumberInput v-model="trim" min="0" max="3600000"
           /></label>
           <label
             >{{ ru ? 'Длина, мс (0 до конца)' : 'Clip length (ms, 0 to end)'
-            }}<input type="number" v-model.number="lengthMs" min="0" max="30000"
+            }}<AppNumberInput v-model="lengthMs" min="0" max="30000"
           /></label>
           <label
             >{{ ru ? 'Громкость' : 'Volume' }} {{ volume }}%<input

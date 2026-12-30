@@ -1,16 +1,13 @@
-import type { Meta, StoryObj } from '@storybook/vue3-vite'
+import preview from '#storybook/preview'
 
 import AISetupWelcome from './AISetupWelcome.vue'
 
-const meta = {
+const meta = preview.meta({
   title: 'App/Settings/AI Setup/Welcome',
   component: AISetupWelcome
-} satisfies Meta<typeof AISetupWelcome>
+})
 
-export default meta
-type Story = StoryObj<typeof meta>
-
-export const Default: Story = {}
-export const Narrow: Story = {
+export const Default = meta.story({})
+export const Narrow = meta.story({
   decorators: [() => ({ template: '<div class="w-[16rem]"><story /></div>' })]
-}
+})

@@ -20,7 +20,7 @@ export function alternatives(answer: string) {
 }
 type Editor = Pick<
   ReturnType<typeof createEditor>,
-  'createShape' | 'updateNode' | 'graph' | 'state'
+  'undo' | 'createShape' | 'updateNodeWithUndo' | 'graph' | 'state'
 >
 export function placeText(editor: Editor, page: string, copy: string) {
   const text = copy.trim()
@@ -34,12 +34,15 @@ export function placeText(editor: Editor, page: string, copy: string) {
   const x = editor.graph
     .getChildren(page)
     .reduce((edge, node) => Math.max(edge, node.x + node.width + 48), 0)
-  const id = editor.createShape('TEXT', x, 0, 320, 40, page, text.slice(0, 48))
-  editor.updateNode(id, {
-    text,
-    fontSize: 18,
-    textAutoResize: 'HEIGHT',
-    fills: [{ type: 'SOLID', visible: true, opacity: 1, color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }]
+  let id = ''
+  editor.undo.runBatch('Insert copy', () => {
+    id = editor.createShape('TEXT', x, 0, 320, 40, page, text.slice(0, 48))
+    editor.updateNodeWithUndo(id, {
+      text,
+      fontSize: 18,
+      textAutoResize: 'HEIGHT',
+      fills: [{ type: 'SOLID', visible: true, opacity: 1, color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }]
+    })
   })
   return id
 }

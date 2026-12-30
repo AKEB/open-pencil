@@ -23,11 +23,17 @@ import * as oauth from './migrations/019_oauth'
 import * as documentDescription from './migrations/020_document_description'
 import * as slides from './migrations/021_slides'
 import * as handoff from './migrations/022_handoff'
+import * as revisionCover from './migrations/022_revision_cover'
+import * as dailyActivity from './migrations/023_daily_activity'
 import * as presentation from './migrations/023_presentation'
+import * as documentLibraries from './migrations/024_document_libraries'
 import * as upload from './migrations/024_presentation_upload'
+import * as documentLicensing from './migrations/025_document_licensing'
 import * as guest from './migrations/025_presentation_guest'
+import * as collaborationFormat from './migrations/026_collaboration_format'
 import * as events from './migrations/026_handoff_event'
 import * as poll from './migrations/027_session_poll'
+import * as webhooks from './migrations/027_webhooks'
 import * as guestToken from './migrations/028_guest_presentation_token'
 import * as pollSummary from './migrations/029_poll_summary'
 import * as workshopTimer from './migrations/030_workshop_timer'
@@ -99,7 +105,13 @@ const migrations: Record<string, CloudMigration> = {
   '041_domain_claim': domainClaim,
   '042_studio_teams': studioTeams,
   '043_layer_touch': layerTouch,
-  '044_brief_editor': briefEditor
+  '044_brief_editor': briefEditor,
+  '045_revision_cover': revisionCover,
+  '046_daily_activity': dailyActivity,
+  '047_document_libraries': documentLibraries,
+  '048_document_licensing': documentLicensing,
+  '049_collaboration_format': collaborationFormat,
+  '050_webhooks': webhooks
 }
 
 /** Cloud's migrations, in order. */

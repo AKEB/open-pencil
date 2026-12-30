@@ -19,6 +19,11 @@ export const settingsMessageDefaults = {
   animations: 'Animations',
   animationsSystem: 'Follow system',
   animationsOff: 'Off',
+  windowFrame: 'Title bar',
+  windowFrameDescription:
+    'Compact puts the tabs in the title bar, with OpenPencil’s own window buttons.',
+  windowFrameCompact: 'Compact',
+  windowFrameSystem: 'System',
   accentColor: 'Accent color',
   accentBlue: 'Blue',
   accentPurple: 'Purple',
@@ -29,6 +34,7 @@ export const settingsMessageDefaults = {
   accentGreen: 'Green',
   accentGraphite: 'Graphite',
   accentCustom: 'Custom color',
+  accentSystem: 'System accent color',
   toolbar: 'Toolbar',
   toolbarDescription:
     'Drag tools to reorder them, and drop one onto another to put both in a menu. Hidden tools keep their shortcuts.',
@@ -53,6 +59,17 @@ export const settingsMessageDefaults = {
   toolbarAlignMiddle: 'Middle',
   toolbarAlignBottom: 'Bottom',
   customizeToolbar: 'Customize toolbar…',
+  frameHeader: 'Frame header',
+  frameHeaderDescription:
+    'What the canvas shows beside the names of frames and components. Buttons on hover show while a frame is hovered or selected; those that do not fit go in More.',
+  frameHeaderMarks: 'Details',
+  frameHeaderActions: 'Buttons',
+  frameHeaderPlayHint: 'Shown on frames with controls or motion',
+  customizeFrameHeader: 'Customize frame header…',
+  frameHeaderShowWhen: params('When to show {tool}'),
+  frameHeaderAlways: 'Always',
+  frameHeaderOnHover: 'On hover',
+  frameHeaderOff: 'Off',
   title: 'Settings',
   description: 'Manage integrations and app preferences.',
   general: 'General',
@@ -67,6 +84,12 @@ export const settingsMessageDefaults = {
   recentFilesLimit: 'Number of recent files',
   recentFilesLimitCustom: 'Custom…',
   recentFilesLimitRange: params('Enter a whole number from {min} to {max}.'),
+  tabs: 'Tabs',
+  tabsDescription:
+    'Tabs you used last stay ready, so switching back is instant and finds them as you left them. Fewer tabs use less memory.',
+  warmTabs: 'Tabs kept ready',
+  warmTabsCustom: 'Custom…',
+  warmTabsRange: params('Enter a whole number from {min} to {max}.'),
   languageDescription: 'Choose the language used by the app interface.',
   editing: 'Editing',
   snappingDescription: 'Control alignment while editing paths, moving, and resizing layers.',
@@ -122,5 +145,14 @@ export const settingsMessageDefaults = {
   storage: 'Storage',
   cloud: 'Cloud',
   mobilePanelNavigation: 'Mobile panel navigation',
-  notifications: 'Notifications'
+  notifications: 'Notifications',
+  cache: 'Cache',
+  cacheDescription:
+    'Downloaded fonts and generated previews kept on this computer. Clearing is safe: they download or regenerate when needed.',
+  cacheFonts: 'Downloaded fonts',
+  cachePreviews: 'Recent file previews',
+  cacheOther: 'Other',
+  clearCache: 'Clear cache',
+  cacheClearFailed: 'Could not clear the cache.',
+  cacheMeasureFailed: 'Could not measure the cache.'
 } as const

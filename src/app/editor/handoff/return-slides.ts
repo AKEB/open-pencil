@@ -4,6 +4,7 @@ import { createDocumentGraph } from '@open-pencil/core'
 import { BLACK } from '@open-pencil/core/constants'
 import { imageHeader, computeImageHash } from '@open-pencil/scene-graph/images'
 import { createSlide, slideRows, type SlideTransition } from '@open-pencil/scene-graph/slides'
+import { easingPreset } from '@open-pencil/scene-graph/variables'
 
 import { pigment } from './palette'
 import { first, slidePackage, slideText } from './slide-package'
@@ -193,7 +194,7 @@ function slideTransition(current: Element, next?: Element): SlideTransition | nu
   if (!automatic && style === 'NONE') return null
   return {
     style,
-    curve: 'LINEAR',
+    easing: easingPreset('LINEAR'),
     duration:
       duration && /^\d{1,5}$/.test(duration)
         ? Math.min(60, Number(duration) / 1000)

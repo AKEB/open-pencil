@@ -56,6 +56,7 @@ test('two fig saves preserve categories, note pins, native labels and unsupporte
       offset: { x: 12, y: 15 }
     }
   ]
+  node.source = { ...node.source, fig: { ...node.source.fig, rawNodeFields: {} } }
   node.source.fig.rawNodeFields.annotations = raw
   let reopened = graph
   for (let i = 0; i < 2; i++) {

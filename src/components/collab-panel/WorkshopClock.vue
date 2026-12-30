@@ -4,6 +4,7 @@ import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 
 import { cloudHandoff } from '@/app/cloud/integration'
 import { useEditorStore } from '@/app/editor/active-store'
+import AppNumberInput from '@/components/ui/input/AppNumberInput.vue'
 defineProps<{ ru: boolean }>()
 const store = useEditorStore()
 type State = Awaited<ReturnType<NonNullable<ReturnType<typeof cloudHandoff>>['timer']>>
@@ -81,7 +82,7 @@ useIntervalFn(() => {
         <template v-else>
           <label
             >{{ ru ? 'Секунды' : 'Seconds' }}
-            <input v-model.number="duration" class="w-16" type="number" min="1" max="7200"
+            <AppNumberInput v-model="duration" class="w-16" min="1" max="7200"
           /></label>
           <button
             :disabled="!Number.isInteger(duration) || duration < 1 || duration > 7200"

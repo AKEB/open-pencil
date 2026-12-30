@@ -7,6 +7,7 @@ import { handoffProfile } from '@open-pencil/core'
 import { useEditorStore } from '@/app/editor/active-store'
 import { insertKit, readKit, campaignKits } from '@/app/editor/handoff/campaign-presets'
 import { focusNodesOnTheirPage } from '@/app/editor/selection/focus'
+import AppNumberInput from '@/components/ui/input/AppNumberInput.vue'
 
 import TeamTemplates from './TeamTemplates.vue'
 
@@ -124,15 +125,15 @@ async function create() {
       <template v-if="kit.format">
         <label
           >{{ ru ? 'Ширина' : 'Width'
-          }}<input type="number" min="240" max="4096" v-model.number="kit.format.width"
+          }}<AppNumberInput min="240" max="4096" v-model="kit.format.width"
         /></label>
         <label
           >{{ ru ? 'Высота' : 'Height'
-          }}<input type="number" min="180" max="4096" v-model.number="kit.format.height"
+          }}<AppNumberInput min="180" max="4096" v-model="kit.format.height"
         /></label>
         <label
           >{{ ru ? 'Поля до 15%' : 'Inset up to 15%'
-          }}<input type="number" min="0" max="200" v-model.number="kit.format.margin"
+          }}<AppNumberInput min="0" max="200" v-model="kit.format.margin"
         /></label>
       </template>
       <label

@@ -1,6 +1,6 @@
 import { useLocalStorage } from '@vueuse/core'
 
-import type { LibraryCatalogSource } from './catalog/routed'
+export type LibraryCatalogSource = 'local' | 'storage'
 
 interface LibraryPreferences {
   catalogSource: LibraryCatalogSource

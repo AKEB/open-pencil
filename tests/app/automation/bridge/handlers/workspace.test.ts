@@ -29,7 +29,7 @@ let serverId: string
 beforeEach(async () => {
   createHomeTab()
   resetLocalCanvasStoreForTests(createMemoryLocalCanvasStore())
-  vi.spyOn(sync, 'enqueuePutCanvas').mockResolvedValue(undefined)
+  vi.spyOn(sync, 'enqueuePutCanvas').mockImplementation(async (input) => input)
   const server = await addCloudServer({
     kind: 'self-hosted',
     url: 'https://automation.example.com'
@@ -78,13 +78,20 @@ test('MCP binds the new tab to the selected workspace and queues the first revis
     syncStatus: 'pending',
     containerId: 'chosen'
   })
-  expect(sync.enqueuePutCanvas).toHaveBeenCalledWith(binding.documentId, 1)
+  expect(sync.enqueuePutCanvas).toHaveBeenCalledWith(
+    expect.objectContaining({ canvasId: binding.documentId, revision: 1 })
+  )
   home.homeLocation.value = { kind: 'workspace', id: 'another' }
-  const autosaved = Promise.withResolvers<void>()
-  vi.spyOn(sync, 'enqueuePutCanvas').mockImplementationOnce(async () => autosaved.resolve())
+  const autosaved = Promise.withResolvers<undefined>()
+  vi.spyOn(sync, 'enqueuePutCanvas').mockImplementationOnce(async (input) => {
+    autosaved.resolve(undefined)
+    return input
+  })
   store.createShape('RECTANGLE', 0, 0, 10, 10)
   await autosaved.promise
-  expect(sync.enqueuePutCanvas).toHaveBeenCalledWith(binding.documentId, 2)
+  expect(sync.enqueuePutCanvas).toHaveBeenCalledWith(
+    expect.objectContaining({ canvasId: binding.documentId, revision: 2 })
+  )
   expect(store.getStorageBinding()).toEqual(binding)
 }, 10000)
 

@@ -12,19 +12,16 @@ import {
   cloudServers,
   findCloudServer,
   homeCloudServer,
-  removeCloudServer,
   showCloudServerOnHome
 } from '@/app/cloud/servers/store'
-import { cloudConnection, forgetCloudConnection } from '@/app/cloud/sessions/connection'
-import { signOutOfCloud } from '@/app/cloud/sessions/sign-out'
-import { clearCloudSessionToken } from '@/app/cloud/sessions/token'
+import { cloudConnection } from '@/app/cloud/sessions/connection'
+import { disconnectCloudServer, signOutOfCloud } from '@/app/cloud/sessions/sign-out'
 import { openExternalLink, toast } from '@/app/shell/ui'
 import CampaignNoteHost from '@/components/campaigns/CampaignNoteHost.vue'
 import AppConfirmationDialog from '@/components/ui/dialog/AppConfirmationDialog.vue'
 import { useHeldContent } from '@/components/ui/overlay/held'
 
 import CloudSettingsPanel from './CloudSettingsPanel.vue'
-import CloudWaitlist from './CloudWaitlist.vue'
 import type { CloudServerEntry } from './types'
 
 /** The Cloud section of Settings: the saved servers with their live sessions, and their actions. */
@@ -97,12 +94,7 @@ async function remove() {
   const entry = removing.value?.entry
   removing.value = null
   if (!entry) return
-  const discovery = cloudConnection(entry.id).discovery
-  // End the session on the server when it answers; the app forgets the server either way.
-  if (discovery && entry.session === 'signed-in') await signOut(entry.id)
-  await clearCloudSessionToken(entry.id).catch(() => undefined)
-  forgetCloudConnection(entry.id)
-  removeCloudServer(entry.id)
+  if (!(await disconnectCloudServer(entry.id))) toast.error(t.value.settingsDisconnectSessionLeft)
 }
 </script>
 
@@ -121,7 +113,6 @@ async function remove() {
       @remove="askToRemove"
     >
       <template #campaign><CampaignNoteHost placement="settings-cloud" /></template>
-      <template #hosted><CloudWaitlist /></template>
     </CloudSettingsPanel>
     <AppConfirmationDialog
       :open="removing !== null"

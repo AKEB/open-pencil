@@ -23,6 +23,10 @@ test('instant prototype survives a fresh file and a subsequent patch without dro
     actions: [{ connectionType: 'BACK' }, { connectionType: 'CLOSE' }]
   }
   const annotations = [{ label: 'Padding' }]
+  button.source = {
+    ...button.source,
+    fig: { ...button.source.fig, rawNodeFields: { ...button.source.fig.rawNodeFields } }
+  }
   Object.assign(button.source.fig.rawNodeFields, {
     annotations,
     prototypeInteractions: [untouched]
@@ -59,6 +63,10 @@ test('a layer from an older client with raw fields only keeps its start and clic
   await initCodec()
   const editor = createEditor()
   const node = editor.graph.createNode('FRAME', editor.state.currentPageId)
+  node.source = {
+    ...node.source,
+    fig: { ...node.source.fig, rawNodeFields: { ...node.source.fig.rawNodeFields } }
+  }
   Object.assign(node.source.fig.rawNodeFields, {
     prototypeStartingPoint: { name: 'Existing', position: '!' },
     prototypeInteractions: [
@@ -87,6 +95,10 @@ test('retargeting preserves imported IDs, action order, transition and flow posi
   const [sessionID, localID] = b.id.split(':').map(Number)
   const id = { sessionID: 9, localID: 23 }
   const other = { event: { interactionType: 'ON_CLICK' }, actions: [] }
+  a.source = {
+    ...a.source,
+    fig: { ...a.source.fig, rawNodeFields: { ...a.source.fig.rawNodeFields } }
+  }
   a.source.fig.rawNodeFields.prototypeInteractions = [
     other,
     {
@@ -138,6 +150,10 @@ test('overlay settings, keyboard, delay, chained actions and smart transitions s
   const opaque = {
     event: { interactionType: 'ON_VOICE', voiceEventPhrase: 'hello' },
     actions: [{ connectionType: 'CLOSE' }]
+  }
+  button.source = {
+    ...button.source,
+    fig: { ...button.source.fig, rawNodeFields: { ...button.source.fig.rawNodeFields } }
   }
   button.source.fig.rawNodeFields.prototypeInteractions = [opaque]
   const read = async (graph: typeof g) => parseFigFile((await exportFigFile(graph)).slice().buffer)
@@ -245,6 +261,10 @@ test('deleting a rule or an action preserves opaque neighbors, keyboard modifier
   }
   const last = { connectionType: 'CLOSE', transitionResetVideoPosition: true }
   const id = { sessionID: 7, localID: 4 }
+  node.source = {
+    ...node.source,
+    fig: { ...node.source.fig, rawNodeFields: { ...node.source.fig.rawNodeFields } }
+  }
   node.source.fig.rawNodeFields.prototypeInteractions = [
     { event: { interactionType: 'DRAG' }, actions: [{ connectionType: 'BACK' }] },
     opaque,
@@ -312,6 +332,10 @@ test('B43 · changing a neighbouring card twice preserves a voice shortcut and a
     ],
     annotations: [{ label: 'Keep for accessibility' }]
   }
+  card.source = {
+    ...card.source,
+    fig: { ...card.source.fig, rawNodeFields: { ...card.source.fig.rawNodeFields } }
+  }
   Object.assign(card.source.fig.rawNodeFields, structuredClone(metadata))
   for (const name of ['Review', 'Pay']) {
     graph.updateNode(other.id, { name })
@@ -371,6 +395,10 @@ test('checkout keeps both routes to the same receipt, variant names and annotate
   const annotations = [
     { label: 'Spacing', categoryId: { sessionID: 9, localID: 4 }, properties: [{ type: 'WIDTH' }] }
   ]
+  card.source = {
+    ...card.source,
+    fig: { ...card.source.fig, rawNodeFields: { ...card.source.fig.rawNodeFields } }
+  }
   card.source.fig.rawNodeFields.annotations = annotations
   let graph = g
   for (let i = 0; i < 3; i++) {
@@ -399,6 +427,10 @@ test('The chosen scrolling axis and custom annotation category survive reopening
   const category = {
     id: { sessionID: 5, localID: 7 },
     custom: { label: 'Checkout rules', color: 'TEAL' }
+  }
+  frame.source = {
+    ...frame.source,
+    fig: { ...frame.source.fig, rawNodeFields: { ...frame.source.fig.rawNodeFields } }
   }
   frame.source.fig.rawNodeFields.annotationCategories = { version: 1, items: [category] }
   let graph = await parseFigFile((await exportFigFile(editor.graph)).slice().buffer)

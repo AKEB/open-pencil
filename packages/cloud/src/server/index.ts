@@ -97,6 +97,14 @@ export {
   type UploadCleanupService
 } from './cleanup'
 export {
+  createAgentPairingHub,
+  readPairedTabState,
+  type AgentPairingHub,
+  type AgentPairingHubOptions,
+  type PairedTabState,
+  type PairingSocket
+} from './agent-pairing'
+export {
   authorizeRelayTicket,
   createCollaborationRelay,
   createCollaborationStateStore,
@@ -107,6 +115,7 @@ export {
   type CollaborationRoomIdentity,
   type CollaborationStateStore,
   type SavedRoom,
+  type RoomLoadRecord,
   readRelayPeerState,
   type RelayPeerState,
   type RelayAuthorization,
@@ -164,6 +173,7 @@ export {
   createDocumentService,
   DocumentConflictError,
   DocumentForbiddenError,
+  DocumentInTrashError,
   DocumentNotFoundError,
   resolveDocumentAccess,
   UploadInvalidError,
@@ -329,3 +339,10 @@ export {
   type DocumentReportService,
   type DocumentReportServiceOptions
 } from './reports'
+export { startPeriodicWorker } from './worker/periodic'
+export {
+  createWebhookDeliveries,
+  WebhookTransportError,
+  type WebhookDeliveryService,
+  type WebhookTransport
+} from './webhooks'

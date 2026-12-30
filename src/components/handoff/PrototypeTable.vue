@@ -7,6 +7,7 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { isField, parseRows } from '@/app/editor/handoff/fields'
 import { field } from '@/app/editor/handoff/measure'
 import { orderSource } from '@/app/editor/handoff/order-source'
+import AppNumberInput from '@/components/ui/input/AppNumberInput.vue'
 
 import PrototypeFile from './PrototypeFile.vue'
 const { id, ru } = defineProps<{ id: string; ru: boolean }>()
@@ -149,11 +150,10 @@ function save(remove = false) {
           ? 'Записать столбцы в поля по порядку, начиная с номера (0 — отключить, только редактор и HTML)'
           : 'Copy columns to consecutive fields starting at (0 disables, editor and HTML only)'
       }}
-      <input
-        type="number"
+      <AppNumberInput
         min="0"
         max="32"
-        v-model.number="start"
+        v-model="start"
         class="w-full border border-border bg-transparent"
       />
     </label>

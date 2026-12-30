@@ -65,7 +65,13 @@ export function calendarDay(value: string) {
 }
 type Editor = Pick<
   ReturnType<typeof createEditor>,
-  'addCollection' | 'addVariable' | 'createShape' | 'updateNode' | 'state' | 'graph' | 'undo'
+  | 'addCollection'
+  | 'addVariable'
+  | 'createShape'
+  | 'updateNodeWithUndo'
+  | 'state'
+  | 'graph'
+  | 'undo'
 >
 function cartState(editor: Editor, title: string) {
   const id = generateId(),
@@ -152,11 +158,11 @@ export function insertOrder(
         plan.title + ' · Catalog'
       )
       const cart = editor.createShape('FRAME', left + 408, 0, 360, 376, page, 'Cart')
-      editor.updateNode(home, { prototypeStart: plan.title })
+      editor.updateNodeWithUndo(home, { prototypeStart: plan.title })
       label(home, plan.title, 24, 16)
       label(home, 'Catalog', 24, 64)
       label(cart, 'Cart', 24, 16)
-      editor.updateNode(label(cart, 'Items', 24, 56), { boundVariables: { text: cartId } })
+      editor.updateNodeWithUndo(label(cart, 'Items', 24, 56), { boundVariables: { text: cartId } })
       const row = (
         parent: string,
         name: string,
@@ -173,7 +179,7 @@ export function insertOrder(
           parent,
           name
         )
-        editor.updateNode(card, {
+        editor.updateNodeWithUndo(card, {
           ...(action
             ? { prototypeRules: changeCart(cartId, target, action === 'add' ? name : undefined) }
             : { prototypeClick: target }),
@@ -208,7 +214,7 @@ export function insertOrder(
       page,
       second.title
     )
-    if (!plan.products) editor.updateNode(frame, { prototypeStart: plan.title })
+    if (!plan.products) editor.updateNodeWithUndo(frame, { prototypeStart: plan.title })
     build(frame, plan, review)
     build(review, second, frame)
     if (plan.confirmation) {
@@ -222,7 +228,7 @@ export function insertOrder(
         plan.confirmation.receipt
       )
       if (colors)
-        editor.updateNode(done, {
+        editor.updateNodeWithUndo(done, {
           fills: [{ type: 'SOLID', color: pigment(colors.background), visible: true, opacity: 1 }]
         })
       label(done, plan.confirmation.receipt, 24, 32)
@@ -235,7 +241,7 @@ export function insertOrder(
         review,
         'Confirm'
       )
-      editor.updateNode(confirm, {
+      editor.updateNodeWithUndo(confirm, {
         prototypeClick: done,
         cornerRadius: button?.radius ?? 8,
         fills: [
@@ -254,7 +260,7 @@ export function insertOrder(
   function label(parent: string, value: string, x: number, y: number, light = false) {
     const id = editor.createShape('TEXT', x, y, 288, 48, parent, 'Label')
     const c = light ? 1 : 0.08
-    editor.updateNode(id, {
+    editor.updateNodeWithUndo(id, {
       text: value,
       ...(colors ? { fontFamily: colors.font } : {}),
       fontSize: 16,
@@ -273,14 +279,14 @@ export function insertOrder(
   }
   function build(root: string, screen: OrderForm, go?: string) {
     if (colors)
-      editor.updateNode(root, {
+      editor.updateNodeWithUndo(root, {
         fills: [{ type: 'SOLID', color: pigment(colors.background), visible: true, opacity: 1 }]
       })
     if (banner) {
       const imageHash = computeImageHash(banner)
       editor.graph.images.set(imageHash, banner.slice())
       const id = editor.createShape('RECTANGLE', 24, 16, 312, 96, root, 'Banner')
-      editor.updateNode(id, {
+      editor.updateNodeWithUndo(id, {
         fills: [
           {
             type: 'IMAGE',
@@ -306,7 +312,7 @@ export function insertOrder(
       let ink = { r: shade, g: shade, b: shade, a: 1 }
       if (colors && (white || name === 'Heading' || go))
         ink = pigment(white ? colors.background : colors.foreground)
-      editor.updateNode(id, {
+      editor.updateNodeWithUndo(id, {
         text: value,
         ...(colors ? { fontFamily: colors.font } : {}),
         fontSize: 16,
@@ -324,7 +330,7 @@ export function insertOrder(
       if (index !== 0 || !items) return false
       if (go) text(root, 'Label', caption, 24, top)
       const value = label(root, caption, 24, top + (go ? 28 : 0))
-      editor.updateNode(value, { boundVariables: { text: items } })
+      editor.updateNodeWithUndo(value, { boundVariables: { text: items } })
       return true
     }
     text(root, 'Heading', screen.title, 24, 20 + offset)
@@ -346,7 +352,7 @@ export function insertOrder(
         )
         const node = editor.graph.getNode(id)
         if (!node) throw new Error('Field creation failed')
-        editor.updateNode(id, {
+        editor.updateNodeWithUndo(id, {
           cornerRadius: fieldRadius,
           pluginData: asField(node, true, i + 1),
           fills: [
@@ -364,7 +370,7 @@ export function insertOrder(
         root,
         submit ? 'Submit' : 'Field ' + (i + 1)
       )
-      editor.updateNode(block, {
+      editor.updateNodeWithUndo(block, {
         ...(go ? { prototypeClick: go } : {}),
         cornerRadius: (submit ? button : field)?.radius ?? 8,
         fills: [

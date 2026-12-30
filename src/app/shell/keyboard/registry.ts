@@ -7,8 +7,9 @@ import {
   copySelectionProperties,
   pasteClipboardProperties
 } from '@/app/editor/clipboard/properties'
+import { openFindFromKey } from '@/app/editor/find/open'
 import { requestRenameSelection } from '@/app/editor/selection/rename-dialog'
-import { follow, presenceOf } from '@/app/presence/registry'
+import { stopFollowingOnEscape } from '@/app/presence/registry'
 import { openSettingsDialog } from '@/app/settings/dialog'
 import { setSnappingPreference } from '@/app/settings/preferences/apply'
 import { toggleGuides } from '@/app/settings/preferences/guides'
@@ -129,6 +130,24 @@ export function appShortcuts(options: KeyboardShortcutOptions): EditorShortcut[]
       global: true
     },
     {
+      id: 'find',
+      keys: menuKeys('find'),
+      run: () => openFindFromKey(store),
+      global: true
+    },
+    {
+      id: 'find-next',
+      keys: menuKeys('find-next'),
+      run: () => void store.find.step(1),
+      global: true
+    },
+    {
+      id: 'find-previous',
+      keys: menuKeys('find-previous'),
+      run: () => void store.find.step(-1),
+      global: true
+    },
+    {
       id: 'rename-selection',
       keys: menuKeys('selection.rename'),
       run: () => requestRenameSelection(store)
@@ -140,19 +159,17 @@ export function appShortcuts(options: KeyboardShortcutOptions): EditorShortcut[]
       global: true
     },
     { id: 'open-file', keys: menuKeys('open'), run: options.openFileDialog },
-    // Dismiss the current comment, then follow mode, before clearing the selection.
+    // Escape stops following before it clears the selection.
     {
-      id: 'close-comment-card',
+      id: 'stop-following',
       keys: 'Escape',
-      view: true,
       run: () => {
-        if (useComments().closeCard()) return true
         const active = getActiveEditorStoreOrNull()
-        if (!active || !presenceOf(active).following.value) return false
-        follow(active, null)
-        return true
+        return active ? stopFollowingOnEscape(active) : false
       }
-    }
+    },
+    // An open comment card takes Escape first; with none open the editor's Escape runs.
+    { id: 'close-comment-card', keys: 'Escape', run: () => useComments().closeCard() }
   ]
 }
 

@@ -59,6 +59,8 @@ rp_name = "OpenPencil Cloud"
 [authentication.email_password]
 enabled = false
 sign_up = true
+# false keeps the form off sign-in pages, except at /auth/sign-in?method=password; needs sign_up = false.
+listed = true
 minimum_password_length = 8
 maximum_password_length = 128
 verification_link_lifetime_minutes = 60
@@ -148,6 +150,11 @@ transport = "none"
 # bearer token defaults to OPENPENCIL_CLOUD_SERVICE_TOKEN; requires entitlements from the database.
 # [internal_api]
 
+# Add this table to let your own dashboard read daily usage counts (sign-ups, active accounts,
+# documents, saves, and totals) at GET /api/internal/usage/daily, with the token in
+# OPENPENCIL_CLOUD_USAGE_TOKEN. That token reaches nothing else; the counts name no one.
+# [usage_report]
+
 # Optional: your own terms and privacy policy, linked at sign-up and in the portal's footer. With
 # require_acceptance, each account accepts terms_version once before using the server, and again
 # whenever you change it. abuse_email is linked as Report abuse, and is where the owner of a
@@ -179,6 +186,12 @@ transport = "none"
 # [oauth]
 # enabled = true
 
+# Optional: what workspaces' webhooks may reach. They go only to public HTTPS addresses unless
+# allow_private_addresses is on, which also takes plain HTTP and this server's own network, for a
+# server whose members you trust with it.
+# [webhooks]
+# allow_private_addresses = false
+
 # Optional: reports server errors to PostHog error tracking. Leave it out to send nothing. The host
 # defaults to https://eu.i.posthog.com and the project API key to POSTHOG_PROJECT_API_KEY. Reports
 # name no account unless include_ids is set; then they carry the user's account ID and the IDs of
@@ -193,6 +206,12 @@ batch_size = 50
 interval_ms = 30000
 lease_ms = 300000
 maximum_attempts = 5
+
+[workers.webhooks]
+batch_size = 50
+interval_ms = 15000
+# At least 60000, as one request may take 30 seconds.
+lease_ms = 120000
 
 [workers.cleanup]
 enabled = true
@@ -229,3 +248,7 @@ maximum_participants = 100
 [entitlements.services]
 enabled = false
 # monthly_credit_allowance = 10000
+
+# Workspaces' webhooks, which their admins set up; on unless a plan turns them off.
+[entitlements.webhooks]
+enabled = true

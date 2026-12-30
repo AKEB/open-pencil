@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { tv } from 'tailwind-variants'
+import { computed } from 'vue'
 
 import type { Fill } from '@open-pencil/scene-graph'
 import { useColorCSS } from '@open-pencil/vue/controls/color-model'
@@ -18,11 +19,22 @@ import IconButton from '@/components/ui/button/IconButton.vue'
 import AppSelect from '@/components/ui/select/AppSelect.vue'
 import fillPickerTheme from '@/theme/fill-picker'
 
-const { fill } = defineProps<{ fill: Fill }>()
+const { fill, types = true } = defineProps<{
+  fill: Fill
+  /** Whether it offers the gradient's type; a shader's stops have no type of their own. */
+  types?: boolean
+}>()
 const emit = defineEmits<{ update: [fill: Fill] }>()
 const activeStop = defineModel<number>('activeStop')
 const panels = useMessages('panels')
 const editor = useMessages('editor')
+const pickers = useMessages('panels/pickers')
+const typeOptions = computed(() => [
+  { value: 'GRADIENT_LINEAR' as const, label: pickers.value.gradientLinear },
+  { value: 'GRADIENT_RADIAL' as const, label: pickers.value.gradientRadial },
+  { value: 'GRADIENT_ANGULAR' as const, label: pickers.value.gradientAngular },
+  { value: 'GRADIENT_DIAMOND' as const, label: pickers.value.gradientDiamond }
+])
 const fillPicker = tv(fillPickerTheme)
 const colorCSS = useColorCSS()
 
@@ -43,10 +55,10 @@ function listStopClass(active: boolean) {
     v-slot="root"
   >
     <div>
-      <div class="mb-2 w-28">
+      <div v-if="types" class="mb-2 w-28">
         <AppSelect
           :model-value="root.subtype"
-          :options="root.subtypes"
+          :options="typeOptions"
           @update:model-value="root.actions.setSubtype($event)"
         />
       </div>
@@ -67,6 +79,7 @@ function listStopClass(active: boolean) {
           :key="idx"
           :stop="stop"
           :index="idx"
+          :label="pickers.gradientStop({ number: idx + 1 })"
           :active="idx === bar.activeStopIndex"
           :dragging="idx === bar.draggingIndex"
           :removable="bar.stops.length > 2"
@@ -80,8 +93,11 @@ function listStopClass(active: boolean) {
       </GradientEditorBar>
 
       <div class="mb-2">
-        <div class="mb-1 flex items-center justify-between">
+        <div class="mb-1 flex items-center">
           <span class="text-2xs text-muted">{{ panels.stops }}</span>
+          <span class="ms-auto" />
+          <!-- Room for what the gradient belongs to, as a shader's way back to its own colors. -->
+          <slot name="actions" />
           <IconButton
             :label="panels.addStop"
             data-test-id="fill-picker-add-stop"
@@ -96,6 +112,7 @@ function listStopClass(active: boolean) {
           :key="idx"
           :stop="stop"
           :index="idx"
+          :label="pickers.gradientStop({ number: idx + 1 })"
           :active="idx === root.activeStopIndex"
           :removable="root.stops.length > 2"
           :interactive="false"

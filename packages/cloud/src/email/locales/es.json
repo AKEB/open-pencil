@@ -144,11 +144,12 @@
   "openComment": "Abrir el comentario",
   "commentSettings": "Recibes estos correos según tus ajustes de notificaciones. Cámbialos en {link}.",
   "commentSettingsLink": "los ajustes de tu cuenta",
-  "waitlistSubject": "Confirma tu plaza en la lista de espera de OpenPencil Cloud",
-  "waitlistHeading": "Confirma tu correo",
-  "waitlistPreview": "Un clic para unirte a la lista de espera de OpenPencil Cloud.",
-  "waitlist": "Gracias por tu interés en OpenPencil Cloud. Confirma esta dirección para unirte a la lista de espera; te escribiremos una sola vez, cuando Cloud esté listo para ti.",
-  "waitlistAction": "Unirse a la lista de espera",
-  "waitlistNote": "¿No te has apuntado? Ignora este correo y la dirección se eliminará en siete días, o {link}.",
-  "waitlistLeave": "elimínala ahora"
+  "webhookPausedSubject": "Se pausó un webhook en {workspace}",
+  "webhookPausedHeading": "Webhook pausado",
+  "webhookPausedPreview": "OpenPencil dejó de enviar eventos a {url}.",
+  "webhookPaused": "OpenPencil pausó un webhook del espacio de trabajo «{workspace}» que envía eventos a {url}.",
+  "webhookPausedFailing": "Los envíos a él fallaron durante tres días seguidos.",
+  "webhookPausedGone": "La dirección respondió que ya no existe y pidió no recibir más solicitudes.",
+  "webhookPausedResume": "No se le enviará nada más hasta que un administrador lo vuelva a activar en los ajustes de Webhooks del espacio de trabajo en OpenPencil.",
+  "webhookPausedAction": "Abrir OpenPencil"
 }

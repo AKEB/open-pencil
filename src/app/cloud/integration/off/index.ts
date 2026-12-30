@@ -28,6 +28,11 @@ export async function fetchOfficialTour(): Promise<Uint8Array | null> {
 /** Nothing opens from a Cloud link without Cloud. */
 export const openingCloudLink = computed(() => false)
 
+/** Agents pair with the editor through a Cloud server. */
+export function pairedWithAgent(): boolean {
+  return false
+}
+
 /** No account on OpenPencil Cloud without Cloud. */
 export const officialCloudSignedIn = computed(() => false)
 
@@ -74,9 +79,7 @@ export function isCloudBinding(): boolean {
 }
 
 /** Save, as it is without Cloud. */
-export function saveDocument(store: EditorStore): Promise<unknown> {
-  return store.saveFigFile()
-}
+export { saveAskingToReplace as saveDocument } from '@/app/document/io/save/conflict/save'
 
 export function cloudDocumentAddress(): { path: string; query: Record<string, string> } | null {
   return null

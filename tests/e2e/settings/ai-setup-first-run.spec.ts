@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test'
-
+import { allowAppBoot, APP_BOOT_TIMEOUT_MS, expect, test } from '#tests/e2e/fixtures'
 import { waitForDemo } from '#tests/helpers/demo'
 
 // `?test` suppresses the first-run offer, so these load the app as a person would, with none
@@ -7,6 +6,8 @@ import { waitForDemo } from '#tests/helpers/demo'
 test.use({ storageState: { cookies: [], origins: [] } })
 
 test('a fresh install offers guided AI setup once and remembers skipping it', async ({ page }) => {
+  // These load the app themselves, so each start gets the app's own startup budget.
+  allowAppBoot()
   await page.goto('/')
   // The offer is made while the workspace starts, over Home, where a first run begins.
   const setup = page.getByTestId('ai-setup-dialog')
@@ -18,14 +19,25 @@ test('a fresh install offers guided AI setup once and remembers skipping it', as
   await setup.getByRole('button', { name: 'Not now' }).click()
   await expect(setup).toHaveCount(0)
 
+  allowAppBoot()
   await page.reload()
-  await expect(page.getByTestId('recent-files-home')).toBeVisible()
+  await expect(page.getByTestId('recent-files-home')).toBeVisible({ timeout: APP_BOOT_TIMEOUT_MS })
   await expect(setup).toHaveCount(0)
 })
 
 test('the Russian welcome opens guided setup on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
-  await page.addInitScript(() => localStorage.setItem('open-pencil-locale', 'ru'))
+  const origin = test.info().project.use.baseURL
+  if (!origin) throw new Error('Missing app origin')
+  await page.context().setStorageState({
+    cookies: [],
+    origins: [
+      {
+        origin: new URL(origin).origin,
+        localStorage: [{ name: 'open-pencil-locale', value: 'ru' }]
+      }
+    ]
+  })
   await page.goto('/')
   const setup = page.getByTestId('ai-setup-dialog')
   await setup.waitFor()
@@ -49,6 +61,7 @@ test('the tour remains in Help', async ({ page }) => {
 test('a first visit to the demo offers the welcome without pointing to the tour', async ({
   page
 }) => {
+  allowAppBoot()
   await page.goto('/demo')
   await waitForDemo(page)
   const setup = page.getByTestId('ai-setup-dialog')
@@ -102,8 +115,11 @@ test.describe('an install with a configured model', () => {
   })
 
   test('never sees the first-run offer', async ({ page }) => {
+    allowAppBoot()
     await page.goto('/')
-    await expect(page.getByTestId('recent-files-home')).toBeVisible()
+    await expect(page.getByTestId('recent-files-home')).toBeVisible({
+      timeout: APP_BOOT_TIMEOUT_MS
+    })
     await expect(page.getByTestId('ai-setup-dialog')).toHaveCount(0)
   })
 })

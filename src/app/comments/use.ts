@@ -22,7 +22,10 @@ import { appPreferences } from '@/app/settings/preferences/store'
 
 import { commentsKeptElsewhere, followDocumentComments } from './document'
 import type { MentionPerson } from './mentions/links'
+import { createOpenComments } from './open'
 import { preference } from './preference'
+
+/** A comment preference the list and menus read and change in place. */
 
 /**
  * The active document's comments and the comment UI's state, one for the whole app: the canvas
@@ -36,8 +39,8 @@ export const useComments = createGlobalState(() => {
   const identity = useCollabIdentity()
   const storeRef = useActiveEditorStoreRef()
 
-  const activeThreadId = ref<string | null>(null)
-  const draft = ref<PagePoint | null>(null)
+  const open = createOpenComments()
+  const { activeThreadId, draft, draftText, draftPicked, replyDraftOf, setReplyDraft } = open
   /** Deleting asks first; the confirmation dialog listens for which thread. */
   const deleteRequested = createEventHook<string>()
   const listQuery = ref('')
@@ -47,11 +50,7 @@ export const useComments = createGlobalState(() => {
   const listOnlyMine = preference('onlyMine')
   const listSort = preference('sort')
 
-  // Another document is open: nothing from the last one stays open or half-written.
-  const documentComments = followDocumentComments(storeRef, () => {
-    activeThreadId.value = null
-    draft.value = null
-  })
+  const documentComments = followDocumentComments(storeRef, open.swap)
   const { threads, mutate, update, pinPosition } = documentComments
 
   /**
@@ -219,6 +218,10 @@ export const useComments = createGlobalState(() => {
     threads,
     activeThreadId,
     draft,
+    draftText,
+    draftPicked,
+    replyDraftOf,
+    setReplyDraft,
     onDeleteRequested: deleteRequested.on,
     author: computed(() => me.value.name),
     canComment,

@@ -2,27 +2,21 @@ import { markRaw, shallowRef } from 'vue'
 
 import { fittedLayerRenderer, renderNodesToImage } from '@open-pencil/core/io/formats/raster'
 import {
+  bindLibraryRevision,
   materializeLibraryAsset,
-  ensureLibraryAssetKeys,
+  heldLibraryVersion,
   isLibraryComponentAsset,
   LIBRARY_THUMBNAIL_SIZE,
   libraryUpdateImpact,
-  publishableLibraryAssets,
   libraryIdentityForComponent,
   planOutdatedLibraryInstances,
   planLibraryInstanceUpdates,
   summarizeLibraryUpdate,
-  createSelectiveLibraryRevision,
-  discoverPublishableLibraryChanges,
-  readSourceLibraryPublication,
-  writeSourceLibraryPublication,
   type ComponentLibraryRevision,
   type LibraryCatalog,
   type LibrarySummary,
   type LibraryUpdateImpact,
   type LibraryUpdateSummary,
-  type PublishLibraryInput,
-  type LibraryAssetChange,
   type LibraryThumbnailRenderer
 } from '@open-pencil/core/library'
 import type {
@@ -30,18 +24,39 @@ import type {
   ComponentCatalogInsertInput,
   ComponentCatalogLibraryAsset
 } from '@open-pencil/core/tools'
+import type {
+  LibraryLocation,
+  SceneGraph,
+  SourceLibraryPublication
+} from '@open-pencil/scene-graph'
 import { appendAll } from '@open-pencil/std/arrays'
+import type { LibraryAssetSource } from '@open-pencil/vue/controls/library-assets'
 
-import { isCloudBinding } from '@/app/cloud/integration'
-import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
+import { getActiveEditorStoreOrNull, ownEditorStore } from '@/app/editor/active-store'
 import type { EditorStore } from '@/app/editor/session'
-import { LocalLibraryCatalog } from '@/app/libraries/catalog/local'
-import { RoutedLibraryCatalog, type LibraryCatalogSource } from '@/app/libraries/catalog/routed'
 import {
-  readLibraryPriority,
+  DocumentLibraryAssets,
+  libraryHeadings,
+  type EnabledLibraryRevision
+} from '@/app/libraries/assets'
+import { changeLibraryBindings } from '@/app/libraries/bindings'
+import { LibraryRevisionCache } from '@/app/libraries/catalog/cache'
+import { DocumentLibraryCatalog, type LibraryProblem } from '@/app/libraries/catalog/document'
+import { LibraryRevisions } from '@/app/libraries/catalog/revisions'
+import { LibraryPlaces } from '@/app/libraries/places'
+import { usesLibraryFiles } from '@/app/libraries/places/files'
+import {
   writeLibraryCatalogSource,
+  readLibraryPriority,
   writeLibraryPriority
 } from '@/app/libraries/preferences'
+import {
+  discoverPublicationChanges,
+  publishDocumentLibrary,
+  reconcilePublication,
+  type PublicationTarget,
+  type PublishSelectedInput
+} from '@/app/libraries/publish/document'
 import {
   applyLibraryInstancePlans,
   updateLibraryDefinitionsInPlace
@@ -65,51 +80,66 @@ function libraryThumbnailRenderer(editor: EditorStore): LibraryThumbnailRenderer
   )
 }
 
+import { CLOUD_STORAGE_PROVIDER_ID } from '@/app/cloud/sessions/token'
+
 export class LibraryService implements ComponentCatalog {
-  readonly #catalog: LibraryCatalog
-  readonly #routedCatalog: RoutedLibraryCatalog | null
+  /** Where documents find libraries; Cloud registers its workspaces and gallery here. */
+  readonly places = new LibraryPlaces()
+  /** One catalog for every document, as a test supplies; each document has its own otherwise. */
+  readonly #fixed: LibraryCatalog | null
+  readonly #cache: LibraryRevisionCache
+  /** By graph: the active store may stand in for a tab's, and both are one document. */
+  readonly #catalogs = new WeakMap<SceneGraph, DocumentLibraryCatalog>()
   readonly #summaries = shallowRef<LibrarySummary[]>([])
+  /** Which of the listed libraries come from the community gallery. */
+  readonly #communityIds = shallowRef<ReadonlySet<string>>(new Set())
+  /** The libraries a document uses that could not be read when it was last listed, and why. */
+  readonly #unreachable = shallowRef<{
+    editor: EditorStore | null
+    problems: ReadonlyMap<string, LibraryProblem>
+  }>({ editor: null, problems: new Map() })
   readonly #enabledAssets = shallowRef<EnabledLibraryAsset[]>([])
+  readonly #documentAssets = new DocumentLibraryAssets(getActiveEditorStoreOrNull)
   readonly #updates = shallowRef<LibraryUpdateSummary[]>([])
   readonly #watched = new WeakSet<EditorStore>()
   /** Counts reads of a document's libraries, so one finishing after a newer one is dropped. */
   #reads = 0
   readonly #updateImpacts = shallowRef(new Map<string, LibraryUpdateImpact>())
-  readonly #revisionCache = new Map<string, ComponentLibraryRevision>()
-  #loadedWorkspace?: string
+  #revisions = new LibraryRevisions()
   #activeEditor: EditorStore | null = null
 
-  constructor(catalog?: LibraryCatalog) {
-    if (catalog) {
-      this.#catalog = markRaw(catalog)
-      this.#routedCatalog = catalog instanceof RoutedLibraryCatalog ? catalog : null
-    } else {
-      const routed = new RoutedLibraryCatalog(new LocalLibraryCatalog())
-      this.#catalog = markRaw(routed)
-      this.#routedCatalog = routed
-    }
+  constructor(catalog?: LibraryCatalog, cache = new LibraryRevisionCache()) {
+    this.#fixed = catalog ? markRaw(catalog) : null
+    this.#cache = cache
   }
 
-  get catalogSource(): LibraryCatalogSource {
-    return this.#routedCatalog?.source ?? 'local'
+  readonly #storage = shallowRef<LibraryCatalog | null>(null)
+
+  get catalogSource() {
+    return this.#storage.value ? 'storage' : 'local'
   }
 
-  useLocalCatalog(): void {
+  useLocalCatalog() {
     this.#resetCatalog()
-    this.#routedCatalog?.useLocal()
+    this.#storage.value = null
     writeLibraryCatalogSource('local')
   }
 
-  useStorageCatalog(catalog: LibraryCatalog): void {
+  useStorageCatalog(catalog: LibraryCatalog) {
     this.#resetCatalog()
-    // Managed storage rechecks its own credentials, including after an account switch.
-    this.#routedCatalog?.useStorage(catalog, true)
+    this.#storage.value = markRaw(catalog)
     writeLibraryCatalogSource('storage')
+  }
+
+  publish(input: Parameters<LibraryCatalog['publishRevision']>[0]) {
+    return (this.#storage.value ?? this.#fixed ?? this.#cache).publishRevision(input)
   }
 
   #resetCatalog() {
     this.#reads++
-    this.#revisionCache.clear()
+    this.#revisions = new LibraryRevisions()
+    this.#communityIds.value = new Set()
+    this.#unreachable.value = { editor: null, problems: new Map() }
     this.#summaries.value = []
     this.#enabledAssets.value = []
     this.#updates.value = []
@@ -124,8 +154,32 @@ export class LibraryService implements ComponentCatalog {
     return revisionId ? { libraryId, revisionId, enabled: true } : undefined
   }
 
+  #workspace() {
+    const binding = this.#activeEditor?.getStorageBinding()
+    return binding?.providerId === CLOUD_STORAGE_PROVIDER_ID ? binding.containerId : undefined
+  }
+
   get summaries() {
     return this.#summaries
+  }
+
+  get communityLibraryIds() {
+    return this.#communityIds
+  }
+
+  get unreachableLibraries() {
+    return this.#unreachable
+  }
+
+  #showSummaries(summaries: LibrarySummary[], catalog: LibraryCatalog): void {
+    this.#summaries.value = summaries
+    if (!(catalog instanceof DocumentLibraryCatalog)) return
+    this.#communityIds.value = new Set(
+      summaries
+        .map((summary) => summary.libraryId)
+        .filter((libraryId) => catalog.locationOf(libraryId)?.kind === 'community')
+    )
+    this.#unreachable.value = { editor: catalog.editor, problems: catalog.unreachable }
   }
 
   get enabledAssets() {
@@ -140,34 +194,43 @@ export class LibraryService implements ComponentCatalog {
     return this.#updateImpacts
   }
 
-  #workspace() {
-    const binding = this.#activeEditor?.getStorageBinding()
-    return binding && isCloudBinding(binding) ? binding.containerId : undefined
+  /** The catalog of the document the panels follow; none before any document is bound. */
+  #shownCatalog(): LibraryCatalog | null {
+    return this.#activeEditor
+      ? this.catalogOf(this.#activeEditor)
+      : (this.#storage.value ?? this.#fixed)
   }
 
+  /**
+   * Lists the libraries of the document the panels follow. A listing that finishes after the panels
+   * moved to another document, or after a read began, leaves what they show and answers on its own.
+   */
   async listLibraries(): Promise<LibrarySummary[]> {
-    this.#summaries.value = await this.#catalog.listLibraries(this.#workspace())
-    return this.#summaries.value
+    const catalog = this.#shownCatalog()
+    if (!catalog) return []
+    const reads = this.#reads
+    const summaries = await catalog.listLibraries(this.#workspace())
+    if (reads !== this.#reads || catalog !== this.#shownCatalog()) return summaries
+    this.#showSummaries(summaries, catalog)
+    return summaries
   }
 
-  async listComponents(input: {
-    name?: string
-    libraryId?: string
-    enabledOnly?: boolean
-  }): Promise<EnabledLibraryAsset[]> {
+  /** The components, as `editor` has their libraries enabled; by default the last one read. */
+  async listComponents(
+    input: Parameters<ComponentCatalog['listComponents']>[0],
+    editor: EditorStore | null = this.#activeEditor
+  ): Promise<EnabledLibraryAsset[]> {
     const normalizedName = input.name?.trim().toLowerCase()
-    const libraries = await this.#catalog.listLibraries(this.#workspace())
+    const catalog = editor ? this.catalogOf(editor) : (this.#storage.value ?? this.#fixed)
+    if (!catalog) return []
+    const libraries = await catalog.listLibraries(this.#workspace())
     const assets: EnabledLibraryAsset[] = []
     for (const summary of libraries) {
       if (input.libraryId && input.libraryId !== summary.libraryId) continue
-      const binding = this.#activeEditor
-        ? this.binding(this.#activeEditor, summary.libraryId, libraries)
-        : undefined
+      const binding = editor && this.binding(editor, summary.libraryId, libraries)
       if (input.enabledOnly && !binding?.enabled) continue
-      const revision = await this.#getRevision(
-        summary.libraryId,
-        input.enabledOnly && binding ? binding.revisionId : summary.latestRevisionId
-      )
+      const version = input.enabledOnly && binding ? binding.revisionId : summary.latestRevisionId
+      const revision = await this.#getRevision(summary.libraryId, version, catalog)
       appendAll(
         assets,
         revision.manifest.assets
@@ -190,14 +253,38 @@ export class LibraryService implements ComponentCatalog {
     writeLibraryPriority(libraryId, priority)
   }
 
+  /** The styles and variables of the active document's libraries, as its pickers offer them. */
+  get assetSource(): LibraryAssetSource {
+    return this.#documentAssets.source
+  }
+
   bindEditor(editor: EditorStore): void {
     this.#activeEditor = editor
   }
 
+  /** The catalog `editor`'s reads go to, whichever document the panels follow meanwhile. */
+  catalogOf(editor: EditorStore): LibraryCatalog {
+    if (this.#storage.value) return this.#storage.value
+    if (this.#fixed) return this.#fixed
+    let catalog = this.#catalogs.get(editor.graph)
+    if (!catalog) {
+      const own = ownEditorStore(editor)
+      catalog = markRaw(new DocumentLibraryCatalog(own, this.places, this.#cache))
+      this.#catalogs.set(editor.graph, catalog)
+    }
+    return catalog
+  }
+
+  /** Where `editor`'s document finds `libraryId`, where its catalog knows. */
+  locationOf(editor: EditorStore, libraryId: string): LibraryLocation | undefined {
+    const catalog = this.catalogOf(editor)
+    return catalog instanceof DocumentLibraryCatalog ? catalog.locationOf(libraryId) : undefined
+  }
+
   async insertComponent(
-    input: ComponentCatalogInsertInput
+    input: ComponentCatalogInsertInput,
+    editor: EditorStore | null = this.#activeEditor
   ): Promise<{ id: string; componentId: string }> {
-    const editor = this.#activeEditor
     if (!editor) throw new Error('No active editor is bound to the library catalog')
     const revisionId = input.revisionId ?? this.binding(editor, input.libraryId)?.revisionId
     if (!revisionId) throw new Error(`Library is not enabled: ${input.libraryId}`)
@@ -214,46 +301,54 @@ export class LibraryService implements ComponentCatalog {
     return { id, componentId }
   }
 
-  async refresh(editor: EditorStore): Promise<void> {
-    const previous = this.#activeEditor
+  /**
+   * Reads `editor`'s libraries and their updates. Whether this read is the one the service shows:
+   * false when a later read, of this document or another, started before it finished.
+   */
+  async refresh(asked: EditorStore): Promise<boolean> {
+    const editor = ownEditorStore(asked)
     this.#activeEditor = editor
-    const workspace = this.#workspace()
-    if (previous !== editor || this.#loadedWorkspace !== workspace) {
-      this.#summaries.value = []
-      this.#enabledAssets.value = []
-      this.#updates.value = []
-      this.#updateImpacts.value = new Map()
-    }
-    this.#loadedWorkspace = workspace
     this.#watch(editor)
     const read = ++this.#reads
-    const summaries = await this.#catalog.listLibraries(this.#workspace())
-    if (read !== this.#reads) return
-    this.#summaries.value = summaries
+    const catalog = this.catalogOf(editor)
+    const summaries = await catalog.listLibraries(this.#workspace())
+    if (read !== this.#reads) return false
+    this.#showSummaries(summaries, catalog)
     const assets: EnabledLibraryAsset[] = []
-    const ids = new Set([
-      ...editor.graph.enabledLibraries.keys(),
-      ...summaries.filter((item) => item.defaultRevisionId).map((item) => item.libraryId)
-    ])
-    for (const id of ids) {
-      const binding = this.binding(editor, id, summaries)
-      if (!binding?.enabled) continue
-      const revision = await this.#getRevision(binding.libraryId, binding.revisionId)
+    const revisions: EnabledLibraryRevision[] = []
+    const bindings = new Map(editor.graph.enabledLibraries)
+    for (const { libraryId, defaultRevisionId } of summaries) {
+      if (defaultRevisionId && !bindings.has(libraryId)) {
+        bindings.set(libraryId, { libraryId, revisionId: defaultRevisionId, enabled: true })
+      }
+    }
+    for (const binding of bindings.values()) {
+      if (!binding.enabled) continue
+      const revision = await this.#revisions.readInUse(catalog, binding, summaries)
+      // The document still draws from the copies it holds of a library it can't read.
+      if (!revision) continue
+      const { libraryId, revisionId: boundRevisionId } = binding
+      revisions.push({ libraryId, revision, boundRevisionId })
       appendAll(
         assets,
         revision.manifest.assets.filter(isLibraryComponentAsset).map((asset) => ({
           libraryId: binding.libraryId,
           libraryName: revision.manifest.name,
-          revisionId: binding.revisionId,
+          revisionId: revision.manifest.revisionId,
           asset,
           enabled: true,
           priority: readLibraryPriority(binding.libraryId)
         }))
       )
     }
-    if (read !== this.#reads) return
-    this.#enabledAssets.value = assets
-    await this.refreshUpdates(editor)
+    if (read !== this.#reads) return false
+    const headings = libraryHeadings(revisions)
+    this.#enabledAssets.value = assets.map((asset) => ({
+      ...asset,
+      libraryName: headings.get(asset.libraryId) ?? asset.libraryName
+    }))
+    this.#documentAssets.remember(editor, revisions)
+    return this.refreshUpdates(editor)
   }
 
   /**
@@ -271,8 +366,10 @@ export class LibraryService implements ComponentCatalog {
     })
   }
 
-  async refreshUpdates(editor: EditorStore): Promise<void> {
+  /** Reads `editor`'s library updates; whether this read is the one the service shows. */
+  async refreshUpdates(editor: EditorStore): Promise<boolean> {
     const read = ++this.#reads
+    const catalog = this.catalogOf(editor)
     const summariesById = new Map(
       this.#summaries.value.map((summary) => [summary.libraryId, summary])
     )
@@ -282,8 +379,13 @@ export class LibraryService implements ComponentCatalog {
       if (!binding.enabled) continue
       const latestId = summariesById.get(binding.libraryId)?.latestRevisionId
       if (!latestId || latestId === binding.revisionId) continue
-      const current = await this.#getRevision(binding.libraryId, binding.revisionId)
-      const latest = await this.#getRevision(binding.libraryId, latestId)
+      // The version in use is read back only for a document that keeps none of its assets; one
+      // that can't be read leaves nothing to compare, and the library is offered no update.
+      const current =
+        heldLibraryVersion(editor.graph, binding) ??
+        (await this.#revisions.readKept(catalog, binding))
+      if (!current) continue
+      const latest = await this.#getRevision(binding.libraryId, latestId, catalog)
       const summary = summarizeLibraryUpdate(current, latest)
       if (summary) {
         updates.push(summary)
@@ -300,9 +402,10 @@ export class LibraryService implements ComponentCatalog {
         impacts.set(binding.libraryId, libraryUpdateImpact(plans))
       }
     }
-    if (read !== this.#reads) return
+    if (read !== this.#reads) return false
     this.#updates.value = updates
     this.#updateImpacts.value = impacts
+    return true
   }
 
   async applyUpdate(editor: EditorStore, libraryId: string): Promise<void> {
@@ -320,7 +423,11 @@ export class LibraryService implements ComponentCatalog {
     if (!component || !identity) return
     const summary = this.#summaries.value.find((item) => item.libraryId === identity.libraryId)
     if (!summary || summary.latestRevisionId === identity.revisionId) return
-    const latest = await this.#getRevision(identity.libraryId, summary.latestRevisionId)
+    const latest = await this.#getRevision(
+      identity.libraryId,
+      summary.latestRevisionId,
+      this.catalogOf(editor)
+    )
     await this.#applyOutdated(
       editor,
       latest,
@@ -330,12 +437,20 @@ export class LibraryService implements ComponentCatalog {
     )
   }
 
-  async getRevision(libraryId: string, revisionId?: string): Promise<ComponentLibraryRevision> {
-    return this.#getRevision(libraryId, revisionId)
+  /**
+   * A version of a library, read where `editor`'s document finds it; without `editor`, where the
+   * last document bound to the service does, which a tool reading another document can move.
+   */
+  async getRevision(
+    libraryId: string,
+    revisionId?: string,
+    editor?: EditorStore
+  ): Promise<ComponentLibraryRevision> {
+    return this.#getRevision(libraryId, revisionId, editor ? this.catalogOf(editor) : undefined)
   }
 
   async getUpdateGroups(editor: EditorStore): Promise<LibraryAssetUpdateGroup[]> {
-    return collectLibraryUpdateGroups(editor, this.#summaries.value, this.#readRevision)
+    return collectLibraryUpdateGroups(editor, this.#summaries.value, this.#readerFor(editor))
   }
 
   async applyAllUpdates(editor: EditorStore): Promise<void> {
@@ -343,17 +458,23 @@ export class LibraryService implements ComponentCatalog {
     await this.#updateInPlace(editor, new Map(libraries), 'Update all library assets')
   }
 
+  /**
+   * Updates the assets of `groups`, and every asset of `libraries`, such as a library whose
+   * update changes only the styles and variables the document holds, as one undoable step.
+   */
   async applyUpdateGroups(
     editor: EditorStore,
     groups: LibraryAssetUpdateGroup[],
-    label = 'Update library assets'
+    label = 'Update library assets',
+    libraries: readonly string[] = []
   ): Promise<void> {
     // A group holds every instance of its asset, so its definitions are redrawn in place.
-    const assetKeys = new Map<string, Set<string>>()
+    const assetKeys = new Map<string, Set<string> | undefined>()
     for (const group of groups) {
       const keys = assetKeys.get(group.libraryId) ?? new Set<string>()
       assetKeys.set(group.libraryId, keys.add(group.assetKey))
     }
+    for (const libraryId of libraries) assetKeys.set(libraryId, undefined)
     await this.#updateInPlace(editor, assetKeys, label)
   }
 
@@ -364,14 +485,18 @@ export class LibraryService implements ComponentCatalog {
     instanceIds: string[],
     label = 'Update library instances'
   ): Promise<void> {
-    const latest = await this.#getRevision(libraryId)
+    const latest = await this.#getRevision(libraryId, undefined, this.catalogOf(editor))
     await this.#applyOutdated(editor, latest, assetKey, new Set(instanceIds), label)
   }
 
   async applyAssetUpdate(editor: EditorStore, libraryId: string, assetKey: string): Promise<void> {
     const summary = this.#summaries.value.find((item) => item.libraryId === libraryId)
     if (!summary) return
-    const latest = await this.#getRevision(libraryId, summary.latestRevisionId)
+    const latest = await this.#getRevision(
+      libraryId,
+      summary.latestRevisionId,
+      this.catalogOf(editor)
+    )
     await this.#applyOutdated(editor, latest, assetKey, undefined, 'Update library asset')
   }
 
@@ -381,7 +506,8 @@ export class LibraryService implements ComponentCatalog {
     libraries: ReadonlyMap<string, ReadonlySet<string> | undefined>,
     label: string
   ): Promise<void> {
-    if (await updateLibraryDefinitionsInPlace(editor, libraries, label, this.#readRevision)) {
+    const read = this.#readerFor(editor)
+    if (await updateLibraryDefinitionsInPlace(editor, libraries, label, read)) {
       await this.refresh(editor)
     }
   }
@@ -409,162 +535,134 @@ export class LibraryService implements ComponentCatalog {
     await this.refresh(editor)
   }
 
-  async discoverPublicationChanges(editor: EditorStore): Promise<{
-    publication: ReturnType<typeof readSourceLibraryPublication>
-    changes: LibraryAssetChange[]
-  }> {
-    const publication = readSourceLibraryPublication(editor.graph)
-    if (!publication) return { publication: null, changes: [] }
-    const previous = await this.#getRevision(publication.libraryId, publication.revisionId)
-    const { changes } = await discoverPublishableLibraryChanges(previous, editor.graph)
-    return { publication, changes }
+  /** Where `editor`'s publication goes besides the document: its workspace, or a test's catalog. */
+  #publicationTarget(editor: EditorStore): PublicationTarget | null {
+    return this.#storage.value ?? this.places.workspaceOf(editor)?.catalog ?? this.#fixed
+  }
+
+  /** The library the document is published as (`reconcilePublication`). */
+  reconcilePublication(editor: EditorStore): Promise<SourceLibraryPublication | null> {
+    return reconcilePublication(editor, this.#publicationTarget(editor))
+  }
+
+  discoverPublicationChanges(editor: EditorStore) {
+    return discoverPublicationChanges(editor, this.#publicationTarget(editor))
   }
 
   async publishSelected(
     editor: EditorStore,
-    input: {
-      libraryId: string
-      name: string
-      description?: string
-      selectedAssetKeys: ReadonlySet<string>
-    }
+    input: Omit<PublishSelectedInput, 'renderThumbnail'>
   ): Promise<ComponentLibraryRevision> {
-    function requireAuthor() {
-      const rights = editor.state.hostRestrictions
-      if (rights.readOnly || rights.layerEdits !== 'all')
-        throw new Error('Library publication requires edit access')
-    }
-    requireAuthor()
-    const publication = readSourceLibraryPublication(editor.graph)
-    let revision: ComponentLibraryRevision
-    if (publication) {
-      const previous = await this.#getRevision(publication.libraryId, publication.revisionId)
-      revision = await createSelectiveLibraryRevision({
-        previous,
-        sourceGraph: editor.graph,
-        selectedAssetKeys: input.selectedAssetKeys,
-        name: input.name,
-        description: input.description
-      })
-      requireAuthor()
-      revision = await this.#catalog.publishRevision({
-        libraryId: revision.manifest.libraryId,
-        name: revision.manifest.name,
-        graph: revision.graph,
-        assetIds: revision.manifest.assets.map((asset) => asset.sourceId),
-        keepLayerIdentities: true,
-        previousRevisionId: revision.manifest.previousRevisionId,
-        description: revision.manifest.description,
-        publishedAt: revision.manifest.publishedAt,
-        renderThumbnail: libraryThumbnailRenderer(editor)
-      })
-    } else {
-      revision = await this.publish({
-        libraryId: input.libraryId,
-        name: input.name,
-        graph: editor.graph,
-        description: input.description,
-        assetIds: publishableLibraryAssets(editor.graph)
-          .filter((asset) => input.selectedAssetKeys.has(asset.key))
-          .map((asset) => asset.sourceId),
-        renderThumbnail: libraryThumbnailRenderer(editor)
-      })
-    }
-    writeSourceLibraryPublication(editor.graph, {
-      libraryId: revision.manifest.libraryId,
-      revisionId: revision.manifest.revisionId,
-      name: revision.manifest.name,
-      catalogSource: this.catalogSource
+    const revision = await publishDocumentLibrary(editor, this.#publicationTarget(editor), {
+      ...input,
+      renderThumbnail: libraryThumbnailRenderer(editor)
     })
-    this.#cacheRevision(revision)
-    this.#summaries.value = await this.#catalog.listLibraries(this.#workspace())
+    this.#revisions.keep(revision)
+    await this.listLibraries()
     return revision
   }
 
-  async publish(input: PublishLibraryInput): Promise<ComponentLibraryRevision> {
-    ensureLibraryAssetKeys(input.graph, input.assetIds)
-    const revision = await this.#catalog.publishRevision(input)
-    this.#cacheRevision(revision)
-    this.#summaries.value = await this.#catalog.listLibraries(this.#workspace())
-    return revision
-  }
-
-  async enable(editor: EditorStore, libraryId: string, revisionId?: string): Promise<void> {
-    const approved = this.#summaries.value.find(
-      (item) => item.libraryId === libraryId
+  async enable(asked: EditorStore, libraryId: string, revisionId?: string): Promise<void> {
+    // The document itself, which turning on stays with though another tab comes to the front.
+    const editor = ownEditorStore(asked)
+    const preferred = this.#summaries.value.find(
+      (s) => s.libraryId === libraryId
     )?.defaultRevisionId
-    const revision = await this.#getRevision(libraryId, revisionId ?? approved)
-    editor.updateEnabledLibraries((bindings) =>
-      bindings.set(libraryId, {
-        libraryId,
-        revisionId: revision.manifest.revisionId,
-        enabled: true
-      })
+    const revision = await this.#getRevision(
+      libraryId,
+      revisionId ?? preferred,
+      this.catalogOf(editor)
     )
-    await this.refresh(editor)
+    await this.enableRevision(editor, revision, () => this.locationOf(editor, libraryId))
   }
 
-  async disable(editor: EditorStore, libraryId: string): Promise<void> {
-    editor.updateEnabledLibraries((bindings) => {
-      const binding = this.binding(editor, libraryId)
+  /**
+   * Turns on `revision` for `editor`, found where `place` says: a library file the person picked
+   * is the one the document uses, though another file this computer knows publishes the same
+   * library. `place` is asked again when the library is bound, as a file named from the
+   * document's folder is named anew once the document is saved elsewhere meanwhile.
+   */
+  async enableRevision(
+    asked: EditorStore,
+    revision: ComponentLibraryRevision,
+    place: () => LibraryLocation | undefined
+  ): Promise<void> {
+    const editor = ownEditorStore(asked)
+    this.#revisions.keep(revision)
+    // Kept on this computer too, as a version read through the document's catalog is.
+    const catalog = this.catalogOf(editor)
+    const found = place()
+    if (found && catalog instanceof DocumentLibraryCatalog) {
+      await catalog.keepLatest(revision, found)
+    }
+    const location = place()
+    // A library file is no place for a document saved to a bucket or a workspace meanwhile.
+    if (location?.kind === 'file' && !usesLibraryFiles(editor)) return
+    changeLibraryBindings(editor, () => bindLibraryRevision(editor.graph, revision, location))
+    await this.#refreshIfShown(editor)
+  }
+
+  async disable(asked: EditorStore, libraryId: string): Promise<void> {
+    const editor = ownEditorStore(asked)
+    changeLibraryBindings(editor, (bindings) => {
+      const binding = bindings.get(libraryId) ?? this.binding(editor, libraryId)
       if (binding) bindings.set(libraryId, { ...binding, enabled: false })
     })
+    await this.#refreshIfShown(editor)
+  }
+
+  /**
+   * Reads `editor`'s libraries again where the panels show its document, or none yet; a document
+   * gone to the back meanwhile is read when its tab comes to the front, and leaves the one shown.
+   */
+  async #refreshIfShown(editor: EditorStore): Promise<void> {
+    if (this.#activeEditor && this.#activeEditor.graph !== editor.graph) return
     await this.refresh(editor)
   }
 
   async materialize(editor: EditorStore, libraryId: string, revisionId: string, assetKey: string) {
-    const listed = (await this.#catalog.listLibraries(this.#workspace())).find(
-      (l) => l.libraryId === libraryId
+    const catalog = this.catalogOf(editor)
+    const listed = (await catalog.listLibraries(this.#workspace())).find(
+      (s) => s.libraryId === libraryId
     )
-    if (!listed) throw new Error('Library no longer available')
-    const latest = await this.#getRevision(libraryId, listed.latestRevisionId)
-    if (!latest.manifest.assets.some((a) => a.key === assetKey))
-      throw new Error('Asset no longer published')
-    const revision =
-      revisionId === listed.latestRevisionId
-        ? latest
-        : await this.#getRevision(libraryId, revisionId)
+    if (listed && listed.latestRevisionId !== revisionId) {
+      const latest = await this.#getRevision(libraryId, listed.latestRevisionId, catalog)
+      if (!latest.manifest.assets.some((a) => a.key === assetKey))
+        throw new Error('Asset no longer published')
+    }
+    const revision = await this.#getRevision(libraryId, revisionId, catalog)
     const result = this.#materializeAsset(editor, revision, assetKey)
     editor.requestRender()
     return result
   }
 
   /** Copies a library asset into the document, which enables its library, and announces that. */
-  #materializeAsset(
-    editor: EditorStore,
-    revision: Parameters<typeof materializeLibraryAsset>[1],
-    assetKey: string
-  ) {
-    return editor.updateEnabledLibraries(() =>
-      materializeLibraryAsset(editor.graph, revision, assetKey)
-    )
+  #materializeAsset(editor: EditorStore, revision: ComponentLibraryRevision, assetKey: string) {
+    const { libraryId } = revision.manifest
+    // A library first used by inserting from it keeps where the document found it.
+    const location =
+      editor.graph.enabledLibraries.get(libraryId)?.location ?? this.locationOf(editor, libraryId)
+    return editor.updateEnabledLibraries(() => {
+      const materialized = materializeLibraryAsset(editor.graph, revision, assetKey)
+      if (location) bindLibraryRevision(editor.graph, revision, location)
+      return materialized
+    })
   }
 
-  #revisionCacheKey(libraryId: string, revisionId: string): string {
-    return `${libraryId}\u0000${revisionId}`
+  #getRevision(libraryId: string, revisionId?: string, catalog = this.#shownCatalog()) {
+    if (!catalog) return Promise.reject(new Error('No document is bound to the libraries'))
+    if (catalog === this.#storage.value) return catalog.getRevision(libraryId, revisionId)
+    return this.#revisions.read(catalog, libraryId, revisionId)
   }
 
-  async #getRevision(libraryId: string, revisionId?: string): Promise<ComponentLibraryRevision> {
-    if (revisionId && this.catalogSource !== 'storage') {
-      const cached = this.#revisionCache.get(this.#revisionCacheKey(libraryId, revisionId))
-      if (cached) return cached
-    }
-    const revision = await this.#catalog.getRevision(libraryId, revisionId)
-    this.#cacheRevision(revision)
-    return revision
+  /**
+   * `#getRevision` bound to `editor`'s catalog, for the update modules that read revisions: an
+   * update reads from the document it updates, whichever document another refresh shows meanwhile.
+   */
+  #readerFor(editor: EditorStore): LibraryRevisionReader {
+    const catalog = this.catalogOf(editor)
+    return (libraryId, revisionId) => this.#getRevision(libraryId, revisionId, catalog)
   }
-
-  #cacheRevision(revision: ComponentLibraryRevision): void {
-    if (this.catalogSource === 'storage') return
-    this.#revisionCache.set(
-      this.#revisionCacheKey(revision.manifest.libraryId, revision.manifest.revisionId),
-      revision
-    )
-  }
-
-  /** `#getRevision` bound to this service, for the update modules that read revisions. */
-  readonly #readRevision: LibraryRevisionReader = (libraryId, revisionId) =>
-    this.#getRevision(libraryId, revisionId)
 }
 
 let service: LibraryService | undefined

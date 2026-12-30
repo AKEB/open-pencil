@@ -18,7 +18,7 @@ useAutomationHandlerGlobals()
 
 function dirtyCloudTab() {
   resetLocalCanvasStoreForTests(createMemoryLocalCanvasStore())
-  vi.spyOn(sync, 'enqueuePutCanvas').mockResolvedValue(undefined)
+  vi.spyOn(sync, 'enqueuePutCanvas').mockImplementation(async (input) => input)
   const tab = createTab()
   tab.store.setStorageDocumentSource(
     {
@@ -50,8 +50,9 @@ test('closing before the autosave delay queues the changed canvas', async () => 
 
 test('an edit made during the final save keeps the tab open', async () => {
   const tab = dirtyCloudTab()
-  vi.spyOn(sync, 'enqueuePutCanvas').mockImplementationOnce(async () => {
+  vi.spyOn(sync, 'enqueuePutCanvas').mockImplementationOnce(async (input) => {
     tab.store.markDocumentChanged()
+    return input
   })
   await closeTab(tab.id)
   expect(getTabById(tab.id)).toBeDefined()

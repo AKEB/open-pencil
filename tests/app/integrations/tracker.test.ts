@@ -1,13 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { until } from '@vueuse/core'
 
-import {
-  permissionQueue,
-  rejectCurrentPermission,
-  respondToPermission
-} from '@/app/ai/agents/acp/permission'
 import { diagnostics } from '@/app/diagnostics'
 import {
   buildACPMCPServers,
@@ -23,9 +17,7 @@ import {
   setMCPConnectionCredential
 } from '@/app/integrations/mcp'
 
-import { fakeAgents, send, transport } from '#tests/helpers/ai/acp-transport'
-
-test('a reviewer reads a ticket, cancels one write and authorizes one. Disconnecting stops the open client and invalidates pending work', async () => {
+test('a reviewer reads a ticket, posts an approved comment. Disconnecting stops the open client and invalidates pending work', async () => {
   const original = mcpConnectionSettingsSnapshot()
   const token = crypto.randomUUID()
   const writes: string[] = []
@@ -79,30 +71,10 @@ test('a reviewer reads a ticket, cancels one write and authorizes one. Disconnec
       stopped = client.close()
     })
     try {
-      for (const allow of [false, true]) {
-        const agent = fakeAgents({ asksPermission: true })
-        const { transport: chat } = transport(agent)
-        try {
-          const reply = send(chat, 'Post comment on DES-1')
-          await until(permissionQueue).toMatch((q) => q.length === 1, {
-            timeout: 5000,
-            throwOnTimeout: true
-          })
-          expect(writes).toEqual([])
-          if (allow) respondToPermission('allow')
-          else rejectCurrentPermission()
-          await reply
-          const decision = await agent.permissionAnswer
-          if (decision === 'allow')
-            await client.callTool({
-              name: 'comment',
-              arguments: { issue: 'DES-1', text: 'Approved' }
-            })
-          expect(decision).toBe(allow ? 'allow' : 'cancelled')
-        } finally {
-          await chat.destroy()
-        }
-      }
+      // Permission decisions are made and tested in the native host. Here we exercise
+      // the tracker client used after approval and its access revocation.
+      expect(writes).toEqual([])
+      await client.callTool({ name: 'comment', arguments: { issue: 'DES-1', text: 'Approved' } })
       expect(writes).toEqual(['Approved'])
       const loading = buildACPMCPServers(options)
       saveMCPConnectionDraft({ ...createMCPConnectionDraft(record), enabled: false })

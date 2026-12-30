@@ -36,6 +36,9 @@ export const automationMessageDefaults = {
   mcpFailureUnreachableHint: params(
     'Nothing answers at {endpoint}. Restart the server; if another app uses this address, close it first.'
   ),
+  mcpFailurePortInUse: params('Port {port} is in use'),
+  mcpFailurePortInUseHint:
+    'Another program listens on this port. Choose another port, then restart the server.',
   mcpFailureUnknown: 'MCP server could not start',
   mcpFailureUnknownHint: 'Start it again, or check the diagnostic details below.',
   mcpFailureDetails: 'Details',
@@ -43,6 +46,22 @@ export const automationMessageDefaults = {
   localServer: 'Local server',
   localServerDesktopOnly:
     'The local MCP server runs with the OpenPencil desktop app. In the browser, use WebMCP below.',
+  agentPairing: 'Agent in this browser',
+  agentPairingDescription:
+    'Let a coding agent such as Claude Code, Codex, or Cursor design in OpenPencil in this browser, without an account. It works on the documents you have open, and you watch it work.',
+  agentPairingConnect: 'Connect an agent',
+  agentPairingDisconnect: 'Disconnect',
+  agentPairingConnecting: 'Connecting…',
+  agentPairingWaiting: 'Waiting for your agent',
+  agentPairingWorking: 'Your agent is working in this browser',
+  agentPairingFailed: 'OpenPencil Cloud refused the connection. Connect again.',
+  agentPairingInstructions: 'Paste into your agent',
+  agentPairingClaudeCode: 'Or run in a terminal, for Claude Code',
+  agentPairingConfig: 'Or add to an MCP configuration, as in Cursor',
+  agentPairingNote:
+    'Anyone with this connection can change the designs open in this browser. It pauses while OpenPencil is closed and ends when you disconnect. Changes to local designs stay on this device until you save them; changes to Cloud documents reach everyone in them at once.',
+  agentPairingSignIn:
+    'Add to your agent, for Claude Code, then sign in from it and choose Use without an account',
   webmcpDescription:
     'Let browser agents use this document directly, without a local MCP server or bearer token. Local server settings do not apply here.',
   browserAccess: 'Browser agent access',
@@ -58,7 +77,8 @@ export const automationMessageDefaults = {
     'This browser does not expose WebMCP. Use a supported Chrome version and enable WebMCP testing, then relaunch the browser.',
   noMatchingTools: 'No tools match your search.',
   connections: 'MCP connections',
-  connectionsDescription: 'Give ACP agents access to trusted remote tools and services.',
+  connectionsDescription:
+    'Give the AI chat and its agents access to trusted remote tools and services.',
   addConnection: 'Add connection',
   addServerConnection: 'Add MCP connection',
   editConnection: 'Edit MCP connection',
@@ -68,13 +88,41 @@ export const automationMessageDefaults = {
   serverURLHint:
     'The server must support Streamable HTTP. Use HTTPS. HTTP is allowed only for localhost or a loopback address. Do not include credentials in the URL.',
   serverURL: 'MCP server URL',
-  enableConnection: 'Enable for ACP agents',
-  bearerAuthentication: 'Use bearer authentication',
+  enableConnection: 'Enable in the AI chat',
+  connectionAuthentication: 'Authentication',
+  authenticationNone: 'None',
+  authenticationOAuth: 'Sign in with OAuth',
   bearerToken: 'Bearer token',
   bearerTokenPlaceholder: 'Enter bearer token',
   bearerTokenRequired: 'Enter a bearer token before enabling this connection.',
+  signInAccount: 'Account',
+  signInHint:
+    'Sign in on the server’s own page. OpenPencil registers itself there and keeps the sign-in on this device.',
+  signInDone: 'Signed in.',
+  signInWaiting: 'Finish signing in on the page that opened.',
+  signIn: 'Sign in',
+  signInAgain: 'Sign in again',
+  signInReopen: 'Open the page again',
+  signInBlocked: 'The sign-in window was blocked. Allow pop-ups for this site and try again.',
+  signInExpired: 'The sign-in took too long. Try again.',
+  signInFailed:
+    'Could not sign in. Check that the server supports OAuth sign-in for MCP, then try again.',
+  signInRequired: 'Sign in before enabling this connection.',
+  connectionTestSuccess: params('Connected. Tools available: {count}'),
+  connectionTestMissingToken: 'Enter a bearer token to test this connection.',
+  connectionTestSignIn: 'Sign in to test this connection.',
+  connectionTestAuthFailed:
+    'The server refused the request. Check the bearer token, or choose the authentication the server needs.',
+  connectionTestNotFound: 'Nothing answers at this URL. Check its path.',
+  connectionTestServerError: 'The server ran into an error. Try again later.',
+  connectionTestNotMCP: 'This URL did not answer as an MCP server over Streamable HTTP.',
+  connectionTestBrowserNetwork:
+    'Could not reach this server from the browser. It may not allow cross-origin requests; the desktop app can connect without them.',
+  connectionTestNetwork: 'Could not reach this server. Check the URL and your network connection.',
+  connectionTestTimeout: 'The server did not answer in time. Try again.',
   deleteConnection: 'Delete connection',
-  deleteConnectionDescription: 'Delete this MCP connection and remove its saved bearer token?',
+  deleteConnectionDescription:
+    'Delete this MCP connection and remove its saved bearer token or sign-in?',
   noConnections: 'No external MCP connections configured.',
   description: 'Monitor and restart the local MCP server used by agents and automation.',
   status: 'Status',
@@ -87,6 +135,18 @@ export const automationMessageDefaults = {
   selectionScope: 'Share only the selection',
   selectionScopeDescription:
     'Let MCP clients read only the layers you select, with get_selection, get_node, get_page_tree, describe, and export_image, and no other tools. Restart the server to apply changes.',
+  portDescription:
+    'Where MCP clients connect, from 1024 to 65535. Restart the MCP server to apply changes.',
+  fileFolders: 'MCP folders',
+  fileFoldersHint:
+    "Where MCP clients may open, save, and export files. Turn on a folder's switch to let them use its files without asking. Restart the MCP server to apply changes.",
+  addFolder: 'Add folder',
+  allowUnattended:
+    'Open, create and save documents, use images, and export images, SVG and PDF in this folder without asking',
+  dontAskIn: params("Don't ask in {folder}"),
+  removeFolder: params('Remove {folder}'),
+  homeFolderDefault: 'No folders: clients may use your home folder and ask before each file.',
+  noFileFolders: 'No folders selected. Add a folder before restarting the server.',
   rootDirectory: 'MCP root directory',
   rootDirectoryDefault: 'Server default directory',
   chooseRootDirectory: 'Choose folder',

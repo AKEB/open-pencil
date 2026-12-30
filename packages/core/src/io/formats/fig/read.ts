@@ -1,3 +1,4 @@
+import { assertReadableArchiveSize } from '@open-pencil/fig'
 import type { FigPageManifestEntry } from '@open-pencil/kiwi/fig'
 import { loadFigDataDecompressor } from '@open-pencil/kiwi/fig/container'
 import type { SceneGraph } from '@open-pencil/scene-graph'
@@ -22,6 +23,9 @@ import {
 import type { FigSessionOpenRequest, FigSessionResponse } from '#core/kiwi/fig/session/protocol'
 import { openReaderSession } from '#core/kiwi/fig/session/reader'
 
+import { makeDuplicateResourcesLocal } from './duplicate-resources'
+import { FigFileTooLargeError, readFileBytes } from './file-bytes'
+
 export interface ParseFigFileOptions {
   populate?: 'all' | 'first-page' | 'none'
   onPages?: (pages: readonly FigPageManifestEntry[]) => void
@@ -32,23 +36,19 @@ class ReaderSemanticError extends Error {
   override name = 'ReaderSemanticError'
 }
 
-function parseFigFileSync(
-  buffer: ArrayBuffer,
-  options: ParseFigFileOptions = {},
-  ownsBuffer = false
-): SceneGraph {
+/** Takes `bytes`: the document keeps them as its archive, and its images are views of them. */
+function parseFigFileSync(bytes: ArrayBuffer, options: ParseFigFileOptions = {}): SceneGraph {
   options.signal?.throwIfAborted()
-  const reader = openReaderSession(buffer, options.populate)
+  const reader = openReaderSession(bytes, options.populate)
   options.onPages?.(reader.pages)
   options.signal?.throwIfAborted()
-  // A local File supplies a private buffer. Keep caller-owned parseFigFile inputs isolated.
-  const bytes = ownsBuffer ? buffer : buffer.slice(0)
   registerReaderSession(bytes, reader.session, reader.diagnostics)
   // Taken now, while the records are decoded: the archive outlives the reader's session.
   const archiveInfo = reader.session.archiveRecordInfo()
   const archive = localFigArchive(bytes, () => archiveInfo)
   registerFigArchive(reader.graph, archive)
   registerOriginalArchiveRequest(reader.graph, () => archive.original())
+  makeDuplicateResourcesLocal(reader.graph, archiveInfo.duplicateResources)
   return reader.graph
 }
 
@@ -73,6 +73,12 @@ export async function parseFigFileViaWorker(
     }
     options.signal?.addEventListener('abort', abort, { once: true })
     const cleanupAbort = () => options.signal?.removeEventListener('abort', abort)
+    const fail = (error: Error) => {
+      cleanupAbort()
+      channel.port1.close()
+      worker.terminate()
+      reject(error)
+    }
 
     channel.port1.onmessage = (e: MessageEvent<FigSessionResponse>) => {
       if (e.data.type === 'page-manifest') {
@@ -81,10 +87,7 @@ export async function parseFigFileViaWorker(
       }
       if (e.data.type !== 'graph') return
       if (e.data.error || !e.data.graph) {
-        cleanupAbort()
-        channel.port1.close()
-        worker.terminate()
-        reject(new ReaderSemanticError(e.data.error ?? 'Worker failed to parse .fig file'))
+        fail(new ReaderSemanticError(e.data.error ?? 'Worker failed to parse .fig file'))
         return
       }
       try {
@@ -95,7 +98,7 @@ export async function parseFigFileViaWorker(
           if (!checkpoint || !archiveInfo || !bytes) {
             throw new Error('Missing reader checkpoint')
           }
-          registerReaderRecovery(graph, bytes, checkpoint)
+          registerReaderRecovery(graph, bytes, checkpoint, archiveInfo.recordIds)
           // The worker writes the archive back; without it the main thread does, from its copy.
           const archive = workerFigArchive(channel.port1, worker, () =>
             localFigArchive(bytes, () => archiveInfo)
@@ -103,33 +106,31 @@ export async function parseFigFileViaWorker(
           registerFigPopulationWorker(graph, worker, channel.port1, () => archive.dropWorker())
           registerFigArchive(graph, archive)
           registerOriginalArchiveRequest(graph, () => archive.original())
+          makeDuplicateResourcesLocal(graph, archiveInfo.duplicateResources)
         } else {
           cleanupAbort()
           channel.port1.close()
           worker.terminate()
+          makeDuplicateResourcesLocal(graph, e.data.archiveInfo?.duplicateResources ?? [])
         }
         resolve(graph)
       } catch (error) {
-        cleanupAbort()
-        channel.port1.close()
-        worker.terminate()
-        reject(toError(error))
+        fail(toError(error))
       }
     }
     channel.port1.start()
-    worker.onerror = (err) => {
-      cleanupAbort()
-      channel.port1.close()
-      worker.terminate()
-      reject(new Error(err.message || 'Worker failed to parse .fig file'))
-    }
+    worker.onerror = (err) => fail(new Error(err.message || 'Worker failed to parse .fig file'))
     const request: FigSessionOpenRequest = {
       type: 'open',
       buffer,
       options: { populate: options.populate },
       port: channel.port2
     }
-    worker.postMessage(request, [buffer, channel.port2])
+    try {
+      worker.postMessage(request, [buffer, channel.port2])
+    } catch (error) {
+      fail(toError(error))
+    }
   })
 }
 
@@ -150,23 +151,31 @@ export async function parseFigFileInWorker(
       throw error
     }
     console.warn('Worker parsing failed, falling back to main thread:', error)
-    const archive = buffer.byteLength > 0 ? buffer : await readArchiveAgain(readAgain)
+    const archive =
+      buffer.byteLength > 0 ? buffer : await readArchiveAgain(readAgain, options.signal)
     options.signal?.throwIfAborted()
     return parseFigFileSync(archive, options)
   }
 }
 
-async function readArchiveAgain(readAgain: () => Promise<ArrayBuffer>): Promise<ArrayBuffer> {
+async function readArchiveAgain(
+  readAgain: () => Promise<ArrayBuffer>,
+  signal?: AbortSignal
+): Promise<ArrayBuffer> {
   try {
     return await readAgain()
   } catch (cause) {
+    signal?.throwIfAborted()
+    if (cause instanceof FigFileTooLargeError) {
+      throw cause
+    }
     throw new Error('The file changed while it was opening. Open it again.', { cause })
   }
 }
 
+/** Where a file's bytes come from; each call hands over bytes nothing else writes to. */
 interface FigFileSource {
-  ownsBuffer: boolean
-  buffer: ArrayBuffer
+  forReader(): ArrayBuffer
   forWorker(): ArrayBuffer
   readAgain(): Promise<ArrayBuffer>
 }
@@ -183,16 +192,18 @@ async function parseFigSource(
   if (typeof Worker !== 'undefined' && IS_BROWSER) {
     return parseFigFileInWorker(source.forWorker(), options, () => source.readAgain())
   }
-  return parseFigFileSync(source.buffer, options, source.ownsBuffer)
+  return parseFigFileSync(source.forReader(), options)
 }
 
-/** Leaves `buffer` whole: the worker reads a copy of it. */
+/** Leaves `data` whole: the document reads and keeps one copy of it. */
 export async function parseFigFile(
-  buffer: ArrayBuffer,
+  data: ArrayBuffer | Uint8Array,
   options: ParseFigFileOptions = {}
 ): Promise<SceneGraph> {
+  const view = data instanceof Uint8Array ? data : new Uint8Array(data)
+  const copy = () => new Uint8Array(view).buffer
   return parseFigSource(
-    { buffer, ownsBuffer: false, forWorker: () => buffer.slice(0), readAgain: async () => buffer },
+    { forReader: copy, forWorker: copy, readAgain: async () => copy() },
     options
   )
 }
@@ -232,14 +243,15 @@ export async function readFigFile(
   file: File,
   options: ParseFigFileOptions & { onRead?: (loaded: number) => void } = {}
 ): Promise<SceneGraph> {
+  assertReadableArchiveSize(file.size)
   options.signal?.throwIfAborted()
-  const buffer =
-    options.onRead && typeof FileReader !== 'undefined'
-      ? await readWithProgress(file, options.onRead, options.signal)
-      : await file.arrayBuffer()
-  options.onRead?.(file.size)
+  const readBytes = () =>
+    options.onRead
+      ? readWithProgress(file, options.onRead, options.signal)
+      : readFileBytes(file, options.signal)
+  const buffer = await readBytes()
   return parseFigSource(
-    { buffer, ownsBuffer: true, forWorker: () => buffer, readAgain: () => file.arrayBuffer() },
+    { forReader: () => buffer, forWorker: () => buffer, readAgain: readBytes },
     options
   )
 }

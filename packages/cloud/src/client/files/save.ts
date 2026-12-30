@@ -1,4 +1,4 @@
-import type { DocumentSummary } from '#cloud/contract'
+import type { DocumentSummary, SavedLayerStatus } from '#cloud/contract'
 
 import { CloudAPIError, type CloudAPIClient } from '../api'
 import { splitCloudDocument } from './archive'
@@ -35,7 +35,7 @@ function invalidUpload(error: unknown): boolean {
 
 /**
  * Saves a document as a new revision on top of `baseRevision`, or as its first: the images the
- * workspace lacks, then the file, committed together. An image released between asking and
+ * workspace lacks, with the cover the save drew, if any, then the file, committed together. An image released between asking and
  * committing is uploaded again by a second try. A save on top of a revision that is no longer the
  * latest fails with a `revision_conflict` `CloudAPIError`.
  */
@@ -49,10 +49,21 @@ export async function saveCloudDocument(input: {
   name: string
   kind: DocumentSummary['kind']
   baseRevision: string | null
+  /** A PNG of the file at `CLOUD_COVER_SIZE` for the gallery and link previews; null for none. */
+  cover?: Uint8Array | null
+  /**
+   * The file's layers with a status, which the server compares with the last save's to tell the
+   * workspace's webhooks; left out when unknown, which keeps the last save's list.
+   */
+  statuses?: SavedLayerStatus[]
   objectFetch: CloudObjectFetch
   onProgress?: (progress: CloudTransferProgress) => void
 }): Promise<DocumentSummary> {
   const { cloud, documentId, document, objectFetch } = input
+  // The workspace stores a cover as it stores images, once for its bytes.
+  const cover = input.cover
+    ? { bytes: input.cover, checksum: await cloudChecksum(input.cover) }
+    : null
   const save = async () => {
     // Include image batches already present in the workspace as completed work.
     const images = new Map(document.images.map((image) => [image.checksum, image.bytes.byteLength]))
@@ -84,7 +95,9 @@ export async function saveCloudDocument(input: {
       name: input.name,
       kind: input.kind,
       multipart: upload.multipart,
-      images: document.images.map((image) => ({ name: image.name, checksum: image.checksum }))
+      cover: cover?.checksum,
+      images: document.images.map((image) => ({ name: image.name, checksum: image.checksum })),
+      statuses: input.statuses
     })
   }
   return save().catch((error: unknown) => {

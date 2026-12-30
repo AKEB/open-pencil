@@ -38,9 +38,12 @@ To get a layer at several sizes, click **+** again. Each new row doubles the sca
 | Icons and artwork that stay sharp at any size | SVG |
 | Printing and sharing pages | PDF |
 | Presentations | PPTX |
+| Animations for apps and websites | Lottie or dotLottie |
 | Diagrams | draw.io |
 
 Scale applies only to PNG, JPG, and WEBP.
+
+Lottie saves one layer, usually a frame, with its timeline as a `.json` file that Lottie players show. dotLottie saves the same animation as a smaller `.lottie` file, with its images as separate files inside it. Text becomes outlines. Each layer keeps its first drop shadow and its layer blur; inner shadows, background blurs, masks, blend modes, and text staggers are left out. A [Lottie animation you brought in](./motion#bring-in-a-lottie-animation) and haven't changed saves as the file it came from.
 
 **File → Export Selection** also saves a `.fig` file with just the selected layers.
 
@@ -55,5 +58,6 @@ Right-click a layer and choose **Copy/Paste as**.
 - **Copy as PNG** is for chats and documents. Press <Keys mac="⇧ ⌘ C" other="Ctrl Shift C" />.
 - **Copy as SVG** is for code and vector editors.
 - **Copy as JSX** is for code.
+- **Copy as text** copies the text of a text layer.
 
 </GuideLegend>

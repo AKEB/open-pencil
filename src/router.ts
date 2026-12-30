@@ -8,6 +8,10 @@ import type * as EditorModule from './views/editor'
  * The editor and its workspace load with the first address that needs them, so a page that is
  * not the editor, such as an embed, never loads the editor's services, dialogs, or panels. Every
  * editor address shares one workspace component, which moving between them keeps.
+ *
+ * Both come from one import: the editor waits on WebAssembly at its top level, and WebKit before
+ * Safari 27 (and WebKitGTK) resolves a second import of such a module before it finishes, so the
+ * second route's component is not there yet (https://bugs.webkit.org/show_bug.cgi?id=242740).
  */
 // WebKitGTK may expose an incomplete module when both matched routes import it concurrently.
 let editorViews: Promise<typeof EditorModule> | undefined
@@ -29,6 +33,7 @@ const router = createRouter({
     ...(__OPENPENCIL_CLOUD__
       ? [
           { path: '/embed/share/:shareId', component: EmbedView },
+          { path: '/embed/view/:documentId', component: EmbedView },
           { path: '/embed/community/:documentId', component: EmbedView }
         ]
       : []),

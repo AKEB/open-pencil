@@ -40,7 +40,7 @@ function fill(hex: string) {
 }
 type Editor = Pick<
   ReturnType<typeof createEditor>,
-  'graph' | 'state' | 'createShape' | 'updateNode' | 'undo'
+  'graph' | 'state' | 'createShape' | 'updateNodeWithUndo' | 'undo'
 >
 export function insertKit(editor: Editor, payload: string, photo?: Uint8Array) {
   const kit = readKit(payload)
@@ -75,7 +75,7 @@ export function insertKit(editor: Editor, payload: string, photo?: Uint8Array) {
         ]) {
       const scale = Math.min(w, h * 2.25)
       const id = editor.createShape('FRAME', left, 0, w, h, page, kit.title + ' · ' + w)
-      editor.updateNode(id, { fills: fill(bg), clipsContent: true })
+      editor.updateNodeWithUndo(id, { fills: fill(bg), clipsContent: true })
       left += w + 48
       ids.push(id)
       const insetLimit = Math.min(w * 0.36, h - 2 * margin)
@@ -92,7 +92,7 @@ export function insertKit(editor: Editor, payload: string, photo?: Uint8Array) {
         radius: number
       ) {
         const shape = editor.createShape('RECTANGLE', x, y, width, height, id, name)
-        editor.updateNode(shape, { fills: fill(color), cornerRadius: radius, locked: true })
+        editor.updateNodeWithUndo(shape, { fills: fill(color), cornerRadius: radius, locked: true })
         return shape
       }
       function label(
@@ -104,7 +104,7 @@ export function insertKit(editor: Editor, payload: string, photo?: Uint8Array) {
         locked = false
       ) {
         const node = editor.createShape('TEXT', margin, y, split - 2 * margin, size * 1.6, id, name)
-        editor.updateNode(node, {
+        editor.updateNodeWithUndo(node, {
           text,
           fontSize: size,
           ...(kit.font ? { fontFamily: kit.font } : {}),
@@ -116,7 +116,7 @@ export function insertKit(editor: Editor, payload: string, photo?: Uint8Array) {
       const round = kit.style === 'paper' ? 0 : 32
       const art = rect('Artwork', split, margin, artWidth, artHeight, accent, round)
       if (hash)
-        editor.updateNode(art, {
+        editor.updateNodeWithUndo(art, {
           name: '@photo/product',
           locked: kit.lockPhoto ?? false,
           fills: [

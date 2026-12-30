@@ -62,7 +62,7 @@ export function auditLinkedStyles(graph: SceneGraph, page: string) {
       const definition = definitions.get(id)
       const missing = !definition || definition.sharedStyleType !== sharedStyleTypeForKind(kind)
       if (!missing) {
-        const patch = sharedStylePatch(kind, node, id, definition)
+        const patch = sharedStylePatch(graph, kind, node, id, definition)
         if (Object.entries(patch).every(([key, value]) => isEqual(Reflect.get(node, key), value)))
           continue
       }

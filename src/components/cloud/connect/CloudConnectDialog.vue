@@ -75,6 +75,10 @@ const {
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
+function chooseKind(value: unknown) {
+  if (value === 'official' || value === 'mygames' || value === 'self-hosted') kind.value = value
+}
+
 const kind = defineModel<CloudServerKind>('kind', { default: 'official' })
 const address = defineModel<string>('address', { default: '' })
 const emit = defineEmits<{
@@ -183,7 +187,13 @@ function submitAccount(credentials: CloudAccountCredentials) {
     <AppDialogHeader :heading="heading" :description="description" />
 
     <AppDialogBody v-if="step === 'server' || step === 'checking'">
-      <RadioGroupRoot v-if="choosing" v-model="kind" :aria-label="t.server" :class="ui.choices()">
+      <RadioGroupRoot
+        v-if="choosing"
+        :model-value="kind"
+        @update:model-value="chooseKind"
+        :aria-label="t.server"
+        :class="ui.choices()"
+      >
         <RadioGroupItem :value="IS_TAURI ? 'mygames' : 'official'" :class="ui.choice()">
           <span :class="ui.choiceIcon()"><icon-lucide-cloud class="size-4" /></span>
           <span :class="ui.choiceBody()">

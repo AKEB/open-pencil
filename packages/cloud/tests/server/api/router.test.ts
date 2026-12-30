@@ -24,7 +24,18 @@ function services() {
         throw new Error('not used')
       }
     },
+    documentTools: {
+      run: async () => {
+        throw new Error('not used')
+      }
+    },
     documents: {
+      libraries: {
+        list: async () => [],
+        download: notUsed,
+        createUpload: notUsed,
+        publish: notUsed
+      },
       cleanupExpiredUploads: async () => 0,
       list: async () => [],
       listShared: async () => [],
@@ -39,6 +50,9 @@ function services() {
         throw new Error('not used')
       },
       downloadRetained: async () => {
+        throw new Error('not used')
+      },
+      summary: async () => {
         throw new Error('not used')
       },
       download: async () => {
@@ -101,6 +115,8 @@ function services() {
       enabled: false,
       list: notUsed,
       download: notUsed,
+      libraries: notUsed,
+      library: notUsed,
       imageLinks: notUsed,
       object: notUsed,
       thumbnail: notUsed
@@ -165,6 +181,16 @@ function services() {
       delete: notUsed,
       preview: async () => null,
       accept: async () => null
+    },
+    webhookEndpoints: {
+      list: notUsed,
+      create: notUsed,
+      update: notUsed,
+      remove: notUsed,
+      rotateSecret: notUsed,
+      test: notUsed,
+      deliveries: notUsed,
+      redeliver: notUsed
     }
   }
 }

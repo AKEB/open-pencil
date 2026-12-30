@@ -37,7 +37,7 @@
         "form-action": "'self'"
       },
       "dangerousDisableAssetCspModification": ["style-src"],
-      "capabilities": ["default", "updater"]
+      "capabilities": ["default", "updater", "permission"]
     }
   },
   "bundle": {
@@ -59,6 +59,14 @@
         "description": "Pencil design file",
         "role": "Editor",
         "mimeType": "application/x-pencil-pen",
+        "rank": "Alternate"
+      },
+      {
+        "ext": ["sketch"],
+        "name": "Sketch Document",
+        "description": "Sketch document",
+        "role": "Editor",
+        "mimeType": "application/x-sketch",
         "rank": "Alternate"
       },
       {

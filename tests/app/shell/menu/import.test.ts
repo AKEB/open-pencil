@@ -35,7 +35,7 @@ beforeEach(() => {
   createHomeTab()
   homeLocation.value = { kind: 'workspace', id: 'team' }
   resetLocalCanvasStoreForTests(createMemoryLocalCanvasStore())
-  vi.spyOn(sync, 'enqueuePutCanvas').mockResolvedValue(undefined)
+  vi.spyOn(sync, 'enqueuePutCanvas').mockImplementation(async (input) => input)
   vi.spyOn(pages, 'pickFigPages').mockResolvedValue('all')
   vi.spyOn(fig, 'readFigFile').mockImplementation(async () => new SceneGraph())
 })

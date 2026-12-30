@@ -8,7 +8,7 @@ import { lines, specifications } from './specification'
 
 type Editor = Pick<
   ReturnType<typeof createEditor>,
-  'state' | 'graph' | 'updateNode' | 'createShape' | 'undo'
+  'state' | 'graph' | 'updateNodeWithUndo' | 'createShape' | 'undo'
 >
 function active(graph: SceneGraph, id: string) {
   const root = graph.getNode(graph.rootId)
@@ -57,7 +57,7 @@ export function addCard(editor: Editor, id: string) {
   let frame = ''
   editor.undo.runBatch('Insert accepted requirements', () => {
     frame = editor.createShape('FRAME', x, 0, 500, height, page, title)
-    editor.updateNode(frame, {
+    editor.updateNodeWithUndo(frame, {
       cornerRadius: 12,
       pluginData: [
         { pluginId: 'mglabs-handoff', key: 'requirementSource', value: id },
@@ -76,7 +76,7 @@ export function addCard(editor: Editor, id: string) {
         frame,
         part.heading ? 'Heading' : 'Requirement'
       )
-      editor.updateNode(text, {
+      editor.updateNodeWithUndo(text, {
         text: part.text,
         fontSize: part.size,
         fontWeight: part.heading ? 700 : 400,

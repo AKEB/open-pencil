@@ -33,7 +33,8 @@ export function staticEntitlementsFromTOML(
     services: {
       enabled: value.services?.enabled,
       monthlyCreditAllowance: value.services?.monthly_credit_allowance
-    }
+    },
+    webhooks: { enabled: value.webhooks?.enabled }
   })
 }
 
@@ -55,7 +56,8 @@ export function staticEntitlementValues(input: unknown): Record<string, boolean 
     [CLOUD_FEATURE_KEYS.collaboration]: entitlements.collaboration.enabled,
     [CLOUD_FEATURE_KEYS.maximumParticipants]: entitlements.collaboration.maximumParticipants,
     [CLOUD_FEATURE_KEYS.cloudServices]: entitlements.services.enabled,
-    [CLOUD_FEATURE_KEYS.monthlyCreditAllowance]: entitlements.services.monthlyCreditAllowance
+    [CLOUD_FEATURE_KEYS.monthlyCreditAllowance]: entitlements.services.monthlyCreditAllowance,
+    [CLOUD_FEATURE_KEYS.webhooks]: entitlements.webhooks.enabled
   }
   return pickBy(values, isNotNil) as Record<string, boolean | number>
 }

@@ -43,6 +43,7 @@ test('page diagnostics cover hidden sources, opaque records and missing nested r
     ]
   })
   expect(copyWarning(g, 'en')).toBeUndefined()
+  n.source = { ...n.source, fig: { ...n.source.fig, rawNodeFields: {} } }
   n.source.fig.rawNodeFields.prototypeInteractions = [
     { event: { interactionType: 'ON_VOICE' }, actions: [{ connectionType: 'BACK' }] }
   ]

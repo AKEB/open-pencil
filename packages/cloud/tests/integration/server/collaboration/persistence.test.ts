@@ -5,6 +5,8 @@ import { createMemoryObjectStore } from '#cloud-tests/helpers/objects'
 import { createCollaborationStateStore, createRevisionCompactionService } from '#cloud/server'
 import { unreferencedObject } from '#cloud/server/cleanup/objects'
 
+import { TREE_FORMAT } from '@open-pencil/collab'
+
 async function storedRoom() {
   const runtime = await createCloudTestDatabase()
   const workspaceId = crypto.randomUUID()
@@ -52,7 +54,7 @@ describe('collaboration state store', () => {
       await store.compact(room, 2, bytes(7, 7))
       await store.append(room, 3, bytes(3))
       expect(await store.load(room)).toEqual({
-        snapshotFormat: 7,
+        snapshotFormat: TREE_FORMAT,
         snapshot: bytes(7, 7),
         updates: [bytes(3)],
         sequence: 3
@@ -62,7 +64,7 @@ describe('collaboration state store', () => {
       await store.compact(room, 3, bytes(8))
       await store.compact(room, 3, bytes(8))
       expect(await store.load(room)).toEqual({
-        snapshotFormat: 7,
+        snapshotFormat: TREE_FORMAT,
         snapshot: bytes(8),
         updates: [],
         sequence: 3
@@ -91,7 +93,7 @@ describe('collaboration state store', () => {
       await store.append(restored, 1, bytes(2))
       await store.compact(restored, 1, bytes(5))
       expect(await store.load(restored)).toEqual({
-        snapshotFormat: 7,
+        snapshotFormat: TREE_FORMAT,
         snapshot: bytes(5),
         updates: [],
         sequence: 1

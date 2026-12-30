@@ -30,7 +30,12 @@ export function createCloudAuthenticationRuntime(
   email: TransactionalEmailService,
   options: Pick<
     CloudAuthRuntimeOptions,
-    'runInBackground' | 'validateSchema' | 'proxySSO' | 'idleSeconds' | 'onProxyCreated'
+    | 'runInBackground'
+    | 'validateSchema'
+    | 'fetchClientMetadata'
+    | 'proxySSO'
+    | 'idleSeconds'
+    | 'onProxyCreated'
   > = {}
 ) {
   const enrollment = createEnrollmentService(database, enrollmentEmailOptions(config, email))

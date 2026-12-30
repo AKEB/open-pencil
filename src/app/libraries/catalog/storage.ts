@@ -104,7 +104,7 @@ export class StorageLibraryCatalog implements LibraryCatalog {
         summary.defaultRevisionId = pin.revisionId
       }
     }
-    return summaries.sort((left, right) => left.name.localeCompare(right.name))
+    return summaries.sort((left, right) => left.name.localeCompare(right.name, 'en'))
   }
 
   async getRevision(libraryId: string, revisionId?: string): Promise<ComponentLibraryRevision> {

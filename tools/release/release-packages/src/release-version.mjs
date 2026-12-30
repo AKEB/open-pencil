@@ -46,7 +46,8 @@ function update(readFile, requested, write) {
     replace(path, /^(  "version":\s*")([^"]*)/m)
   }
   for (const dir of packages) {
-    if (!/^packages\/[a-z0-9-]+$/.test(dir)) throw new Error('Unexpected workspace ' + dir)
+    if (!/^packages\/(?:cli-programs\/)?[a-z0-9-]+$/.test(dir))
+      throw new Error('Unexpected workspace ' + dir)
     const pattern = new RegExp(
       '^(    "' + dir + '": \\{\\s*"name": "[^"]+",\\s*"version": ")([^"]*)',
       'm'

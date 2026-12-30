@@ -3,12 +3,15 @@ import {
   createSharedCommentProcedures
 } from '#cloud/server/comments/procedures'
 import { createCommunityProcedures } from '#cloud/server/community/procedures'
+import { createDocumentLibraryProcedures } from '#cloud/server/documents/libraries/procedures'
 import { createDocumentProcedures } from '#cloud/server/documents/procedures'
+import { createDocumentToolProcedures } from '#cloud/server/documents/tools/procedures'
 import { createDocumentVersionProcedures } from '#cloud/server/documents/versions/procedures'
 import {
   createPublicSharingProcedures,
   createSharingProcedures
 } from '#cloud/server/sharing/procedures'
+import { createWebhookProcedures } from '#cloud/server/webhooks/procedures'
 import {
   createSessionProcedures,
   createWorkspaceProcedures
@@ -20,7 +23,9 @@ import type { CloudAPIServices } from './router'
 export function createCloudAPIProcedures(services: CloudAPIServices) {
   return {
     documents: createDocumentProcedures(services.documents),
+    documentTools: createDocumentToolProcedures(services.documentTools),
     versions: createDocumentVersionProcedures(services.versions),
+    libraries: createDocumentLibraryProcedures(services.documents.libraries),
     comments: createCommentProcedures(services.comments),
     sharing: createSharingProcedures(services.sharing, services.collaboration),
     workspaces: createWorkspaceProcedures({
@@ -28,6 +33,7 @@ export function createCloudAPIProcedures(services: CloudAPIServices) {
       members: services.workspaceMembers,
       entitlements: services.entitlements
     }),
+    webhooks: createWebhookProcedures(services.webhookEndpoints),
     session: createSessionProcedures(services)
   }
 }

@@ -1,6 +1,10 @@
-import type { Easing, VariableValue } from '@open-pencil/scene-graph'
-import type { BehaviourKind, InteractionState } from '@open-pencil/scene-graph/behaviours'
+import type {
+  BehaviourKind,
+  InteractionState,
+  ListingPart
+} from '@open-pencil/scene-graph/behaviours'
 
+import type { MotionControl } from '#vue/controls/motion'
 import type { VariantDefinitionControl } from '#vue/controls/variants'
 
 /** A boolean value of the behaviour: the variant or boolean property that holds it. */
@@ -62,26 +66,12 @@ export interface BehaviourStatesControl {
   options: VariantDefinitionControl[]
 }
 
-/** A variable a transition's duration or easing can follow. */
-export interface BehaviourTransitionVariable {
-  id: string
-  name: string
-  collection: string
-  /** Its value in its collection's default mode. */
-  value: VariableValue | undefined
-}
-
-/**
- * How the control moves between states: its duration in seconds and its easing, each its own
- * value or a variable's, and the variables each can follow.
- */
-export interface BehaviourTransitionControl {
-  duration: number
-  easing: Easing
-  durationVariable: BehaviourTransitionVariable | null
-  easingVariable: BehaviourTransitionVariable | null
-  timingVariables: BehaviourTransitionVariable[]
-  easingVariables: BehaviourTransitionVariable[]
+/** What a layer of a dropdown menu's or select's listing is. */
+export interface ListingRoleControl {
+  nodeId: string
+  /** The kind of control that lists it. */
+  kind: BehaviourKind
+  role: ListingPart | 'item'
 }
 
 export interface BehaviourControl {
@@ -90,7 +80,9 @@ export interface BehaviourControl {
   parts: BehaviourPartControl[]
   states: BehaviourStatesControl
   /** Null until a transition is added: the control changes state at once. */
-  transition: BehaviourTransitionControl | null
+  transition: MotionControl | null
   /** Ids of required values and parts that are still unbound, in contract order. */
   missing: string[]
+  /** Ids of optional parts worth binding that are still unbound, such as a dialog's title. */
+  recommended: string[]
 }

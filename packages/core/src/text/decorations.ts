@@ -4,9 +4,11 @@ import type {
   DerivedTextGlyph,
   Fill,
   SceneNode,
-  TextDecorationStyle
+  TextDecorationStyle,
+  TextLength
 } from '@open-pencil/scene-graph'
 import { faceStyleKey } from '@open-pencil/scene-graph/font-style'
+import { textLengthPixels } from '@open-pencil/scene-graph/text'
 import { appendAll } from '@open-pencil/std/arrays'
 
 import { characterStyles, TEXT_STYLE_KEYS, type CharacterStyle } from './character/style'
@@ -22,6 +24,29 @@ const UNLOADED_FONT_METRICS: FontDecorationMetrics = {
   underlineThickness: 0.06818,
   strikethroughTop: -0.32742,
   strikethroughThickness: 0.06818
+}
+
+/** The font, face, and size a decoration takes its metrics from. */
+type DecorationFace = Pick<
+  CharacterStyle,
+  'fontFamily' | 'fontWeight' | 'italic' | 'fontStyle' | 'fontSize'
+>
+
+/** Its font's decoration metrics, or Figma's Inter's while the font is not loaded. */
+function decorationMetrics(style: DecorationFace): FontDecorationMetrics {
+  return fontDecorationMetricsSync(style.fontFamily, faceStyleKey(style)) ?? UNLOADED_FONT_METRICS
+}
+
+/**
+ * The underline a text draws where it sets neither offset nor thickness, in pixels: its font's, at
+ * its size, which a panel fixing either starts from.
+ */
+export function automaticUnderline(style: DecorationFace): { offset: number; thickness: number } {
+  const metrics = decorationMetrics(style)
+  return {
+    offset: metrics.underlineTop * style.fontSize,
+    thickness: metrics.underlineThickness * style.fontSize
+  }
 }
 
 /** A glyph where it stands, as saved and freshly laid-out glyphs both give it. */
@@ -70,12 +95,14 @@ export function hasDecoration(node: SceneNode): boolean {
  * (`pieceCharacters`).
  */
 function sameDecoration(a: CharacterStyle, b: CharacterStyle): boolean {
+  // Characters no range styles share the text's own style.
+  if (a === b) return true
   return (
     a.textDecoration === b.textDecoration &&
     a.textDecorationStyle === b.textDecorationStyle &&
     a.textDecorationSkipInk === b.textDecorationSkipInk &&
-    a.textDecorationThickness === b.textDecorationThickness &&
-    a.textUnderlineOffset === b.textUnderlineOffset &&
+    isEqual(a.textDecorationThickness, b.textDecorationThickness) &&
+    isEqual(a.textUnderlineOffset, b.textUnderlineOffset) &&
     a.fontFamily === b.fontFamily &&
     a.fontWeight === b.fontWeight &&
     a.italic === b.italic &&
@@ -213,17 +240,18 @@ function decorationRects(
   lines: LineSpan[],
   styles: readonly CharacterStyle[]
 ): TextDecorationRect[] {
-  const metrics =
-    fontDecorationMetricsSync(style.fontFamily, faceStyleKey(style)) ?? UNLOADED_FONT_METRICS
+  const metrics = decorationMetrics(style)
   const size = style.fontSize
   const underline = style.textDecoration === 'UNDERLINE'
   // Figma measures from the baseline rounded to a whole pixel. An underline's offset and
   // thickness replace the font's; a strikethrough always takes the font's, and is solid.
+  const fixed = (length: TextLength | null, automatic: number) =>
+    length ? textLengthPixels(length, size) : automatic * size
   const top = underline
-    ? (style.textUnderlineOffset ?? metrics.underlineTop * size)
+    ? fixed(style.textUnderlineOffset, metrics.underlineTop)
     : metrics.strikethroughTop * size
   const height = underline
-    ? (style.textDecorationThickness ?? metrics.underlineThickness * size)
+    ? fixed(style.textDecorationThickness, metrics.underlineThickness)
     : metrics.strikethroughThickness * size
   const fills = decorationPaints(style)
   const skipInk = underline && style.textDecorationSkipInk

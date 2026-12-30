@@ -3,7 +3,7 @@ import { ref, onScopeDispose, watch } from 'vue'
 
 import { resolveEditorProfile } from '@open-pencil/core'
 import { computeImageHash } from '@open-pencil/scene-graph/images'
-import { shaderFramePixels } from '@open-pencil/scene-graph/shaders'
+import { stillFramePixels } from '@open-pencil/scene-graph/paints'
 import { createShaderRasterizer } from '@open-pencil/vue/canvas/surface'
 
 import { useEditorStore } from '@/app/editor/active-store'
@@ -64,8 +64,8 @@ async function preview(useStatic = false) {
     if (version !== request) return
     if (!useStatic) renderer = createShaderRasterizer()
     const frame = useStatic
-      ? await staticAurora(draft.value, shaderFramePixels(node))
-      : await renderer?.render(preset, shaderFramePixels(node))
+      ? await staticAurora(draft.value, stillFramePixels(node))
+      : await renderer?.render(preset, stillFramePixels(node))
     if (!frame?.length) throw new Error('Could not draw shader')
     if (version !== request) return
     still.value = useStatic

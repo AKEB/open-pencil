@@ -11,7 +11,7 @@ const VERSION_ID = '7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d'
 const portal =
   '<!doctype html><html><head><title>OpenPencil Cloud</title></head><body><div id="app"></div></body></html>'
 const site: SiteFiles = async (path) =>
-  path === '/cloud.html'
+  path === '/pages/cloud.html'
     ? { body: Uint8Array.from(new TextEncoder().encode(portal)), type: 'text/html' }
     : null
 
@@ -41,6 +41,10 @@ function server(
             updatedAt: '2026-11-14T00:00:00.000Z',
             revisionId: REVISION_ID,
             thumbnailPath: `/api/community/thumbnails/${DOCUMENT_ID}/${REVISION_ID}`,
+            license: 'MIT',
+            credits: [
+              { name: 'shadcn/ui', author: 'shadcn', url: 'https://ui.shadcn.com', license: 'MIT' }
+            ],
             versions: [
               {
                 id: VERSION_ID,
@@ -157,6 +161,8 @@ describe('community pages', () => {
     expect(root).toContain('<h1>Tour &lt;of&gt; &quot;OpenPencil&quot;</h1>')
     expect(root).toContain(`href="/community/${DOCUMENT_ID}/open"`)
     expect(root).toContain('<time datetime="2026-11-14T00:00:00.000Z">0.17.0</time>')
+    expect(root).toContain('License: MIT')
+    expect(root).toContain('<a href="https://ui.shadcn.com">shadcn/ui</a> by shadcn, MIT')
     expect(root).not.toContain('<b>bold</b>')
   })
 
@@ -285,6 +291,8 @@ describe('community pages', () => {
       id: DOCUMENT_ID,
       name: 'Tour',
       description: 'A tour of the editor.',
+      license: null,
+      credits: [],
       kind: 'design',
       updatedAt: '2026-11-14T00:00:00.000Z',
       revisionId: REVISION_ID,

@@ -6,7 +6,7 @@ import { pigment } from './palette'
 
 type Editor = Pick<
   ReturnType<typeof createEditor>,
-  'graph' | 'state' | 'createShape' | 'updateNode' | 'updateNodeWithUndo' | 'undo'
+  'graph' | 'state' | 'createShape' | 'updateNodeWithUndo' | 'updateNodeWithUndo' | 'undo'
 >
 function requireEdits(editor: Editor) {
   const profile = resolveEditorProfile(editor.state)
@@ -36,7 +36,11 @@ export function pinReview(editor: Editor, report: ReturnType<typeof inspectWidge
       page,
       prefix + report.layer
     )
-    editor.updateNode(frame, { fills: solid('#F3F7FC'), cornerRadius: 14, clipsContent: true })
+    editor.updateNodeWithUndo(frame, {
+      fills: solid('#F3F7FC'),
+      cornerRadius: 14,
+      clipsContent: true
+    })
     for (const [i, text] of [report.layer, ...rows].entries()) {
       const id = editor.createShape(
         'TEXT',
@@ -47,7 +51,7 @@ export function pinReview(editor: Editor, report: ReturnType<typeof inspectWidge
         frame,
         i === 0 ? 'Title' : 'Review item'
       )
-      editor.updateNode(id, {
+      editor.updateNodeWithUndo(id, {
         text,
         fontSize: i === 0 ? 18 : 14,
         fontWeight: i === 0 ? 600 : 400,

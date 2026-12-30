@@ -468,3 +468,38 @@ test('a speaker uses the same library on two slides and retains two local titles
     })
   ).toEqual(labels)
 })
+
+test('updates a library whose new revision changes only a variable the file brought in', async () => {
+  const library = new SceneGraph()
+  const sizes = library.createCollection('Sizes')
+  const radius = library.createVariable('radius', 'FLOAT', sizes.id, 4)
+  const catalog = new MemoryLibraryCatalog()
+  const first = await catalog.publishRevision({
+    libraryId: 'library',
+    name: 'Library',
+    graph: library
+  })
+  const editor = createEditorStore(new SceneGraph())
+  setActiveEditorStore(editor)
+  const service = new LibraryService(catalog)
+  await service.enable(editor, 'library', first.manifest.revisionId)
+  const option = service.assetSource.variables(['FLOAT'])[0]
+  const id = service.assetSource.importVariable(option?.id ?? '') ?? ''
+  library.variables.set(radius.id, { ...radius, valuesByMode: { [sizes.defaultModeId]: 8 } })
+  await catalog.publishRevision({
+    libraryId: 'library',
+    name: 'Library',
+    graph: library,
+    previousRevisionId: first.manifest.revisionId
+  })
+  await service.refresh(editor)
+  expect(await service.getUpdateGroups(editor)).toEqual([])
+
+  await service.applyUpdateGroups(editor, [], 'Update Library', ['library'])
+
+  const value = () => Object.values(editor.graph.variables.get(id)?.valuesByMode ?? {})
+  expect(value()).toEqual([8])
+  expect(service.updates.value).toEqual([])
+  editor.undo.undo()
+  expect(value()).toEqual([4])
+})

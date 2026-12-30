@@ -22,21 +22,20 @@ openpencil tree design.fig
 
 Use `openpencil --help`, per-command help, and the connected MCP server’s tool schemas to check the installed version’s capabilities. See the [CLI reference](https://openpencil.dev/reference/cli) and [MCP guide](https://openpencil.dev/programmable/mcp-server) for current documentation.
 
-## Variable formulas
+Install with `bun add -g @open-pencil/cli` for the CLI and `bun add -g @open-pencil/mcp` for the MCP server, which the desktop app also starts for external clients.
 
-Inside `eval`, use `openpencil.setVariableFormula('Spacing', 'large', '{base} * 2')` for numeric formulas or `openpencil.setVariableFormula('State', 'visible', '{viewport} > 1024 and not {loading}')` for Boolean formulas, which use `and`, `or`, `not` and number comparisons. Collections and variables must already exist. An optional fourth argument selects a mode by name; otherwise the default mode is edited. The call validates before mutation and returns the resolved value. Length formulas use stored pixels. The CSS stylesheet writes number formulas as `calc()`; design-token files hold the result with the formula in `$extensions`.
+## References
 
-Variables follow Figma's plugin API: `figma.variables.getLocalVariables()`, `createVariable(name, collection, type)`, `variable.setValueForMode(modeId, value)`, and `node.setBoundVariable(field, variable)` with Figma's field names (`characters`, `width`, `paddingLeft`) and types; paint colours bind through `figma.variables.setBoundVariableForPaint` and shadow or blur fields through `figma.variables.setBoundVariableForEffect`. To bind as the layer panel does, use `openpencil.bindVariable(node, field, variable)` and `openpencil.unbindVariable(node, field)` with OpenPencil names (`text`, `visible`, `opacity`, `fills/0/color`, `effects/0/radius`): text content takes a text or number variable, shown as text; visibility a boolean or text one. `openpencil` also sets layout and text direction (`setLayoutDirection`, `setTextDirection`), OkHCL paint colors (`setFillOkHCL`, `setStrokeOkHCL`), writes styled text from Markdown (`setTextMarkdown(text, markdown)`, or `set_text` with `markdown: true`), exposes instance swaps (`exposeInstanceSwap`), and reports font availability (`getFontStatus()`); booleans and flattening are Figma's `figma.union`, `subtract`, `intersect`, `exclude` and `figma.flatten`.
+Read the one the task needs; each is complete on its own.
 
-## Requirements
+- [CLI](references/cli.md) — commands with examples: inspect, find and XPath query, export and convert, analyze and lint, diff, documents, settings, and `tool` for calling any MCP tool from the shell.
+- [Scripting](references/scripting.md) — `eval` scripts: Figma's rules for fonts, text ranges, and paints, and the `openpencil` API for variables and formulas, control behaviours, comments, and statuses.
+- [Design authoring](references/design-authoring.md) — read before creating or modifying designs with JSX. It is generated from the renderer's own guidance, tested examples, and metadata; over MCP, `get_authoring_reference` returns the connected version's copy.
+- [MCP setup](references/mcp-setup.md) — client configuration, HTTP server, authentication, the filesystem root, WebMCP, and tool access settings.
 
-```bash
-# CLI
-bun add -g @open-pencil/cli
+## MCP workflow
 
-# MCP server used by the desktop app and external MCP clients
-bun add -g @open-pencil/mcp
-```
+Tool schemas from the connected server are authoritative: availability varies by version, mode, and the user's tool access settings, so discover tools there rather than from a copied list.
 
 The desktop app starts `openpencil-mcp-http` automatically in production Tauri builds when `@open-pencil/mcp` is installed globally and exposes automation on:
 
@@ -312,55 +311,22 @@ The CLI defaults the filesystem root to the home directory on Windows and the cu
 1. **Find or open a document** — `list_documents` for open tabs and their IDs; `open_document { path }` within the effective filesystem root (`list_recent_documents` lists recently opened files there), or `create_document {}`. Pass `document_id` and `page_id` explicitly. A call that names none works on the document your MCP session last named, opened, created, or activated (at first, the active tab), so a tab the user brings to the front does not redirect it; `activate_document { document_id }` brings a tab to the front when the user should see it.
 2. **Query** — `get_page_tree`, `find_nodes`, `query_nodes`, `get_node`, `list_pages`, `get_current_page`.
 3. **Inspect** — `get_jsx`, `diff_nodes`, `diff_pixels`, `describe`, `export_image`, `export_svg`, `export_pdf`.
-4. **Modify** — `render`, `batch_update`, `update_node`, `set_fill`, `set_layout`, `create_shape`, `import_svg`, etc. To fill a layer with a photo, pass `set_image_fill` the file as `image_path` inside the MCP root rather than its Base64 as `image_data`, which a client can cut short. For a flowchart, write it as Mermaid and call `import_mermaid { mermaid }`: it lays out FigJam shapes, sections, and connectors without overlaps and returns each node's layer id, instead of placing shapes and connectors by hand. When layers you created overlap, call `arrange { ids }`: it spreads them apart and keeps each near where it was. `arrange` also packs screens (`mode: "pack"`) and lays shapes out along the connectors joining them (`mode: "flow"` for flows, `"tree"` for hierarchies, `"radial"` for mind maps, `"network"` for relationship maps).
-5. **Save/export** — `save_document`, `export_image`, `export_svg`, `export_pdf`, or CLI `export`.
+4. **Modify** — `render`, `batch_update`, `update_node`, `set_fill`, `set_layout`, `create_shape`, `import_svg`, etc. To fill a layer with a photo, pass `set_image_fill` the file as `image_path` inside the MCP root rather than its Base64 as `image_data`, which a client can cut short. For a flowchart, write it as Mermaid and call `import_mermaid { mermaid }`: it lays out FigJam shapes, sections, and connectors without overlaps and returns each node's layer id, instead of placing shapes and connectors by hand. To start from or compare against a live site, call `import_web_page { url, width? }`: the running app reads the page, runs its scripts on desktop, and places it as layers in one frame that keeps its address; headless runs cannot. When layers you created overlap, call `arrange { ids }`: it spreads them apart and keeps each near where it was. `arrange` also packs screens (`mode: "pack"`) and lays shapes out along the connectors joining them (`mode: "flow"` for flows, `"tree"` for hierarchies, `"radial"` for mind maps, `"network"` for relationship maps).
+5. **Save/export** — `save_document`, `export_image`, `export_svg`, `export_pdf`, `export_code`, or CLI `export`.
 6. **Close** — `close_document { document_id, unsaved }` closes a document tab after the workflow. With unsaved changes it fails unless `unsaved` is `"save"` or `"discard"`; automation never prompts in the app.
 
 Use `undo` / `redo { document_id }` to step back your own changes. They refuse when the newest step was made by the user in the editor; never work around that. `get_settings` and `update_settings { settings }` read and change editor preferences such as theme, language, and snapping; they never expose credentials, models, or tool access.
 
-### Browser-native WebMCP (experimental)
+## Working rules
 
-WebMCP is off by default. In **Settings → MCP → WebMCP**, choose **Inspect** for read-only tools or **Edit** for scoped changes. These controls are independent of local MCP settings. Supporting browsers expose inspection and undoable existing-layer/property and variable edits directly from the OpenPencil workspace through `document.modelContext`, without an MCP server connection. Discover this browser surface separately: it excludes structural creation/deletion, arbitrary JS/JSX execution, external assets, filesystem operations, and credentials.
-
-Calls capture the active document/page. Cancellation prevents an edit from starting but does not reverse an already committed edit; use editor undo instead. Atomic edits require at most 10,000 nodes and variables combined, including when these same tools run through app AI/MCP. See the [WebMCP guide](https://openpencil.dev/programmable/mcp-server#webmcp) for scope and browser requirements.
-
-## Tool discovery
-
-Users configure local server tools in **Settings → Tool access** → **Local MCP**, independently from **Built-in AI** tool preferences. Local MCP changes require a server restart and stdio client reconnection; built-in AI changes apply to the next message. ACP and Pi agents use the MCP surface, not the direct-model AI tool selection. Tool switches are not a sandbox: enabled scripting tools can still perform operations whose dedicated tools are disabled.
-
-Discover available tools and their arguments from the connected server or browser; availability varies by version and mode. Each tool's schema and execution/exposure metadata are authoritative. Numeric inputs accept numbers or numeric strings consistently, but reject non-finite values. Do not rely on a fixed tool count or a copied inventory.
-
-> Tool availability can depend on server mode. `open_document`, `save_document`, and disk-writing export paths are scoped to the effective filesystem root; set it explicitly with `OPENPENCIL_MCP_ROOT`.
-
-## Key tools for agents
-
-- **`query_nodes`** — XPath selectors to find specific nodes without fetching the full tree.
-- **`get_jsx`** — inspect any node as JSX in the same format accepted by `render`. Long JSX comes back outlined: deep layers are written with `keepChildren` and a comment naming their ID to read next, and rendering the outline with `replace_id` on that node keeps those layers' children.
-- **`diff_nodes`** — compare two nodes as an appliable patch of JSX attributes; `preview_patch` previews setting attributes and `apply_patch` applies a patch only if the nodes still match it.
-- **`diff_pixels`** — pixel diff between two rendered nodes; use it to confirm an edit changed only the intended region.
-- **`describe`** — semantic analysis of role, visual style, layout, and design issues.
-- **`batch_update`** — apply multiple node updates efficiently.
-- **`export_image` / `export_svg` / `export_pdf`** — visual verification and deliverables. `export_svg` lists the effects SVG cannot draw, such as glass, in `warnings`; the SVG leaves them out.
-- **`zoom_to_fit` / `set_viewport` / `get_viewport`** — move the user's view only when they ask to be shown something.
-- **`get_codegen_prompt`** — retrieve OpenPencil's current JSX/codegen guidance.
-- **`undo` / `redo`** — revert or reapply your newest change; they refuse to touch the user's edits.
-- **`list_documents` / `activate_document`** — discover open tabs and show the one you worked on.
-
-## JSX Rendering
-
-Read [Design authoring](references/design-authoring.md) before creating or modifying JSX designs. This bundled reference is generated from Core's authoring guidance, tested examples, and renderer metadata—the same reference used by chat and codegen prompts.
-
-Use the `render` tool for JSX strings. Use only the APIs exposed by the installed `eval` environment; native library exports are not automatically scripting globals. The connected server's `get_codegen_prompt` provides its version's codegen and authoring guidance.
-
-## Tips
-
-- Omit the file path to work with the document open in the running OpenPencil editor.
-- Start with `info` or `get_page_tree` to understand the document.
-- Use `tree --depth 2` or `query_nodes` to avoid overwhelming output on large files.
-- Export specific nodes with `--node` for faster visual checks.
-- Use `export_image` after changes to verify visual quality.
-- The running editor shows each MCP session as an agent at the layers its tools touch, and follows it while it works when the user has Follow agents on. Leave the user's selection and view alone unless they ask to be shown something.
-- Use `analyze colors --similar` to find near-duplicate colors.
-- Use `openpencil tool call` for MCP tools without a dedicated CLI command, and `eval` for Figma Plugin API operations not covered by any tool.
-- Use `--json` when piping CLI output to scripts.
-- In app mode, `eval` and MCP modifications are reflected live in the editor.
+- Start with `info` or `get_page_tree`, then narrow with `tree --depth 2` or `query_nodes` (XPath) rather than reading a whole large document.
+- Build layers with `render` from JSX strings, and read any node back with `get_jsx` in the same format. Long JSX comes back outlined: deep layers are written with `keepChildren` and a comment naming their ID to read next, and rendering the outline with `replace_id` on that node keeps those layers' children.
+- Check your work by looking at it: `export_image` of the affected nodes (`--node` in the CLI), and `diff_pixels` to confirm an edit changed only the intended region. `diff_nodes` compares two nodes as a patch of JSX attributes; `preview_patch` previews one and `apply_patch` applies it only if the nodes still match.
+- `export_svg` lists the effects SVG cannot draw, such as glass, in `warnings`; the SVG leaves them out.
+- `lint` lists findings with their `fix` and `suggestions`; `lint_fix` applies the safe fixes, and the first suggestion of each finding with `suggestions: true`.
+- The running editor shows each MCP session as an agent at the layers its tools touch, and follows it when the user has Follow agents on. When you were given a name to work under, pass it as `agent_name` with every call: calls with one name show as one agent under that name, so agents sharing a session stay apart. Leave the user's selection and view alone (`zoom_to_fit`, `set_viewport`) unless they ask to be shown something.
+- Before turning a design into frontend code, call `get_codegen_prompt` for the connected version's guidelines. `export_code` generates layers as Vue or React components or HTML, as the Code panel does; start from its files rather than writing components from `get_jsx`.
+- Write design documentation as a spec with `create_spec`: Markdown on the canvas, one layer per block, with `::instance{component="Button" variant="Primary"}` blocks that render real instances. Read it with `get_spec`, then change part of it with `edit_spec`'s `old_string`/`new_string`.
+- A deck (`.deck`) is slides in sections. Over MCP, `get_deck` outlines it, `create_slides` and `move_slides` build its order, `set_slides` sets notes, skipping, and transitions, and `set_animations` makes layers steps of a slide's build; a slide's ID is the parent for what you draw on it. A duration or easing takes a value or a variable by name, as `{ "duration": { "variable": "Motion/Slow" } }`.
+- Use `openpencil tool call` for MCP tools without a dedicated CLI command, `eval` for Figma Plugin API operations no tool covers, and `--json` when piping CLI output to scripts.
+- In app mode, `eval` and MCP changes show live in the editor.

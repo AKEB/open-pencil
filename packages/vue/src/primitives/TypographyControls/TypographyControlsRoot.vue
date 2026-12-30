@@ -26,11 +26,16 @@ const actions = {
   setVerticalAlign: ctx.setVerticalAlign,
   setTextCase: ctx.setTextCase,
   setTruncation: ctx.setTruncation,
+  setLeadingTrim: ctx.setLeadingTrim,
+  setDecorationStyle: ctx.setDecorationStyle,
+  setDecorationSkipInk: ctx.setDecorationSkipInk,
   setFontFeature: ctx.setFontFeature,
+  setFontFeatures: ctx.setFontFeatures,
   setListType: ctx.setListType,
   setHangingList: ctx.setHangingList,
   previewParagraphSpacing: ctx.previewParagraphSpacing,
   setParagraphSpacing: ctx.setParagraphSpacing,
+  cancelParagraphSpacing: ctx.cancelParagraphSpacing,
   updateProp: ctx.updateProp,
   commitProp: ctx.commitProp,
   cancelProp: ctx.cancelProp,
@@ -53,6 +58,7 @@ const actions = {
     :merged="ctx.merged"
     :paragraph-spacing="ctx.paragraphSpacing"
     :font-feature="ctx.fontFeature"
+    :font-features="ctx.fontFeatures"
     :faces="ctx.faces"
     :face-name="ctx.faceName"
     :missing-fonts="ctx.missingFonts"

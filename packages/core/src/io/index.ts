@@ -4,8 +4,10 @@ export {
   BUILTIN_IO_FORMATS,
   type BuiltinIOFormatId,
   DOCUMENT_EXTENSIONS,
+  documentKindOfFile,
   figFormat,
   penFormat,
+  sketchFormat,
   pngFormat,
   jpgFormat,
   webpFormat,
@@ -14,7 +16,14 @@ export {
   htmlFormat,
   tailwindJSXFormat
 } from './formats'
-export { vectorElement } from './formats/html/vectors'
+export { maskImage, savedTextElement, vectorElement } from './formats/html/vectors'
+export {
+  CODE_FRAMEWORKS,
+  layerCode,
+  type CodeFile,
+  type CodeFramework,
+  type LayerCodeOptions
+} from './code'
 export {
   renderNodesToPPTX,
   type PPTXExportOptions,
@@ -34,6 +43,8 @@ export type {
   ExportRequest,
   ExportAsset,
   ExportResult,
+  ExportFeatureWarning,
+  ExportWarning,
   HTMLExportOptions,
   IOContext,
   FigWriteOptions,

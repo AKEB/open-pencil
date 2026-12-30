@@ -23,17 +23,19 @@ import {
   type TextLayoutMarker
 } from '#core/canvas/text/layout'
 import type { LineHeightRun, TextLayoutBlockLines } from '#core/canvas/text/layout/lines'
+import { deleteMarker } from '#core/canvas/text/layout/types'
 import type { ParagraphBuildOptions } from '#core/canvas/text/paint'
 import {
   buildSkParagraph,
   buildTruncateOpts,
   resolveParagraphLayoutWidth,
+  styleRunColor,
   type ParagraphBlockOptions
 } from '#core/canvas/text/paragraph'
 import type { ParagraphNode } from '#core/canvas/text/paragraph/inputs'
 import type { TextRenderer } from '#core/canvas/text/renderer'
 import { DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE } from '#core/constants'
-import { autoWidthWrapWidth } from '#core/layout/text-measurement'
+import { autoWidthWrapWidth } from '#core/layout/text/measurement'
 import { shownSourceIndices, shownText, textCaseSegments } from '#core/text/case'
 import { rangeCapHeight } from '#core/text/character/face'
 import { glyphAdvanceSync } from '#core/text/font/glyphs'
@@ -259,7 +261,7 @@ function buildBlocks(
     // Native paragraphs built before the failure are not garbage collected.
     for (const block of blocks) {
       block.paragraph.delete()
-      block.marker?.paragraph.delete()
+      deleteMarker(block.marker)
     }
     throw error
   }
@@ -294,7 +296,7 @@ function buildBlocks(
     try {
       paragraph = buildSkParagraph(r, blockNode, color, options, blockOptions(maxLines))
     } catch (error) {
-      marker?.paragraph.delete()
+      deleteMarker(marker)
       throw error
     }
     return {
@@ -355,18 +357,22 @@ function buildMarker(
   color: Float32Array | undefined,
   options: ParagraphBuildOptions
 ): TextLayoutMarker {
+  const placement = { em: list.em, x: 0, y: 0, lineNumber: 0 }
+  if (item.listType === 'CHECKLIST') {
+    // A box is drawn in the list's first character's color, with no text to shape.
+    const base = color ?? r.ck.BLACK
+    const boxColor = list.override
+      ? styleRunColor(r.ck, list.override, base, r.documentColorSpace ?? 'srgb')
+      : base
+    const own = list.override && options.rangePaint?.(list.override)
+    const paint = own ?? options.foregroundPaint
+    return { ...placement, kind: 'checkbox', checked: item.checked, color: boxColor, paint }
+  }
   const marker = markerNode(node, item, list)
   const paragraph = buildSkParagraph(r, marker, color, options)
   paragraph.layout(1e6)
-  return {
-    paragraph,
-    kind: item.listType === 'ORDERED' ? 'number' : 'bullet',
-    em: list.em,
-    node: marker,
-    x: 0,
-    y: 0,
-    lineNumber: 0
-  }
+  const kind = item.listType === 'ORDERED' ? 'number' : 'bullet'
+  return { ...placement, kind, paragraph, node: marker }
 }
 
 function createTextLayout(

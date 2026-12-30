@@ -1,6 +1,7 @@
 import { createDocumentGraph } from '@open-pencil/core'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { createSlide, slideRows } from '@open-pencil/scene-graph/slides'
+import { easingPreset } from '@open-pencil/scene-graph/variables'
 
 import { revise, type Draft } from './assistant'
 import { deckTheme, pigment } from './palette'
@@ -61,7 +62,7 @@ function prepare(draft: Draft[], options: Options, native = true) {
                 ? {
                     style: options.entrance || 'DISSOLVE',
                     duration: Math.min(3, Math.max(0.1, options.seconds || 0.35)),
-                    curve: 'LINEAR',
+                    easing: easingPreset('LINEAR'),
                     timing: { type: 'ON_CLICK' }
                   }
                 : null

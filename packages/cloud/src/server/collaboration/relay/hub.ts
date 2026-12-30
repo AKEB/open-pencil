@@ -1,10 +1,17 @@
-import { RELAY_CLOSE, type RelayServerFrame } from '#cloud/contract'
+import {
+  type AgentToolCall,
+  type AgentToolOutcome,
+  RELAY_CLOSE,
+  type RelayServerFrame
+} from '#cloud/contract'
 import { logCloud, loggedError } from '#cloud/server/logging'
 
 import { COLLAB_ACTIONS, MAX_COLLAB_MESSAGE_BYTES, RELAY_SERVER_PEER } from '@open-pencil/collab'
 
-import type { RelayAuthorization } from './authorize'
+import { createAgentToolCalls, mayHostTools, toolRequest } from './agent-tools'
+import { ticketIds, type RelayAuthorization } from './authorize'
 import { stampAwareness } from './awareness'
+import { compactionDue } from './compaction'
 import {
   openRelayConnection,
   type ConnectionRelay,
@@ -13,17 +20,12 @@ import {
   type RelayRoomFrame,
   type RelaySocket
 } from './connection'
-import {
-  PERSIST_DELAY_MS,
-  PERSIST_RETRY_MS,
-  AUTH_TIMEOUT_MS,
-  COMPACTION_GROWTH_SHARE,
-  COMPACTION_GROWTH_BYTES,
-  COMPACTION_FULL_SHARE,
-  COMPACTION_ANSWER_MS
-} from './limits'
+import { isReplaced, mayStay } from './epoch'
+import { admitsFormat, holdToRecordedFormat, mayWrite, resumeFormat } from './format'
+import { PERSIST_DELAY_MS, PERSIST_RETRY_MS, AUTH_TIMEOUT_MS, COMPACTION_ANSWER_MS } from './limits'
+import { beginRoomLoad, RoomLoadRefusedError } from './loads'
 import { openRoomLog } from './log'
-import type { CollaborationStateStore } from './persistence'
+import type { CollaborationRelayOptions } from './options'
 import type { RelayPeerState } from './resume'
 import {
   answerAsServer,
@@ -41,60 +43,6 @@ import {
 const NOTHING_HELD = new Uint8Array([0])
 
 export type { RelayConnection, RelaySocket } from './connection'
-
-/**
- * What a relay failure names: the room's document, and the user whose message met it. A peer
- * that failed to be admitted names only the document a single-document relay serves.
- */
-export type RelayErrorIds = { documentId?: string; userId?: string }
-
-/** A verified ticket's document, and its person when they signed in rather than came as a guest. */
-function ticketIds({ documentId, principal }: RelayAuthorization): RelayErrorIds {
-  return principal.kind === 'user' ? { documentId, userId: principal.userId } : { documentId }
-}
-
-export type CollaborationRelayOptions = {
-  stillAllowed?: (authorization: RelayAuthorization) => Promise<boolean>
-  authSecret: string
-  store: CollaborationStateStore
-  /**
-   * The one document this relay serves, for runtimes that run a relay per document; tickets for
-   * any other document are refused.
-   */
-  documentId?: string
-  /**
-   * The most one socket message may carry. An editor's larger frames arrive as fragments joined
-   * up to `maximumRoomBytes`; anyone else's frame must fit in one message.
-   */
-  maximumMessageBytes: number
-  /**
-   * The most a room's document may hold, and so the most one editor's update may carry:
-   * `MAX_COLLAB_MESSAGE_BYTES` unless the runtime holds rooms in less memory.
-   */
-  maximumRoomBytes?: number
-  maximumConnectionsPerRoom: number
-  /** The participant limit policy sets for a document, or null for none. */
-  maximumParticipants?: (documentId: string) => Promise<number | null>
-  /**
-   * The document's current collaboration epoch, which a restore advances; a ticket for an earlier
-   * room is turned away so nobody rejoins the document as it was.
-   */
-  currentRoomEpoch?: (documentId: string) => Promise<number | null>
-  /** How long after a change the room's document is saved. */
-  persistDelayMs?: number
-  /**
-   * How many logged updates, or how many of their bytes, a room saves before it writes a fresh
-   * snapshot in their place; a closing room always does.
-   */
-  compactAfterUpdates?: number
-  compactAfterBytes?: number
-  /** How long a room whose last save failed waits before saving again. */
-  persistRetryMs?: number
-  /** How long a socket may stay open without presenting a ticket. */
-  authTimeoutMs?: number
-  /** Told of each failure, with the document and, when one asked, the signed-in user. */
-  onError?: (message: string, error: unknown, ids?: RelayErrorIds) => void
-}
 
 /** Messages a viewer may send; their document writes never leave the relay. */
 const VIEWER_ACTIONS = new Set<string>([COLLAB_ACTIONS.syncStep1, COLLAB_ACTIONS.awareness])
@@ -124,6 +72,11 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
     MAX_COLLAB_MESSAGE_BYTES
   )
   const authTimeoutMs = options.authTimeoutMs ?? AUTH_TIMEOUT_MS
+  const agentTools = createAgentToolCalls<RelayPeer>({
+    timeoutMs: options.agentToolTimeoutMs,
+    mayHost: mayHostTools,
+    remember: (peer) => remember(peer)
+  })
   const report =
     options.onError ??
     ((message, error, ids) =>
@@ -154,16 +107,52 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
     }
   }
 
+  /** Clears the room's load mark once the relay handled a message or a save on it (`loads.ts`). */
+  function loadHeld(room: Room) {
+    const content = room.content
+    const loads = options.loads
+    if (content?.loadMark !== 'unheld' || !loads) return
+    content.loadMark = 'clearing'
+    void (async () => {
+      try {
+        await loads.held(room.id)
+        content.loadMark = null
+      } catch (error) {
+        content.loadMark = 'unheld'
+        report('Recording a collaboration room load failed', error, room.identity)
+      }
+    })()
+  }
+
   /** The room's document and log, loaded from the store the first time something needs them. */
   function contentOf(room: Room): Promise<RoomContent> {
     if (room.content) return Promise.resolve(room.content)
-    room.loading ??= openRoomLog(options.store, room.identity, logLimits).then(
-      ({ state, log }) => {
+    const loaded = async () => {
+      const marked = await beginRoomLoad(options.loads, room.id)
+      try {
+        // Before anything written reaches a room opened or resumed; presence alone reads neither.
+        await holdToRecordedFormat(room, options.currentRoomFormat)
+        return { ...(await openRoomLog(options.store, room.identity, logLimits)), marked }
+      } catch (error) {
+        // The relay outlived this load, so it does not count toward refusing the room.
+        if (marked) {
+          await options.loads?.failed(room.id).catch((failure: unknown) => {
+            report('Recording a collaboration room load failed', failure, room.identity)
+          })
+        }
+        throw error
+      }
+    }
+    room.loading ??= loaded().then(
+      ({ state, log, marked }) => {
         const content: RoomContent = {
           state,
+          loadMark: marked ? 'unheld' : null,
           log,
           compactedBytes: state.bytes,
-          compactionAskedAt: null,
+          deletions: 1,
+          compactedDeletions: 0,
+          compactionAsked: null,
           asked: new Map()
         }
         room.content = content
@@ -187,8 +176,11 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
     try {
       const { log } = await contentOf(room)
       await log.save({ closing })
+      loadHeld(room)
       return true
     } catch (error) {
+      // A refused room was never loaded, so nothing here took an edit the store lacks.
+      if (!room.content && error instanceof RoomLoadRefusedError) return true
       report('Saving a collaboration room failed', error, { documentId: room.identity.documentId })
       // The room holds edits the store doesn't have; save again without waiting for another edit.
       // A closing room retries through `saveAndClose`.
@@ -204,31 +196,22 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
   }
 
   /**
-   * Asks an editor for its whole copy of the document once the room has grown well past its last
-   * compaction, or at all once it is nearly full: an editor's copy is collected of what the room
-   * deleted, which the relay's encoded room keeps (`RoomState`). The editor longest in the room is
-   * asked among those with nothing left to answer, so an editor that stopped answering is passed
-   * over once its request lapses. Checked as the room changes, never by a timer.
+   * Asks an editor for its whole copy of the document once a compaction is due. The editor longest
+   * in the room is asked among those with nothing left to answer, so an editor that stopped
+   * answering is passed over once its request lapses. Checked as the room changes, never by a
+   * timer.
    */
   function askForCompaction(room: Room, content: RoomContent) {
-    const asked = content.compactionAskedAt
-    if (asked !== null && Date.now() - asked < COMPACTION_ANSWER_MS) return
-    const growth = Math.max(
-      COMPACTION_GROWTH_BYTES,
-      content.compactedBytes * COMPACTION_GROWTH_SHARE
-    )
-    const { bytes } = content.state
-    const full = bytes >= maximumRoomBytes * COMPACTION_FULL_SHARE
-    if (bytes < content.compactedBytes + growth && !(full && bytes > content.compactedBytes)) {
-      return
-    }
+    const asked = content.compactionAsked
+    if (asked !== null && Date.now() - asked.at < COMPACTION_ANSWER_MS) return
+    if (!compactionDue(content, maximumRoomBytes)) return
     const editor = [...room.peers.values()].find(
       (peer) =>
         peer.authorization.permission === 'edit' && !content.asked.has(peer.id) && current(peer)
     )
     if (!editor) return
-    content.compactionAskedAt = Date.now()
-    content.asked.set(editor.id, ['copy'])
+    content.compactionAsked = { at: Date.now(), peerId: editor.id }
+    content.asked.set(editor.id, [{ kind: 'copy', deletions: content.deletions }])
     send(editor.socket, {
       type: 'message',
       namespace: COLLAB_ACTIONS.syncStep1,
@@ -265,10 +248,15 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
     target: string | null,
     payload: Uint8Array
   ) {
-    const readOnly = peer.authorization.permission === 'view'
+    const readOnly = !mayWrite(room, peer.authorization)
     if (readOnly && !VIEWER_ACTIONS.has(namespace)) return
     // Only the server says the history or the comments changed.
     if (namespace === COLLAB_ACTIONS.versions || namespace === COLLAB_ACTIONS.comments) return
+    // Apps' tool calls pass between the relay and one editor, never from peer to peer.
+    if (namespace === COLLAB_ACTIONS.agentTools) {
+      if (target === RELAY_SERVER_PEER) agentTools.receive(peer, payload)
+      return
+    }
 
     let forwarded = payload
     if (namespace === COLLAB_ACTIONS.awareness) {
@@ -285,14 +273,23 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
     }
 
     if (target === RELAY_SERVER_PEER) {
-      if (content && answerAsServer(content, peer, namespace, payload, maximumRoomBytes)) {
+      if (!content) return
+      if (answerAsServer(content, peer, namespace, payload, maximumRoomBytes)) {
         changed(room, content)
+      } else {
+        // A copy that did not shrink the room may leave deletions taken while it was asked for.
+        askForCompaction(room, content)
       }
       return
     }
     if (updatesDocument(namespace)) {
       if (!content || !applyToRoom(content, peer, namespace, payload, maximumRoomBytes)) return
-      changed(room, content)
+      // The room took the update, so it is saved whatever forwarding meets; editors get it
+      // before any request for a copy that counts it.
+      schedulePersist(room)
+      forward(room, peer, namespace, target, forwarded)
+      askForCompaction(room, content)
+      return
     }
     forward(room, peer, namespace, target, forwarded)
   }
@@ -330,8 +327,9 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
     peer.socket.remember?.({
       peerId: peer.id,
       authorization: peer.authorization,
+      presenceClients: [...peer.presenceClients],
       treeFormat: 7,
-      presenceClients: [...peer.presenceClients]
+      toolHost: peer.toolHost
     })
   }
 
@@ -346,6 +344,7 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
     const { namespace, target, payload } = frame
     if (room.content || !needsDocument(namespace, target)) {
       handleMessage(room, room.content, peer, namespace, target, payload)
+      loadHeld(room)
       return undefined
     }
     return contentOf(room).then(
@@ -353,6 +352,7 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
         // The peer may have left, or its ticket lapsed, while the document loaded.
         if (room.peers.get(peer.id) !== peer || !current(peer)) return undefined
         handleMessage(room, content, peer, namespace, target, payload)
+        loadHeld(room)
         return undefined
       },
       (error: unknown) => {
@@ -373,22 +373,20 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
     let room: Room
     let limit: number | null | undefined
     let epoch: number | null | undefined
-    // The room's last peer may have left while it opened, or a restore or takedown ended it; a
-    // closed room takes no newcomers. The limit and epoch are read once the room is open, so
-    // neither a restore nor a takedown can slip between.
+    // A closed room takes no newcomers: its last peer may have left while it opened, or a restore
+    // or takedown ended it. What admits a peer is read once the room is open, so none slips between.
     do {
       room = await openRoom(authorization)
       limit = await options.maximumParticipants?.(authorization.documentId)
       epoch = await options.currentRoomEpoch?.(authorization.documentId)
+      await holdToRecordedFormat(room, options.currentRoomFormat)
     } while (rooms.get(room.id) !== room)
-    if (epoch != null && authorization.roomEpoch < epoch) {
-      socket.close(RELAY_CLOSE.restored, 'The document was restored')
-      if (room.peers.size === 0) await leaveRoom(room)
-      return null
-    }
     const capacity = Math.min(limit ?? Number.POSITIVE_INFINITY, options.maximumConnectionsPerRoom)
-    if (room.peers.size >= capacity) {
-      socket.close(RELAY_CLOSE.roomFull, 'Collaboration room is full')
+    const restored = isReplaced(authorization, epoch)
+    const full = !restored && room.peers.size >= capacity
+    if (restored) socket.close(RELAY_CLOSE.restored, 'The document was restored')
+    else if (full) socket.close(RELAY_CLOSE.roomFull, 'Collaboration room is full')
+    if (restored || full || !admitsFormat(room, socket, authorization)) {
       if (room.peers.size === 0) await leaveRoom(room)
       return null
     }
@@ -396,7 +394,8 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
       id: crypto.randomUUID(),
       socket,
       authorization,
-      presenceClients: new Set()
+      presenceClients: new Set(),
+      toolHost: false
     }
     remember(peer)
     send(socket, {
@@ -409,7 +408,7 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
     // Ask for what the newcomer has that the room lacks, such as edits made offline.
     if (authorization.permission === 'edit') {
       const content = await contentOf(room)
-      content.asked.set(peer.id, [...(content.asked.get(peer.id) ?? []), 'join'])
+      content.asked.set(peer.id, [...(content.asked.get(peer.id) ?? []), { kind: 'join' }])
       send(socket, {
         type: 'message',
         namespace: COLLAB_ACTIONS.syncStep1,
@@ -445,18 +444,16 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
   function depart(peer: RelayPeer) {
     const room = rooms.get(peer.authorization.roomId)
     if (!room?.peers.delete(peer.id)) return
+    agentTools.abandon((waiting) => waiting === peer)
     const content = room.content
     // A compaction it was asked for ends with it, so the next change asks another editor.
-    if (content?.asked.get(peer.id)?.includes('copy')) content.compactionAskedAt = null
+    if (content?.compactionAsked?.peerId === peer.id) content.compactionAsked = null
     content?.asked.delete(peer.id)
     sendAll(deliverable(room.peers.values()), { type: 'leave', peerId: peer.id })
     void leaveRoom(room)
   }
 
-  /**
-   * A socket's connection: a new one, which presents a ticket before it joins, or one resumed with
-   * the peer it already is.
-   */
+  /** What this relay's connections (`connection.ts`) ask of it. */
   const connectionRelay: ConnectionRelay = {
     authSecret: options.authSecret,
     documentId: options.documentId,
@@ -465,7 +462,12 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
     authTimeoutMs,
     stillAllowed: options.stillAllowed,
     admit,
-    refreshed: remember,
+    async refreshed(peer) {
+      const room = rooms.get(peer.authorization.roomId)
+      if (room && !(await mayStay(room, peer, options, report))) return false
+      remember(peer)
+      return true
+    },
     deliver,
     depart,
     report: (message, error, authorization) => {
@@ -524,8 +526,10 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
         id: saved.peerId,
         socket,
         authorization,
-        presenceClients: new Set(saved.presenceClients)
+        presenceClients: new Set(saved.presenceClients),
+        toolHost: saved.toolHost && mayHostTools({ authorization })
       }
+      resumeFormat(room, authorization)
       room.peers.set(peer.id, peer)
       const connection = openRelayConnection(socket, peer, connectionRelay)
       // After the runtime holds the connection, which its socket's close reports to.
@@ -546,6 +550,7 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
         for (const peer of room.peers.values()) {
           peer.socket.close(RELAY_CLOSE.restored, 'The document was restored')
         }
+        agentTools.abandon((waiting) => room.peers.get(waiting.id) === waiting)
         room.peers.clear()
       }
     },
@@ -561,9 +566,32 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
         for (const peer of room.peers.values()) {
           peer.socket.close(RELAY_CLOSE.unauthorized, 'The document was taken down')
         }
+        agentTools.abandon((waiting) => room.peers.get(waiting.id) === waiting)
         room.peers.clear()
         void leaveRoom(room)
       }
+    },
+
+    /**
+     * Runs a design tool an app called on the document through an editor of the person whose
+     * token made the call: the one of theirs that joined last among those that run tools.
+     */
+    callTool(documentId: string, userId: string, call: AgentToolCall): Promise<AgentToolOutcome> {
+      const hosts = [...rooms.values()]
+        .filter((room) => room.identity.documentId === documentId)
+        .flatMap((room) => [...room.peers.values()])
+        .filter(
+          (peer) =>
+            peer.toolHost &&
+            // A refreshed ticket may have lowered the permission it offered with.
+            mayHostTools(peer) &&
+            peer.authorization.principal.kind === 'user' &&
+            peer.authorization.principal.userId === userId &&
+            current(peer)
+        )
+      const host = hosts.at(-1)
+      if (!host) return Promise.resolve({ ok: false, failure: 'editor_not_open' })
+      return agentTools.call(host, toolRequest(call))
     },
 
     /** Tells everyone in a document's rooms that its version history changed. */
@@ -584,6 +612,7 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
           for (const peer of room.peers.values()) {
             peer.socket.close(1001, 'Server shutting down')
           }
+          agentTools.abandon((waiting) => room.peers.get(waiting.id) === waiting)
           room.peers.clear()
           await leaveRoom(room)
         })

@@ -1,10 +1,8 @@
-import { dirname } from '@tauri-apps/api/path'
-import { mkdir } from '@tauri-apps/plugin-fs'
 import * as v from 'valibot'
 
-import { DOCUMENT_EXTENSIONS } from '@open-pencil/core/io'
+import { DOCUMENT_EXTENSIONS, documentKindOfFile } from '@open-pencil/core/io'
 import { parseToolArgs } from '@open-pencil/core/tools'
-import type { DocumentKind } from '@open-pencil/scene-graph'
+import { DOCUMENT_KINDS, type DocumentKind } from '@open-pencil/scene-graph'
 
 import { readAgentSession } from '@/app/automation/agents'
 import {
@@ -21,7 +19,7 @@ import { homeDefaultsToWorkspace, homeLocation } from '@/app/home/location'
 import { openBrowserFileFromURL } from '@/app/shell/menu/files'
 import { openFileFromPath } from '@/app/shell/menu/use'
 import { writeDocumentTo } from '@/app/storage/save-to/write'
-import { closeTab, createTab, getTabById } from '@/app/tabs'
+import { closeTab, createDocumentTabWith, getTabById } from '@/app/tabs'
 import { isTauri } from '@/app/tauri/env'
 
 /** Where a browser app reads and writes the paths the file tools name: the MCP server's `/files/`. */
@@ -30,14 +28,15 @@ export interface AutomationFiles {
   headers: Record<string, string>
 }
 
+const saveArgsSchema = v.object({ path: v.optional(v.string()) })
 const createArgsSchema = v.object({
-  path: v.optional(v.pipe(v.string(), v.minLength(1))),
   workspace_id: v.optional(v.pipe(v.string(), v.minLength(1))),
   use_home_workspace: v.optional(v.boolean()),
-  agent: v.optional(v.unknown())
+  agent: v.optional(v.unknown()),
+  path: v.optional(v.string()),
+  kind: v.optional(v.picklist(DOCUMENT_KINDS)),
+  name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1)))
 })
-
-const saveArgsSchema = v.object({ path: v.optional(v.string()) })
 
 /**
  * Automation always writes a Figma archive. The destination is the path asked for, or else the
@@ -80,6 +79,26 @@ function assertAutomationSaveDestination(
   )
 }
 
+const KIND_NAMES = {
+  design: 'a design',
+  board: 'a board',
+  slides: 'a slide deck'
+} as const satisfies Record<DocumentKind, string>
+
+/**
+ * The kind of document `create_document` makes: the one asked for, or else the one its path saves
+ * as, so `retro.jam` makes a board. A path that saves as another kind is refused before the tab
+ * opens, with the path to retry with.
+ */
+function newDocumentKind(path: string | undefined, kind: DocumentKind | undefined): DocumentKind {
+  const pathKind = path ? documentKindOfFile(path) : undefined
+  if (!path || !kind || pathKind === kind) return kind ?? pathKind ?? 'design'
+  throw new Error(
+    `Cannot create ${KIND_NAMES[kind]} at "${path}": it saves as .${DOCUMENT_EXTENSIONS[kind]}. ` +
+      `Create it at "${documentPathFor(path, kind)}" instead.`
+  )
+}
+
 /** Without a file to save to, point at a `.fig` beside the file the document came from. */
 function unsavedDocumentError(store: AutomationTarget['store']): Error {
   const kind = store.state.documentKind
@@ -101,13 +120,6 @@ const closeArgsSchema = v.object({
   path: v.optional(v.string()),
   unsaved: v.optional(v.picklist(['error', 'save', 'discard']), 'error')
 })
-
-export async function ensureTauriParentDirectory(path: string): Promise<void> {
-  if (!isTauri()) return
-  const dir = await dirname(path)
-  if (dir === path) return
-  await mkdir(dir, { recursive: true })
-}
 
 /**
  * The file commands. `files` is the MCP server a browser app reads and writes paths through;
@@ -141,7 +153,7 @@ export function createFileHandlers(files?: AutomationFiles) {
       await store.saveFigFileCopy((data) => writeThroughServer(files, path, data))
       return
     }
-    if (path) await ensureTauriParentDirectory(path)
+    // On desktop the app made the file's folder when the person allowed the save.
     // A failed save to a new path leaves the document with the source it had.
     const saved = path ? await store.saveFigFileToPath(path) : await store.saveFigFile()
     if (!saved) throw new Error(`Could not save "${name}"`)
@@ -169,7 +181,7 @@ export function createFileHandlers(files?: AutomationFiles) {
     return { ok: true, result: { closed: getTabById(target.documentId) === undefined } }
   }
 
-  // Creating and opening work while the selected tab is Home or a New file tab.
+  // Creating and opening work while the selected tab is Home or a New tab.
   async function handleNewDocument(args: unknown): Promise<TargetResponse> {
     const input = parseToolArgs('create_document', createArgsSchema, args)
     const { path } = input
@@ -185,41 +197,41 @@ export function createFileHandlers(files?: AutomationFiles) {
       )
     }
 
-    const tab = createTab()
     const result: { created: true; storage?: string; workspace_id?: string } = { created: true }
-    try {
-      if (path) {
-        await saveWithoutPrompt(tab.store, path)
-      } else if (location) {
-        const binding = await writeDocumentTo(tab.store, location, tab.store.state.documentName)
-        if (!binding) throw new Error('Could not save the new document to the workspace.')
-        result.storage = 'workspace'
-        result.workspace_id = binding.containerId
-      } else if (useHome) {
-        result.storage = 'unsaved'
+    const tab = await createDocumentTabWith(
+      newDocumentKind(path, input.kind),
+      async ({ store }) => {
+        if (!path && input.name) store.renameDocument(input.name)
+        if (path) {
+          await saveWithoutPrompt(store, path)
+        } else if (location) {
+          const binding = await writeDocumentTo(store, location, store.state.documentName)
+          if (!binding) throw new Error('Could not save the new document to the workspace.')
+          result.storage = 'workspace'
+          result.workspace_id = binding.containerId
+        } else if (useHome) {
+          result.storage = 'unsaved'
+        }
       }
-    } catch (error) {
-      if (!tab.store.hasUnsavedChanges()) await closeTab(tab.id, 'discard')
-      throw error
-    }
+    )
     const target = resolveAutomationTarget(tab.store, { document_id: tab.id })
     return responseWithTarget({ ok: true, result }, target)
   }
 
-  async function handleOpenFile(args: unknown): Promise<TargetResponse> {
+  async function handleOpenFile(args: unknown, signal?: AbortSignal): Promise<TargetResponse> {
     const path = (args as { path?: string }).path
     if (!path) throw new Error('Missing "path" in args')
     // The opened tab's own store, not the active one: another tab can come to the front while
     // the file is read and decoded.
     let store: EditorStore | undefined
     if (isTauri()) {
-      store = await openFileFromPath(path)
+      store = await openFileFromPath(path, { signal })
     } else if (files) {
       // The browser cannot read the path, so it fetches it from the MCP server, with the same
       // cap and format check as every other browser open.
-      store = await openBrowserFileFromURL(files.url(path), { headers: files.headers })
+      store = await openBrowserFileFromURL(files.url(path), { headers: files.headers, signal })
     } else {
-      store = await openBrowserFileFromURL(resolveBrowserFileURL(path))
+      store = await openBrowserFileFromURL(resolveBrowserFileURL(path), { signal })
     }
     if (!store) throw new Error(`Could not open "${path}"`)
     const target = resolveAutomationTarget(store, undefined)

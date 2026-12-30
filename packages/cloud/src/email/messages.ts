@@ -202,15 +202,17 @@ export const emailMessageDefaults = {
   commentSettings: 'You get these emails as your notification settings say. Change them in {link}.',
   commentSettingsLink: 'your account settings',
 
-  waitlistSubject: 'Confirm your place on the OpenPencil Cloud waitlist',
-  waitlistHeading: 'Confirm your email',
-  waitlistPreview: 'One click to join the OpenPencil Cloud waitlist.',
-  waitlist:
-    'Thanks for your interest in OpenPencil Cloud. Confirm this address to join the waitlist, and we’ll write once, when Cloud is ready for you.',
-  waitlistAction: 'Join the waitlist',
-  waitlistNote:
-    'Didn’t sign up? Ignore this email and the address is deleted in seven days, or {link}.',
-  waitlistLeave: 'remove it now'
+  webhookPausedSubject: params('A webhook in {workspace} was paused'),
+  webhookPausedHeading: 'Webhook paused',
+  webhookPausedPreview: params('OpenPencil stopped sending events to {url}.'),
+  webhookPaused: params(
+    'OpenPencil paused a webhook in the workspace “{workspace}” that sends events to {url}.'
+  ),
+  webhookPausedFailing: 'Deliveries to it kept failing for three days.',
+  webhookPausedGone: 'The address answered that it’s gone and asked for no more requests.',
+  webhookPausedResume:
+    'Nothing more is sent to it until an admin turns it back on in the workspace’s Webhooks settings in OpenPencil.',
+  webhookPausedAction: 'Open OpenPencil'
 }
 
 export type EmailMessageDefaults = typeof emailMessageDefaults

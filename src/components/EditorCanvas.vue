@@ -9,7 +9,7 @@ import IconLucidePanelRight from '~icons/lucide/panel-right'
 import IconLucidePanelTop from '~icons/lucide/panel-top'
 
 import { handoffProfile, resolveEditorProfile } from '@open-pencil/core'
-import type { PlacedStatusLabel } from '@open-pencil/core/canvas'
+import { titleTransform, type PlacedStatusLabel } from '@open-pencil/core/canvas'
 import {
   AUTO_LAYOUT_PADDING_EDITOR_OFFSET_X,
   AUTO_LAYOUT_PADDING_EDITOR_OFFSET_Y,
@@ -28,6 +28,7 @@ import { useCanvasStatusLabels } from '@open-pencil/vue/canvas/statuses'
 import { useCanvas } from '@open-pencil/vue/canvas/surface'
 import { useTextEdit } from '@open-pencil/vue/canvas/text-edit'
 import { toolCursor } from '@open-pencil/vue/editor/tool-cursor'
+import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
 import { autoLayoutValueAnchor, type AutoLayoutValueField } from '@open-pencil/vue/shared/input'
 
 import { useAIChat } from '@/app/ai/chat/use'
@@ -35,11 +36,13 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { useCanvasCollaborationAwareness } from '@/app/editor/canvas/collaboration-awareness'
 import { createCanvasContextSelection } from '@/app/editor/canvas/context-selection'
 import { canvasOverlayObstacles } from '@/app/editor/canvas/obstacles'
+import { requestTextLink } from '@/app/editor/text-link'
 import { useFollowView } from '@/app/presence/follow-view'
 import { appRuntimeConfig } from '@/app/runtime/config'
 import { guidesShown } from '@/app/settings/preferences/guides'
 import { appPreferences } from '@/app/settings/preferences/store'
 import CanvasEyedropperLoupe from '@/components/canvas/CanvasEyedropperLoupe.vue'
+import CanvasMinimap from '@/components/canvas/minimap/CanvasMinimap.vue'
 import CommentsLayer from '@/components/comments/CommentsLayer.vue'
 import IssueMarkerTooltip from '@/components/design-check/IssueMarkerTooltip.vue'
 import SelectionToolbar from '@/components/figjam/SelectionToolbar.vue'
@@ -54,12 +57,17 @@ import { motionStyles } from '@/theme/motion/styles'
 import { floatingSurface } from '@/theme/overlay'
 
 import CanvasMenu from './canvas/CanvasMenu.vue'
+import { frameTitleIcons } from './canvas/frame-header/labels'
+import TitleButtonMenu from './canvas/frame-header/TitleButtonMenu.vue'
+import TitleButtonTip from './canvas/frame-header/TitleButtonTip.vue'
+import { useFrameHeader } from './canvas/frame-header/use'
 import CanvasLabelEditor from './canvas/labels/CanvasLabelEditor.vue'
 import { canvasLabelPresentation } from './canvas/labels/presentation'
 import CursorNotes from './collab-panel/CursorNotes.vue'
 import MeasurementOverlay from './handoff/MeasurementOverlay.vue'
 import PrototypeLinks from './handoff/PrototypeLinks.vue'
 import NumberField from './inputs/NumberField.vue'
+import SpecInsertMenu from './spec/SpecInsertMenu.vue'
 
 const { paneId } = defineProps<{
   paneId?: string
@@ -84,7 +92,8 @@ const sceneCanvasRef = ref<HTMLCanvasElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 
 const isActivePane = computed(() => !paneId || store.activePaneId.value === paneId)
-const followView = useFollowView(useTemplateRef<HTMLElement>('area'))
+const area = useTemplateRef<HTMLElement>('area')
+const followView = useFollowView(area)
 
 function activatePane() {
   if (paneId) store.setActivePane(paneId)
@@ -153,9 +162,12 @@ const {
   hitTestComponentLabel,
   hitTestFrameTitle,
   hitTestIssueMarker,
-  hitTestStatusLabel
+  hitTestStatusLabel,
+  hitTestTitleButton,
+  hitTestTitleRow
 } = useCanvas(canvasRef, store, {
   layer: 'overlays',
+  titleIcons: frameTitleIcons,
   // The scene canvas reports a canvas that cannot start.
   onFailed: () => undefined,
   get showRulers() {
@@ -208,12 +220,20 @@ onUnmounted(cleanupInteractions)
 
 const { activeTab: propertiesTab } = useAIChat()
 const openStatusLabel = shallowRef<PlacedStatusLabel | null>(null)
+// Its menu opens beside the label where it was, which a pan or zoom moves away from it.
+onUnmounted(store.onEditorEvent('viewport:changed', () => (openStatusLabel.value = null)))
 const { cursor: statusLabelCursor } = useCanvasStatusLabels(canvasRef, store, {
   hitTest: hitTestStatusLabel,
   onActivate: (label) => {
     activatePane()
     openStatusLabel.value = label
   }
+})
+const frameHeader = useFrameHeader(canvasRef, store, {
+  hitTest: hitTestTitleButton,
+  hitTestRow: hitTestTitleRow,
+  getRenderer: getOverlayRenderer,
+  activate: activatePane
 })
 const { detailMarker: hoveredIssueMarker, cursor: issueMarkerCursor } = useCanvasIssueMarkers(
   canvasRef,
@@ -232,7 +252,10 @@ const { detailMarker: hoveredIssueMarker, cursor: issueMarkerCursor } = useCanva
   }
 )
 
-useTextEdit(canvasRef, store, { isEnabled: () => isActivePane.value })
+useTextEdit(canvasRef, store, {
+  isEnabled: () => isActivePane.value,
+  addLink: requestTextLink
+})
 const { isDraggingOver } = useCanvasDrop(canvasRef, store, activatePane)
 
 const valueFieldIcons = {
@@ -249,7 +272,10 @@ const canvasLabelEditNode = computed(() => {
 const canvasLabelEditAnchor = computed(() => {
   const node = canvasLabelEditNode.value
   if (!node) return null
-  const origin = store.graph.getAbsolutePosition(node.id)
+  // A frame's or component's title runs along its top edge as drawn, which may be turned.
+  const title =
+    canvasLabelEdit.value?.kind === 'section-title' ? null : titleTransform(node, store.graph)
+  const origin = title ?? store.graph.getAbsolutePosition(node.id)
   // The view the reference projects through, so screen-sized offsets match the drawn frame.
   const view = overlayView.value
   const { zoom } = view
@@ -257,9 +283,6 @@ const canvasLabelEditAnchor = computed(() => {
   // The canvas starts an upright label on a whole screen pixel; the field starts on the same one.
   const screen = worldToScreen(view, origin)
   const abs = screenToWorld(view, { x: Math.round(screen.x), y: Math.round(screen.y) })
-  // A component's name starts after its diamond, which keeps its screen size at any zoom.
-  if (kind === 'component-label')
-    return { x: abs.x + (COMPONENT_LABEL_ICON_SIZE + COMPONENT_LABEL_ICON_GAP) / zoom, y: abs.y }
   // A section inside another draws its title inside its top-left corner instead of above it.
   const nested = node.parentId && store.graph.closest(node.parentId, (n) => n.type === 'SECTION')
   if (kind === 'section-title' && nested) {
@@ -269,7 +292,13 @@ const canvasLabelEditAnchor = computed(() => {
       y: abs.y + inset + (SECTION_TITLE_HEIGHT + SECTION_TITLE_GAP) / zoom
     }
   }
-  return { x: abs.x, y: abs.y }
+  if (!title) return abs
+  // A component's name starts after its diamond, and any after the marks shown before it, such as
+  // a size; all keep their screen size at any zoom.
+  const icon = kind === 'component-label' ? COMPONENT_LABEL_ICON_SIZE + COMPONENT_LABEL_ICON_GAP : 0
+  const along = ((getOverlayRenderer()?.titleHits.names.get(node.id)?.x ?? 0) + icon) / zoom
+  const angle = (title.rotation * Math.PI) / 180
+  return { x: abs.x + along * Math.cos(angle), y: abs.y + along * Math.sin(angle) }
 })
 const canvasLabelEditReference = useCanvasVirtualReference(
   canvasRef,
@@ -311,6 +340,18 @@ const valueEditorIcon = computed(() => {
     : IconLucideAlignHorizontalSpaceBetween
 })
 
+const { isMobile } = useViewportKind()
+// An overview of the page, as editing chrome: hidden with the interface and where nothing is edited.
+const minimapShown = computed(
+  () =>
+    appRuntimeConfig.showMinimap &&
+    appPreferences.value.navigation.showMinimap &&
+    store.state.showUI &&
+    !isMobile.value &&
+    paneProfile.value.editChrome &&
+    paneProfile.value.minimap
+)
+
 const eyedropperLoupe = useEyedropperLoupe(store, canvasRef, () => isActivePane.value)
 
 // The eyedropper's loupe stands in for the cursor while it shows.
@@ -319,7 +360,10 @@ const cursor = computed(() =>
     ? 'none'
     : toolCursor(
         store.state.activeTool,
-        issueMarkerCursor.value ?? statusLabelCursor.value ?? cursorOverride.value
+        issueMarkerCursor.value ??
+          statusLabelCursor.value ??
+          frameHeader.cursor.value ??
+          cursorOverride.value
       )
 )
 </script>
@@ -383,6 +427,20 @@ const cursor = computed(() =>
           @commit="commitCanvasLabelEdit"
           @cancel="cancelCanvasLabelEdit"
         />
+        <TitleButtonTip
+          :button="frameHeader.menu.value ? null : frameHeader.hovered.value"
+          :label="frameHeader.hoveredLabel.value"
+          :canvas="canvasRef"
+        />
+        <TitleButtonMenu
+          :at="frameHeader.menu.value?.at ?? null"
+          :canvas="canvasRef"
+          :items="frameHeader.menuItems.value"
+          @run="frameHeader.run"
+          @customize="frameHeader.customize"
+          @close="frameHeader.menu.value = null"
+        />
+        <SpecInsertMenu v-if="isActivePane" :canvas="canvasRef" :view="overlayView" />
         <SelectionToolbar
           v-if="selectionToolbar"
           :canvas="canvasRef"
@@ -432,6 +490,7 @@ const cursor = computed(() =>
           @stop="followView.stop"
         />
         <CommentsLayer v-if="isActivePane" :canvas-el="canvasRef" :drawn="drawnView" />
+        <CanvasMinimap v-if="minimapShown" :view="paneView" :area="area" />
         <PreparationOverlay
           v-if="store.state.preparation && store.state.preparation.kind !== 'font-retry'"
           :preparation="store.state.preparation"

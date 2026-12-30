@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { contractClient, outcome } from '#cloud-tests/helpers/contract'
 import { createCloudTestDatabase } from '#cloud-tests/helpers/database'
 import { createMemoryObjectStore } from '#cloud-tests/helpers/objects'
+import { COVER_PNG, saveDocument } from '#cloud-tests/helpers/save'
 import {
   CLOUD_FEATURE_KEYS,
   createBetterAuthAdapter,
@@ -42,9 +43,16 @@ type Image = { name: string; checksum: string; byteSize: number }
 async function testApp() {
   const runtime = await createCloudTestDatabase()
   const objects = createMemoryObjectStore()
+  const queries = { count: 0 }
   const app = createCloudApp({
     config,
-    database: runtime.database,
+    database: runtime.database.withPlugin({
+      transformQuery({ node }) {
+        queries.count++
+        return node
+      },
+      transformResult: async ({ result }) => result
+    }),
     auth: createBetterAuthAdapter(config, runtime.database),
     objects: objects.store,
     // Guests reach a document through its share links.
@@ -171,6 +179,7 @@ async function testApp() {
 
   return {
     runtime,
+    queries,
     objects,
     api,
     documentId,
@@ -243,6 +252,40 @@ describe('Cloud document images', () => {
         objectCount: 3,
         documentCount: 1
       })
+    } finally {
+      await context.runtime.close()
+    }
+  })
+
+  test('asks for a thousand image uploads in about as many queries as for one', async () => {
+    const context = await testApp()
+    const request = async (from: number, count: number) => {
+      const before = context.queries.count
+      const { uploads } = await context.api.documents.requestImageUploads({
+        params: { documentId: context.documentId },
+        body: {
+          images: Array.from({ length: count }, (_, index) => ({
+            checksum: `${String(from + index).padStart(43, 'A')}=`,
+            byteSize: 10
+          }))
+        }
+      })
+      expect(uploads).toHaveLength(count)
+      return context.queries.count - before
+    }
+    try {
+      const one = await request(0, 1)
+      expect((await request(1, 1000)) - one).toBeLessThan(10)
+      expect(
+        await context.runtime.database
+          .selectFrom('uploadStorageReservation')
+          .select((row) => [
+            row.fn.countAll<number>().as('uploads'),
+            row.fn.sum('bytes').as('bytes')
+          ])
+          .executeTakeFirstOrThrow()
+          .then((held) => [Number(held.uploads), Number(held.bytes)])
+      ).toEqual([1001, 10_010])
     } finally {
       await context.runtime.close()
     }
@@ -338,6 +381,52 @@ describe('Cloud document images', () => {
         )
       ).toBe('ok')
       expect((await context.download()).images.map((image) => image.name)).toEqual([photo.name])
+    } finally {
+      await context.runtime.close()
+    }
+  })
+
+  test('keeps the cover a kept save shows, and a restored version shows it again', async () => {
+    const context = await testApp()
+    try {
+      const { database } = context.runtime
+      const saver = { api: context.api, database, objects: context.objects.store }
+      const coverOf = async (revisionId: string) =>
+        (
+          await database
+            .selectFrom('documentRevision')
+            .select('coverChecksum')
+            .where('id', '=', revisionId)
+            .executeTakeFirstOrThrow()
+        ).coverChecksum
+      const covered = await saveDocument(saver, context.documentId, null, 'covered', COVER_PNG)
+      const cover = await coverOf(covered)
+      expect(cover).not.toBeNull()
+      await saveDocument(saver, context.documentId, covered, 'plain')
+
+      await context.age(2 * DAY_MS)
+      const result = await createRevisionCompactionService(
+        database,
+        context.objects.store
+      ).compactRevisions({ batchSize: 100, graceMs: DAY_MS })
+      expect(result).toMatchObject({ imagesReleased: 0, failed: 0 })
+
+      const history = await context.api.versions.list({
+        params: { documentId: context.documentId },
+        query: {}
+      })
+      const first = history.versions.find((version) => !version.current)
+      if (!first) throw new Error('Expected the covered save in the history')
+      await context.api.versions.restore({
+        params: { documentId: context.documentId, versionId: first.id }
+      })
+      const { currentRevisionId: current } = await database
+        .selectFrom('document')
+        .select('currentRevisionId')
+        .where('id', '=', context.documentId)
+        .executeTakeFirstOrThrow()
+      if (!current) throw new Error('The restore left no revision')
+      expect(await coverOf(current)).toBe(cover)
     } finally {
       await context.runtime.close()
     }

@@ -11,8 +11,8 @@ import type { TextRenderer } from '#core/canvas/text/renderer'
 import { getCanvasKit } from '#core/canvaskit'
 import { FigmaAPI } from '#core/figma-api'
 import { computeAllLayouts } from '#core/layout'
-import { textAutoResizeChanges } from '#core/layout/text-auto-resize'
-import { withTextMeasurer } from '#core/layout/text-measurement'
+import { textAutoResizeChanges } from '#core/layout/text/auto-resize'
+import { withTextMeasurer } from '#core/layout/text/measurement'
 import { fontManager } from '#core/text/font/manager'
 
 const MAX_WIDTH = 40
@@ -41,7 +41,7 @@ function autoWidthText(props: Partial<SceneNode>): SceneNode {
 function resized(node: SceneNode): SceneNode {
   const changes = withTextMeasurer(
     (text, maxWidth) => measureTextNode(renderer(), text, maxWidth),
-    () => textAutoResizeChanges(node, { text: node.text })
+    () => textAutoResizeChanges(new SceneGraph(), node, { text: node.text })
   )
   return { ...node, ...changes }
 }
@@ -49,7 +49,7 @@ function resized(node: SceneNode): SceneNode {
 function changed(node: SceneNode, changes: Partial<SceneNode>): SceneNode {
   const sized = withTextMeasurer(
     (text, maxWidth) => measureTextNode(renderer(), text, maxWidth),
-    () => textAutoResizeChanges(node, changes)
+    () => textAutoResizeChanges(new SceneGraph(), node, changes)
   )
   return { ...node, ...changes, ...sized }
 }
@@ -273,7 +273,7 @@ describe('text that sizes its own width', () => {
     const shown = resized(autoWidthText({ ...FIGMA_TEXT }))
     const pending = withTextMeasurer(
       () => null,
-      () => textAutoResizeChanges(shown, { maxWidth: 100 })
+      () => textAutoResizeChanges(new SceneGraph(), shown, { maxWidth: 100 })
     )
 
     expect(pending.width ?? shown.width).toBe(shown.width)

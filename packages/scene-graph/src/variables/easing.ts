@@ -53,10 +53,10 @@ export function easingBezier(easing: Easing): CubicBezier | undefined {
   return easing.bezier ?? PRESET_BEZIERS[easing.easing]
 }
 
-/** The spring an easing is: its own, or its preset's; curves have none. */
+/** The spring an easing is: its own, or its preset's, as a spring without numbers starts; curves have none. */
 export function easingSpring(easing: Easing): Spring | undefined {
   if (!isSpringCurve(easing.easing)) return undefined
-  return easing.spring ?? PRESET_SPRINGS[easing.easing]
+  return easing.spring ?? PRESET_SPRINGS[easing.easing] ?? springWithBounce(0)
 }
 
 /** The curves a curve's numbers name: the preset with exactly them, else a custom curve. */
@@ -181,33 +181,32 @@ export function springPosition(spring: Spring, seconds: number): number {
 export function springSettleTime(spring: Spring): number {
   const { natural, ratio } = springMotion(spring)
   if (!(natural > 0) || !(ratio > 0)) return MAX_SPRING_SECONDS
-  return Math.min(MAX_SPRING_SECONDS, settleBound(natural, ratio))
+  return Math.min(MAX_SPRING_SECONDS, settleSpan(ratio) / natural)
 }
 
+/** The damping ratio Figma takes a critically damped spring at, whose bound would not settle. */
+const NEARLY_CRITICAL = 0.9999
+
 /**
- * When the response's bound, its decay times the largest its oscillation or second term can add,
- * falls under `SETTLED`: the decay alone undershoots for a spring damped close to critical.
+ * How long a spring of natural frequency 1 takes to settle, by Figma's rule: until its distance
+ * from the target is bounded by a thousandth. Under damped, that distance is at most the decay
+ * times 1 + ζ / sqrt(1 - ζ²), the most its cosine and sine terms add up to; a critically damped
+ * spring is taken as one just under. Figma's keyframe springs fit this span into their segment
+ * (live, bounce 0 to 0.95 within 0.04%, 2026-12-01).
  */
-function settleBound(natural: number, ratio: number): number {
+export function settleSpan(ratio: number): number {
   const tolerance = Math.log(1 / SETTLED)
-  if (ratio < 1) {
-    // The oscillation's amplitude is 1 / sqrt(1 - ratio²) of the decay.
-    const amplitude = 1 / Math.sqrt(1 - ratio * ratio)
-    return (tolerance + Math.log(amplitude)) / (ratio * natural)
-  }
   if (ratio > 1) {
-    const spread = natural * Math.sqrt(ratio * ratio - 1)
-    const slow = -ratio * natural + spread
-    const fast = -ratio * natural - spread
+    const spread = Math.sqrt(ratio * ratio - 1)
+    const slow = -ratio + spread
+    const fast = -ratio - spread
     // Both terms decay at least as fast as the slow root; their weights add at most this much.
     const weight = (Math.abs(fast) + Math.abs(slow)) / (slow - fast)
     return (tolerance + Math.log(weight)) / -slow
   }
-  // Critically damped: 1 - x = (1 + ωt) e^(-ωt); a few fixed-point steps solve it for SETTLED.
-  let seconds = tolerance / natural
-  for (let step = 0; step < 8; step++)
-    seconds = (tolerance + Math.log(1 + natural * seconds)) / natural
-  return seconds
+  const damping = Math.min(ratio, NEARLY_CRITICAL)
+  const bound = 1 + damping / Math.sqrt(1 - damping * damping)
+  return (tolerance + Math.log(bound)) / damping
 }
 
 /** The first overshoot of a bouncing spring: when it comes, and how far past 1 it goes. */
@@ -227,4 +226,56 @@ export function bounceForOvershoot(overshoot: number): number {
   if (overshoot >= 1) return 1
   const log = Math.log(overshoot)
   return 1 - -log / Math.hypot(Math.PI, log)
+}
+
+/** Where a cubic bezier curve is at `progress` (0 to 1) along its time axis. */
+export function bezierPosition(bezier: CubicBezier, progress: number): number {
+  if (progress <= 0) return 0
+  if (progress >= 1) return 1
+  const axis = (a: number, b: number, t: number) =>
+    3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t
+  const slope = (a: number, b: number, t: number) =>
+    3 * (1 - t) * (1 - t) * a + 6 * (1 - t) * t * (b - a) + 3 * t * t * (1 - b)
+  // Newton's method finds the curve's parameter for this time quickly; halving keeps it safe
+  // where the curve is nearly flat in time.
+  let t = progress
+  for (let step = 0; step < 8; step++) {
+    const error = axis(bezier.x1, bezier.x2, t) - progress
+    const rate = slope(bezier.x1, bezier.x2, t)
+    if (Math.abs(error) < 1e-7) return axis(bezier.y1, bezier.y2, t)
+    if (Math.abs(rate) < 1e-6) break
+    t -= error / rate
+  }
+  let low = 0
+  let high = 1
+  t = progress
+  for (let step = 0; step < 40; step++) {
+    const x = axis(bezier.x1, bezier.x2, t)
+    if (Math.abs(x - progress) < 1e-7) break
+    if (x < progress) low = t
+    else high = t
+    t = (low + high) / 2
+  }
+  return axis(bezier.y1, bezier.y2, t)
+}
+
+/** How long an easing plays: a spring settles in its own time, as Figma's do; others take `duration`. */
+export function easingSeconds(easing: Easing, duration: number): number {
+  const spring = easingSpring(easing)
+  return spring ? springSettleTime(spring) : Math.max(0, duration)
+}
+
+/**
+ * Where an easing is `seconds` into a motion of `duration`, from 0 to 1; a spring may pass 1 on
+ * its way. `HOLD` stays at 0 until the end.
+ */
+export function easingPosition(easing: Easing, seconds: number, duration: number): number {
+  const total = easingSeconds(easing, duration)
+  if (seconds >= total) return 1
+  if (seconds <= 0) return 0
+  const spring = easingSpring(easing)
+  if (spring) return springPosition(spring, seconds)
+  const bezier = easingBezier(easing)
+  if (bezier) return bezierPosition(bezier, seconds / total)
+  return easing.easing === 'HOLD' ? 0 : seconds / total
 }

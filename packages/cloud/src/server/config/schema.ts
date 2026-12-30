@@ -7,6 +7,8 @@ import {
 } from '#cloud/contract'
 import * as v from 'valibot'
 
+import { DEADLINE_MS, MAX_TIMER_MS } from '@open-pencil/std/timing'
+
 import {
   CLOUD_DEFAULT_MAX_COLLABORATION_MESSAGE_BYTES,
   CLOUD_DEFAULT_MAX_CONNECTIONS_PER_ROOM
@@ -41,6 +43,12 @@ const websocketURLSchema = v.pipe(
 )
 
 const optionalTextSchema = v.optional(v.pipe(v.string(), v.trim(), v.minLength(1)))
+
+/**
+ * How often a worker looks for work; a longer wait overflows the runtime's timer, which then
+ * fires at once.
+ */
+const intervalMsSchema = v.pipe(v.number(), v.integer(), v.minValue(1000), v.maxValue(MAX_TIMER_MS))
 
 /**
  * A prefix deleted files move under: one lowercase path segment and a slash, which no object key
@@ -94,6 +102,8 @@ const rawCloudServerConfigSchema = v.object({
   embeddingEnabled: v.optional(v.boolean(), false),
   /** The origins that may embed documents; any site when empty. */
   embeddingOrigins: v.optional(v.array(httpURLSchema), []),
+  /** The server's editor pairs a tab with a coding agent over MCP, without an account. */
+  agentPairing: v.optional(v.boolean(), false),
   authTrustedIPHeaders: v.optional(v.array(v.pipe(v.string(), v.trim(), v.minLength(1))), []),
   authTrustedProxies: v.optional(v.array(v.pipe(v.string(), v.trim(), v.minLength(1))), []),
   enrollmentMode: v.optional(v.picklist(['open', 'approval', 'closed']), 'open'),
@@ -104,6 +114,11 @@ const rawCloudServerConfigSchema = v.object({
   ),
   emailPasswordEnabled: v.optional(v.boolean(), false),
   emailPasswordSignUpEnabled: v.optional(v.boolean(), true),
+  /**
+   * Whether sign-in pages offer the password form. Unlisted, only a sign-in address that asks for
+   * it shows the form, for the few accounts given a password, such as app reviewers'.
+   */
+  emailPasswordListed: v.optional(v.boolean(), true),
   emailPasswordMinimumLength: v.optional(
     v.pipe(v.number(), v.integer(), v.minValue(8), v.maxValue(128)),
     8
@@ -155,7 +170,7 @@ const rawCloudServerConfigSchema = v.object({
   emailReplyTo: v.optional(v.pipe(v.string(), v.email())),
   emailTransport: v.optional(v.picklist(['none', 'smtp', 'cloudflare']), 'none'),
   emailBatchSize: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1000)), 50),
-  emailIntervalMs: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1000)), 30_000),
+  emailIntervalMs: v.optional(intervalMsSchema, 30_000),
   emailLeaseDurationMs: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1000)), 5 * 60_000),
   emailMaximumAttempts: v.optional(
     v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(20)),
@@ -166,7 +181,7 @@ const rawCloudServerConfigSchema = v.object({
     v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1000)),
     100
   ),
-  cleanupIntervalMs: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1000)), 60_000),
+  cleanupIntervalMs: v.optional(intervalMsSchema, 60_000),
   cleanupLeaseDurationMs: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1000)), 5 * 60_000),
   documentRetentionMs: v.optional(
     v.pipe(v.number(), v.integer(), v.minValue(0)),
@@ -192,8 +207,27 @@ const rawCloudServerConfigSchema = v.object({
   billingEndpoint: v.optional(httpURLSchema),
   /** The bearer token services such as billing present to the internal API. */
   internalServiceToken: v.optional(v.pipe(v.string(), v.minLength(32))),
+  /** The bearer token that reads the internal API's daily usage counts and nothing else. */
+  usageReportToken: v.optional(v.pipe(v.string(), v.minLength(32))),
   /** Whether people may connect apps through OAuth, with this server as their authorization server. */
   oauthEnabled: v.optional(v.boolean(), false),
+  /** Whether webhooks may reach private networks and plain HTTP; see `[webhooks]`. */
+  webhookAllowPrivateAddresses: v.optional(v.boolean(), false),
+  webhookBatchSize: v.optional(
+    v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1000)),
+    50
+  ),
+  webhookIntervalMs: v.optional(intervalMsSchema, 15_000),
+  /**
+   * How long one send may hold a delivery before another worker repeats it: at least its deadline,
+   * and as long again for the queries around it.
+   */
+  webhookLeaseDurationMs: v.optional(
+    v.pipe(v.number(), v.integer(), v.minValue(2 * DEADLINE_MS.slowRequest)),
+    2 * 60_000
+  ),
+  /** The token that proves the server's domain to OpenAI when its app is submitted to ChatGPT. */
+  openAIAppsChallenge: v.optional(v.pipe(v.string(), v.regex(/^\S+$/))),
   /**
    * The operator's own terms, privacy policy, abuse contact, and minimum age; without it the
    * server shows none. With `requireAcceptance`, an account uses the server only once it accepted
@@ -270,6 +304,13 @@ function validateAuthenticationConfig(config: CloudServerConfig): void {
       'Email and password authentication requires transactional email delivery'
     )
   }
+  if (
+    config.emailPasswordEnabled &&
+    config.emailPasswordSignUpEnabled &&
+    !config.emailPasswordListed
+  ) {
+    throw new CloudConfigError('Email and password sign-up cannot be unlisted')
+  }
   if (config.deploymentAdminMFARequired && !config.totpEnabled && !config.passkeysEnabled) {
     throw new CloudConfigError('Deployment administrator MFA requires TOTP or passkeys')
   }
@@ -326,6 +367,10 @@ function validateServiceConfig(config: CloudServerConfig): void {
   }
   if (config.billingEndpoint && !config.internalServiceToken) {
     throw new CloudConfigError('Billing needs the internal API to set the plans it sells')
+  }
+  // The service token reaches every internal route, so a usage token equal to it would too.
+  if (config.usageReportToken && config.usageReportToken === config.internalServiceToken) {
+    throw new CloudConfigError('The usage report token must differ from the internal API token')
   }
   if (config.internalServiceToken && config.staticEntitlements) {
     throw new CloudConfigError(

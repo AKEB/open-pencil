@@ -38,7 +38,7 @@ export function guestBookmark(
   guest: boolean,
   dest: string | undefined,
   index: number,
-  query: Record<string, string>
+  query: Record<string, string | undefined>
 ) {
   if (!guest || dest !== 'document') return undefined
   const params = new URLSearchParams({ start: String(index) })

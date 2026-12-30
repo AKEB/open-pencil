@@ -7,6 +7,7 @@ import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 import { canPlayVideo } from '@/app/document/io/browser'
 import { useEditorStore } from '@/app/editor/active-store'
 import { mediaClip, mediaEntry } from '@/app/editor/handoff/media'
+import AppNumberInput from '@/components/ui/input/AppNumberInput.vue'
 
 import BranchEditor from './BranchEditor.vue'
 import PrototypeFile from './PrototypeFile.vue'
@@ -113,12 +114,7 @@ function load(e: Event) {
       </select>
       <label
         >{{ ru ? 'Метка в секундах, 0 — в конце' : 'Cue in seconds, 0 at end'
-        }}<input
-          v-model.number="cue"
-          type="number"
-          min="0"
-          step="0.1"
-          class="w-full bg-transparent"
+        }}<AppNumberInput v-model="cue" min="0" step="0.1" class="w-full bg-transparent"
       /></label>
       <label
         >{{

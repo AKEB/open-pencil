@@ -311,6 +311,7 @@ test('B55 · a hidden seat becomes visible on both axes without moving the fixed
 test('B59 · a pinned Figma instruction retains its offset and category on import', () => {
   const g = new SceneGraph()
   const card = g.createNode('FRAME', g.getPages()[0].id)
+  card.source = { ...card.source, fig: { ...card.source.fig, rawNodeFields: {} } }
   Object.assign(card.source.fig.rawNodeFields, {
     annotations: [
       {

@@ -11,22 +11,23 @@ import {
   providerKind
 } from '@open-pencil/core/constants'
 import { DEADLINE_MS } from '@open-pencil/std/timing'
-import { useMessages } from '@open-pencil/vue/i18n'
+import { useLocale, useMessages } from '@open-pencil/vue/i18n'
 
 import { OPENPENCIL_AI_PROVIDER } from '@/app/ai/providers/openpencil/provider'
-import { AUTOMATION_HTTP_URL } from '@/app/automation/mcp/health'
+import { automationHTTPURL } from '@/app/automation/mcp/health'
 import { cloudAIAvailable } from '@/app/cloud/integration'
 import { canRunHostProcesses } from '@/app/tauri/capabilities'
 import AppSelect from '@/components/ui/select/AppSelect.vue'
 import type { AppSelectGroup } from '@/components/ui/select/select'
 
+const { locale } = useLocale()
 const ai = useMessages('ai')
 const mcpAvailable = ref(false)
 
 async function checkMCPHealth(retries = 3, delayMs = 1000) {
   for (let i = 0; i < retries; i++) {
     try {
-      const res = await fetch(`${AUTOMATION_HTTP_URL}/health`, {
+      const res = await fetch(`${automationHTTPURL()}/health`, {
         signal: AbortSignal.timeout(DEADLINE_MS.probe)
       })
       if (res.ok) {
@@ -84,7 +85,7 @@ const displayName = computed(() => {
 })
 
 const groups = computed(() => {
-  const result: AppSelectGroup<string>[] = []
+  const result: AppSelectGroup<AIProviderID>[] = []
 
   if (acpAgents.value.length) {
     result.push({
@@ -101,13 +102,14 @@ const groups = computed(() => {
     options: AI_PROVIDERS.filter(
       (provider) =>
         // Signing in returns to a port on this computer, which only the desktop app can open.
-        (IS_TAURI || !provider.signInOnly) &&
+        // A provider that answers no browser requests is likewise the desktop app's.
+        (IS_TAURI || (!provider.signInOnly && !provider.desktopOnly)) &&
         // Cloud's AI service is offered while the Home server has one, and kept when chosen.
         (provider.id !== OPENPENCIL_AI_PROVIDER ||
           cloudAIAvailable.value ||
           providerID.value === OPENPENCIL_AI_PROVIDER)
     )
-      .sort((left, right) => left.name.localeCompare(right.name))
+      .sort((left, right) => left.name.localeCompare(right.name, locale.value))
       .map((provider) => ({
         value: provider.id,
         label: provider.name

@@ -5,8 +5,8 @@ import type { DecidedMove, MovePolicyActions } from '#core/editor/move-policy'
 import type { EditorContext, Tool } from '#core/editor/types'
 import {
   EDIT_VIEW,
+  exitDisabledInspect,
   handoffProfile,
-  createCanvasViewActions,
   offeredTool,
   resolveEditorProfile,
   type EditorProfile,
@@ -142,10 +142,10 @@ type HistoryStep = 'undo' | 'redo'
  * Returns the editor's undo history with undo and redo refused when `refusal` says so, since they
  * change the document; batches and reads pass through for the gestures that open them.
  */
-export function guardUndo(
-  undo: UndoManager,
+export function guardUndo<C>(
+  undo: UndoManager<C>,
   refusal: (step: HistoryStep) => RefusedEditError | null
-): UndoManager {
+): UndoManager<C> {
   return new Proxy(undo, {
     get(target, key) {
       const value: unknown = Reflect.get(target, key)
@@ -213,8 +213,7 @@ export function createReadOnlyActions(
       ctx.state.hostRestrictions.layerEdits === 'all'
     if (restrictions.layerEdits !== undefined && restrictions.layerEdits !== 'all') endLayerEdits()
     ctx.state.hostRestrictions = { ...ctx.state.hostRestrictions, ...restrictions }
-    if (restrictions.inspectDisabled && handoffProfile(ctx.state).inspecting)
-      createCanvasViewActions(ctx).leaveCanvasView()
+    exitDisabledInspect(ctx)
     if (fixing) fixedAt = { undo: ctx.undo.peekUndo(), redo: ctx.undo.peekRedo() }
     if (restrictions.layerEdits === 'all') fixedAt = null
     if (restrictions.pathEdits === 'handles') {

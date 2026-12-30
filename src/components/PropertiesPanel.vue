@@ -29,6 +29,8 @@ import PenTip from './handoff/PenTip.vue'
 import PrototypePanel from './handoff/PrototypePanel.vue'
 import ReviewCard from './handoff/ReviewCard.vue'
 import RoomMerge from './handoff/RoomMerge.vue'
+import MotionPanel from './motion/panel/MotionPanel.vue'
+import AnimatePanel from './slides/animate/AnimatePanel.vue'
 
 const propertiesTabs = tv(propertiesTabsTheme)
 
@@ -38,6 +40,8 @@ const panels = useMessages('panels')
 const checkMessages = useMessages('design-check')
 const selectedFlow = defineModel<string>('selectedFlow', { default: '' })
 const emit = defineEmits<{ playFlow: [id: string] }>()
+const slideMessages = useMessages('slides')
+const motionMessages = useMessages('panels/motion')
 const store = useEditorStore()
 
 const codePanel = useTemplateRef('codePanel')
@@ -115,9 +119,14 @@ const history = computed(() => isVersionHistoryOpen(store))
 
 /** Whether the document has design lint: a board has none, as FigJam has none. */
 const lints = computed(() => resolveEditorProfile(store.state).lint)
-// A board opened on the Lint tab shows Design instead.
+/** Whether the document is a deck, whose slides and layers animate. */
+const animates = computed(() => resolveEditorProfile(store.state).filmstrip)
+// A board opened on the Lint tab, or a design on the Animate tab, shows Design instead.
 watchEffect(() => {
   if (!lints.value && activeTab.value === 'lint') activeTab.value = 'design'
+  if (!animates.value && activeTab.value === 'animate') activeTab.value = 'design'
+  // A deck animates on its Animate tab, which takes Motion's place.
+  if (animates.value && activeTab.value === 'motion') activeTab.value = 'design'
 })
 
 /** Errors and warnings on the current page; suggestions do not earn an indicator. */
@@ -167,9 +176,29 @@ const problemCount = computed(() => {
         <TabsTrigger
           value="design"
           data-test-id="properties-tab-design"
+          :class="tabStyles.trigger({ class: 'min-w-0 shrink' })"
+        >
+          <span class="truncate">{{
+            inspecting ? (locale === 'ru' ? 'Свойства' : 'Inspect') : panels.design
+          }}</span>
+        </TabsTrigger>
+        <TabsTrigger
+          v-if="!animates && !inspecting"
+          value="motion"
+          data-test-id="properties-tab-motion"
           :class="tabStyles.trigger()"
         >
-          {{ inspecting ? (locale === 'ru' ? 'Свойства' : 'Inspect') : panels.design }}
+          <icon-lucide-diamond :class="tabStyles.icon()" aria-hidden="true" />
+          <span :class="tabStyles.label()">{{ motionMessages.motion }}</span>
+        </TabsTrigger>
+        <TabsTrigger
+          v-if="animates && !inspecting"
+          value="animate"
+          data-test-id="properties-tab-animate"
+          :class="tabStyles.trigger()"
+        >
+          <icon-lucide-wand-sparkles :class="tabStyles.icon()" aria-hidden="true" />
+          <span :class="tabStyles.label()">{{ slideMessages.animate }}</span>
         </TabsTrigger>
         <TabsTrigger
           v-if="!disabled"
@@ -248,6 +277,23 @@ const problemCount = computed(() => {
           v-if="activeTab === 'prototype'"
         />
       </TabsContent>
+      <TabsContent
+        value="motion"
+        class="flex min-h-0 flex-1 flex-col"
+        :hidden="activeTab !== 'motion'"
+      >
+        <MotionPanel v-if="activeTab === 'motion'" />
+      </TabsContent>
+
+      <TabsContent
+        v-if="animates && !inspecting"
+        value="animate"
+        class="flex min-h-0 flex-1 flex-col"
+        :hidden="activeTab !== 'animate'"
+      >
+        <AnimatePanel v-if="activeTab === 'animate'" />
+      </TabsContent>
+
       <TabsContent
         v-if="!disabled"
         value="code"

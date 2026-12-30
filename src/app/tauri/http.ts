@@ -20,6 +20,8 @@ export interface ProxyHttpRequest {
   max_response_bytes?: number
   follow_redirects?: boolean
   timeout_ms?: number
+  /** How long the request may wait for the server to speak again, as a slow generation does. */
+  read_timeout_ms?: number
   /** Set when a web page asks for the file; see `PageResource`. */
   media_origins?: string
   design_resource?: boolean
@@ -80,6 +82,7 @@ function headersToProxyHeaders(headers: Headers): ProxyHttpHeader[] {
 
 export interface TauriFetchOptions {
   timeoutMs?: number
+  readTimeoutMs?: number
   maxResponseBytes?: number
   nativeFetch?: FetchFunction
   designResource?: boolean
@@ -104,7 +107,8 @@ export function createTauriFetch(options: TauriFetchOptions = {}): FetchFunction
       {
         designResource: options.designResource,
         pageResource: options.pageResource,
-        userAgent: options.userAgent
+        userAgent: options.userAgent,
+        readTimeoutMs: options.readTimeoutMs
       }
     )
 }
@@ -127,8 +131,9 @@ async function executeTauriFetch(
   {
     designResource,
     pageResource,
-    userAgent
-  }: Pick<TauriFetchOptions, 'designResource' | 'pageResource' | 'userAgent'> = {}
+    userAgent,
+    readTimeoutMs
+  }: Pick<TauriFetchOptions, 'designResource' | 'pageResource' | 'userAgent' | 'readTimeoutMs'> = {}
 ): Promise<Response> {
   const parsedURL = new URL(input instanceof Request ? input.url : input.toString())
   const isIpcURL =
@@ -210,6 +215,7 @@ async function executeTauriFetch(
     media_origins:
       designResource || pageResource ? import.meta.env.VITE_MGLABS_MEDIA_ORIGINS : undefined,
     design_resource: designResource,
+    read_timeout_ms: readTimeoutMs,
     page_resource: pageResource
   }
   let head: ProxyHttpHead

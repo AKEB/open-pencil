@@ -355,9 +355,9 @@ function restore() {
           v-for="(row, i) in part.properties"
           :key="i"
           class="block w-full text-start"
-          :aria-description="ru ? 'Скопировать значение' : 'Copy value'"
           @click="copy(row.value, row.key)"
         >
+          <span class="sr-only">{{ ru ? 'Скопировать значение' : 'Copy value' }}</span>
           <span class="flex flex-wrap items-center justify-between gap-1.5"
             ><span class="break-all text-muted">{{ row.key }}</span
             ><code

@@ -8,9 +8,9 @@ import {
   HARNESS_PACKAGE
 } from '@/app/ai/agents/pi/companion'
 import { MCP_EXECUTABLE, MCP_INSTALL_TARGET, MCP_PACKAGE_NAME } from '@/app/automation/mcp/failure'
-import { restartMCPRuntime } from '@/app/automation/mcp/runtime'
-import { hasEmbeddedMCP } from '@/app/tauri/capabilities'
-import { canRunHostProcesses } from '@/app/tauri/capabilities'
+import { mcpRuntime, restartMCPRuntime } from '@/app/automation/mcp/runtime'
+import { needsMCPInstall } from '@/app/automation/mcp/setup-prompt'
+import { hasEmbeddedMCP, canRunHostProcesses } from '@/app/tauri/capabilities'
 import { detectUserAgent } from '@/app/tauri/command'
 
 import {
@@ -99,10 +99,12 @@ export type DiscoveryError =
 export function createAgentDiscovery(options: {
   enabled: boolean
   lookup: () => Promise<AgentLookup>
-  install: (agent: ACPAgentDef, searchPath: string) => Promise<void>
-  installBridge?: (searchPath: string, manager: PackageManager) => Promise<void>
+  install: (agent: ACPAgentDef) => Promise<void>
+  installBridge?: (manager: PackageManager) => Promise<void>
   restartBridge?: () => Promise<void>
-  installHarness?: (searchPath: string, manager: PackageManager) => Promise<void>
+  /** The MCP server last failed to start for a reason installing it fixes: missing or outdated. */
+  bridgeNeedsInstall?: () => boolean
+  installHarness?: (manager: PackageManager) => Promise<void>
 }) {
   const snapshot = shallowRef<AgentLookup | null>(null)
   const scanning = ref(false)
@@ -219,7 +221,7 @@ export function createAgentDiscovery(options: {
     installing.value = id
     error.value = null
     try {
-      await options.install(agent.definition, snapshot.value.searchPath)
+      await options.install(agent.definition)
       await refresh(true)
       if (
         agents.value.find((candidate) => candidate.definition.id === id)?.status !== 'available'
@@ -251,7 +253,7 @@ export function createAgentDiscovery(options: {
     try {
       if (!installed) {
         if (!options.installBridge) throw new Error('Canvas bridge setup is unavailable.')
-        await options.installBridge(snapshot.value.searchPath, manager)
+        await options.installBridge(manager)
         await refresh(true)
         if (!hasBridge() || bridgeOutdated())
           throw new Error('A matching MCP server was not found.')
@@ -262,6 +264,21 @@ export function createAgentDiscovery(options: {
       error.value = installed ? 'canvas-start' : 'canvas-install'
     } finally {
       installing.value = null
+    }
+  }
+
+  /**
+   * Restarts an MCP server that last failed to start as missing or outdated once a matching copy
+   * is installed, as one installed by hand or by an agent is; the running app would otherwise keep
+   * reporting the old failure until someone restarts it in Settings › MCP.
+   */
+  async function restartInstalledBridge(): Promise<void> {
+    if (!options.enabled || installing.value) return
+    if (!hasBridge() || bridgeOutdated() || !options.bridgeNeedsInstall?.()) return
+    try {
+      await options.restartBridge?.()
+    } catch {
+      error.value = 'canvas-start'
     }
   }
 
@@ -281,7 +298,7 @@ export function createAgentDiscovery(options: {
     error.value = null
     try {
       if (!options.installHarness) throw new Error('Harness companion setup is unavailable.')
-      await options.installHarness(snapshot.value.searchPath, manager)
+      await options.installHarness(manager)
       await refresh(true)
       if (!hasHarness() || harnessOutdated()) error.value = 'harness-install'
     } catch {
@@ -312,6 +329,7 @@ export function createAgentDiscovery(options: {
     harnessInstallable,
     adapterNeedsAdmin,
     setupCanvasBridge,
+    restartInstalledBridge,
     setupHarness,
     refresh,
     install
@@ -327,5 +345,6 @@ export const agentDiscovery = createAgentDiscovery({
   async restartBridge() {
     const result = await restartMCPRuntime()
     if (!result.ok) throw result.error
-  }
+  },
+  bridgeNeedsInstall: () => mcpRuntime.failure !== null && needsMCPInstall(mcpRuntime.failure)
 })

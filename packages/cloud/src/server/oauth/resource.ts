@@ -2,6 +2,7 @@ import {
   CLOUD_APP_ACCESS_TOKEN_PREFIX,
   CLOUD_TOKEN_SCOPES,
   cloudAPIResource,
+  cloudMCPResource,
   type CloudTokenScope
 } from '#cloud/contract'
 import type { CloudDatabase } from '#cloud/server/db'
@@ -19,15 +20,20 @@ export function bearerAppToken(headers: Headers): string | null {
 }
 
 /**
- * The `WWW-Authenticate` challenge for the document API, as the OAuth provider builds it: without
- * a scope, a request lacking a valid token learns where to get one (RFC 9728 §5.1); with one, a
- * token lacking that scope learns what to ask the person for (RFC 6750 §3.1).
+ * The `WWW-Authenticate` challenge for the document API, or for `resource` when another of the
+ * server's resources answers, as the OAuth provider builds it: without a scope, a request lacking
+ * a valid token learns where to get one (RFC 9728 §5.1); with one, a token lacking that scope
+ * learns what to ask the person for (RFC 6750 §3.1).
  */
-export function resourceChallenge(publicURL: string, missingScope?: string): string | null {
+export function resourceChallenge(
+  publicURL: string,
+  missingScope?: string,
+  resource = cloudAPIResource(publicURL)
+): string | null {
   const error = missingScope
     ? createInsufficientScopeError([missingScope])
     : new APIError('UNAUTHORIZED')
-  const challenge = createResourceServerChallenge(error, cloudAPIResource(publicURL))
+  const challenge = createResourceServerChallenge(error, resource)
   return challenge ? new Headers(challenge.headers).get('WWW-Authenticate') : null
 }
 
@@ -76,33 +82,57 @@ export async function resolveAppAccessToken(
   // Bearer-only check does not take; the token endpoint binds one whenever the app sends a proof.
   if (stored.confirmation != null) return null
   if (new Date(stored.expiresAt).getTime() <= Date.now()) return null
-  // A token for another resource is not for the document API (RFC 8707). One whose request named
-  // none reaches this API, the only resource the server has.
+  // A token for another resource is not for this server (RFC 8707). Its two resources, the document
+  // API and the MCP endpoint, reach the same documents, and the MCP endpoint runs its tools
+  // through the API, so a token for either reaches both; one whose request named none does too.
   const resources = stored.resources ?? []
-  if (resources.length > 0 && !resources.includes(cloudAPIResource(publicURL))) return null
-  // The grant's workspace, kept as text by the provider, while the account still belongs to it.
-  const member = await database
-    .selectFrom('workspaceMember')
-    .select('workspaceId')
-    .where('workspaceId', '=', stored.referenceId)
-    .where('userId', '=', stored.userId)
-    .executeTakeFirst()
-  if (!member) return null
-  // The person's consent for this app and workspace, as it stands: a token issued before it, for a
-  // connection since ended, stays dead after the app connects again, and a token reaches no scope
-  // the person has since taken back.
-  const consent = await database
-    .selectFrom('oauthConsent')
-    .select(['scopes', 'createdAt'])
-    .where('clientId', '=', stored.clientId)
-    .where('userId', '=', stored.userId)
-    .where('referenceId', '=', stored.referenceId)
-    .executeTakeFirst()
+  const served = new Set([cloudAPIResource(publicURL), cloudMCPResource(publicURL)])
+  if (resources.length > 0 && !resources.some((resource) => served.has(resource))) return null
+  const consent = await appConnection(database, {
+    userId: stored.userId,
+    clientId: stored.clientId,
+    workspaceId: stored.referenceId,
+    issuedAt: new Date(stored.createdAt)
+  })
   if (!consent) return null
-  if (new Date(stored.createdAt).getTime() < new Date(consent.createdAt).getTime()) return null
   return {
     userId: stored.userId,
     scopes: stored.scopes.filter(isTokenScope).filter((scope) => consent.scopes.includes(scope)),
     grant: { clientId: stored.clientId, workspaceId: stored.referenceId }
   }
+}
+
+/**
+ * The person's consent for an app on a workspace they still belong to, as it stands, or null: a
+ * credential issued before it, for a connection since ended, stays dead after the app connects
+ * again, and reaches no scope the person has since taken back.
+ */
+export async function appConnection(
+  database: Kysely<CloudDatabase>,
+  grant: { userId: string; clientId: string; workspaceId: string; issuedAt: Date }
+): Promise<{ scopes: string[] } | null> {
+  const client = await database
+    .selectFrom('oauthClient')
+    .select('disabled')
+    .where('clientId', '=', grant.clientId)
+    .executeTakeFirst()
+  if (!client || client.disabled) return null
+  // The grant's workspace, kept as text by the provider, while the account still belongs to it.
+  const member = await database
+    .selectFrom('workspaceMember')
+    .select('workspaceId')
+    .where('workspaceId', '=', grant.workspaceId)
+    .where('userId', '=', grant.userId)
+    .executeTakeFirst()
+  if (!member) return null
+  const consent = await database
+    .selectFrom('oauthConsent')
+    .select(['scopes', 'createdAt'])
+    .where('clientId', '=', grant.clientId)
+    .where('userId', '=', grant.userId)
+    .where('referenceId', '=', grant.workspaceId)
+    .executeTakeFirst()
+  if (!consent) return null
+  if (grant.issuedAt.getTime() < new Date(consent.createdAt).getTime()) return null
+  return { scopes: consent.scopes }
 }

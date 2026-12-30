@@ -1,4 +1,6 @@
+export { FigFileTooLargeError } from './file-bytes'
 export { readFigFile, parseFigFile, type ParseFigFileOptions } from './read'
+export { madeDuplicateResourcesLocal } from './duplicate-resources'
 export {
   exportFigFile,
   exportFigFileStream,
@@ -7,7 +9,11 @@ export {
   type FigCanvasParts,
   type FigFileExtrasOptions
 } from './write'
-export { figThumbnailPageId } from './thumbnail-page'
+export {
+  documentThumbnailSubject,
+  figThumbnailPageId,
+  type ThumbnailSubject
+} from './thumbnail-page'
 export {
   isReaderPagePending as isFigPagePending,
   pendingReaderPageOfNode as pendingFigPageOfNode,

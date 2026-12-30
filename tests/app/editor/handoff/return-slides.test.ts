@@ -6,6 +6,7 @@ import { renderNodesToPPTX } from '@open-pencil/core/io'
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
 import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import { slideRows } from '@open-pencil/scene-graph/slides'
+import { easingPreset } from '@open-pencil/scene-graph/variables'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { editableDeck } from '@/app/editor/handoff/outline'
@@ -40,7 +41,7 @@ test('a timed push to the next slide survives the PowerPoint round trip without 
       ...expectDefined(first.slide),
       transition: {
         style: 'PUSH_FROM_LEFT',
-        curve: 'LINEAR',
+        easing: easingPreset('LINEAR'),
         duration: 0.45,
         timing: { type: 'AFTER_DELAY', delay: 2.5 }
       }

@@ -1,16 +1,23 @@
 import type {
+  Animations,
   BaseNodeMixin,
   BooleanOperationNode,
   ComponentSetNode,
   DocumentNode,
   ExportMixin,
   GeometryMixin,
+  GridChildrenMixin,
+  GridLayoutMixin,
   Guide,
+  KeyframeField,
   LeadingTrim,
+  ManualKeyframeTrackInput,
+  ManualKeyframeTracks,
   MinimalFillsMixin,
   TextDecorationOffset,
   TextDecorationStyle,
-  TextDecorationThickness
+  TextDecorationThickness,
+  Timeline
 } from '@figma/plugin-typings/plugin-api-standalone'
 
 import type {
@@ -23,7 +30,6 @@ import type {
 } from '@open-pencil/scene-graph'
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
 import type { ShapeWithTextType } from '@open-pencil/scene-graph/shape-with-text'
-import type { SlideTransition } from '@open-pencil/scene-graph/slides'
 
 import type { TextRangeMethods } from './accessors/text/ranges'
 import type { VariableNodeMembers } from './accessors/variables'
@@ -33,8 +39,9 @@ import type { FigmaEffect } from './effects'
 import type { FigmaFontName } from './fonts/names'
 import type { FigmaInstanceOverride } from './overrides'
 import type { FigmaPaint } from './paints'
-import type { PluginDataMethods } from './plugin-data'
+import { PluginDataMembers } from './plugin-data'
 import type { FigmaNodeProxy } from './proxy'
+import type { PluginSlideTransition } from './slides'
 import type { FigmaLetterSpacing, FigmaLineHeight } from './text'
 import type { FigmaDecorationColor } from './text/style'
 import type { FigmaTransform } from './types'
@@ -54,7 +61,7 @@ type StyleIdSetter = MinimalFillsMixin['setFillStyleIdAsync']
  */
 export type FigmaNodeType = Exclude<NodeType, 'CANVAS'> | 'DOCUMENT' | 'PAGE' | 'SLOT'
 
-export abstract class FigmaNodeMembers {
+export abstract class FigmaNodeMembers extends PluginDataMembers {
   declare readonly id: string
   declare readonly type: FigmaNodeType
   declare name: string
@@ -108,6 +115,24 @@ export abstract class FigmaNodeMembers {
   declare fillGeometry: GeometryMixin['fillGeometry']
   declare strokeGeometry: GeometryMixin['strokeGeometry']
   declare layoutWrap: string
+  declare gridRowCount: GridLayoutMixin['gridRowCount']
+  declare gridColumnCount: GridLayoutMixin['gridColumnCount']
+  declare gridRowGap: GridLayoutMixin['gridRowGap']
+  declare gridColumnGap: GridLayoutMixin['gridColumnGap']
+  declare gridRowSizes: GridLayoutMixin['gridRowSizes']
+  declare gridColumnSizes: GridLayoutMixin['gridColumnSizes']
+  declare gridAutoTracks: GridLayoutMixin['gridAutoTracks']
+  declare gridItemsPositioning: GridLayoutMixin['gridItemsPositioning']
+  declare reorderRows: GridLayoutMixin['reorderRows']
+  declare reorderColumns: GridLayoutMixin['reorderColumns']
+  declare appendChildAt: (node: FigmaNodeProxy, rowIndex: number, columnIndex: number) => void
+  declare readonly gridRowAnchorIndex: GridChildrenMixin['gridRowAnchorIndex']
+  declare readonly gridColumnAnchorIndex: GridChildrenMixin['gridColumnAnchorIndex']
+  declare gridRowSpan: GridChildrenMixin['gridRowSpan']
+  declare gridColumnSpan: GridChildrenMixin['gridColumnSpan']
+  declare gridChildHorizontalAlign: GridChildrenMixin['gridChildHorizontalAlign']
+  declare gridChildVerticalAlign: GridChildrenMixin['gridChildVerticalAlign']
+  declare setGridChildPosition: GridChildrenMixin['setGridChildPosition']
   declare primaryAxisSizingMode: string
   declare counterAxisSizingMode: string
   declare counterAxisAlignContent: string
@@ -133,6 +158,9 @@ export abstract class FigmaNodeMembers {
   declare arcData: Readonly<ArcData>
   declare booleanOperation: BooleanOperationNode['booleanOperation']
   declare description: string
+  /** On components and component sets alone, as in Figma. */
+  declare readonly key: string
+  declare readonly remote: boolean
   declare readonly instances: FigmaNodeProxy[]
   declare getInstancesAsync: () => Promise<FigmaNodeProxy[]>
   declare readonly defaultVariant: FigmaNodeProxy | null
@@ -145,12 +173,6 @@ export abstract class FigmaNodeMembers {
   declare vectorNetwork: FigmaVectorNetwork
   declare setVectorNetworkAsync: (vectorNetwork: FigmaVectorNetwork) => Promise<void>
   declare handleMirroring: SceneNode['handleMirroring'] | symbol
-  declare getPluginData: PluginDataMethods['getPluginData']
-  declare setPluginData: PluginDataMethods['setPluginData']
-  declare getPluginDataKeys: PluginDataMethods['getPluginDataKeys']
-  declare getSharedPluginData: PluginDataMethods['getSharedPluginData']
-  declare setSharedPluginData: PluginDataMethods['setSharedPluginData']
-  declare getSharedPluginDataKeys: PluginDataMethods['getSharedPluginDataKeys']
   declare readonly explicitVariableModes: VariableNodeMembers['explicitVariableModes']
   declare readonly resolvedVariableModes: VariableNodeMembers['resolvedVariableModes']
   declare setExplicitVariableModeForCollection: VariableNodeMembers['setExplicitVariableModeForCollection']
@@ -166,10 +188,19 @@ export abstract class FigmaNodeMembers {
   declare shapeType: ShapeWithTextType | undefined
   /** On slides alone, as in Figma. */
   declare isSkippedSlide: boolean | undefined
-  declare getSlideTransition: () => SlideTransition
-  declare setSlideTransition: (transition: SlideTransition) => void
+  declare getSlideTransition: () => PluginSlideTransition
+  declare setSlideTransition: (transition: PluginSlideTransition) => void
+  /** Figma Motion's keyframe tracks and the timeline the layer plays in (`MotionNodeMixin`). */
+  declare readonly manualKeyframeTracks: ManualKeyframeTracks
+  declare readonly animations: Animations
+  declare readonly timelines: ReadonlyArray<Timeline>
+  declare applyManualKeyframeTrack: (field: KeyframeField, track: ManualKeyframeTrackInput) => void
+  declare removeManualKeyframeTrack: (field: KeyframeField) => void
+  declare setTimelineDuration: (id: string, duration: number) => void
   /** On pages alone, as in Figma. */
   declare loadAsync: () => Promise<void>
+  /** On pages alone, as in Figma. */
+  declare selection: readonly FigmaNodeProxy[]
   declare resetOverrides: () => void
   declare removeOverrides: () => void
 

@@ -9,6 +9,7 @@ import { useOverlayOpen } from '@open-pencil/vue/lifecycle/overlays'
 import { cloudHandoff } from '@/app/cloud/integration'
 import { useEditorStore } from '@/app/editor/active-store'
 import IconButton from '@/components/ui/button/IconButton.vue'
+import AppNumberInput from '@/components/ui/input/AppNumberInput.vue'
 
 import WorkshopClock from './WorkshopClock.vue'
 import WorkshopMusic from './WorkshopMusic.vue'
@@ -188,8 +189,7 @@ function showPoll() {
             }}</time>
             <strong class="break-words">{{ item.question }}</strong>
             <div v-for="(option, i) in item.choices" :key="i" class="flex justify-between gap-2">
-              <span class="break-all">{{ option }}</span
-              ><strong>{{ item.totals[i] }}</strong>
+              <span class="break-all">{{ option }}</span><strong>{{ item.totals[i] }}</strong>
             </div>
           </article>
         </details>
@@ -214,11 +214,11 @@ function showPoll() {
           </label>
           <label
             >{{ ru ? 'Голосов на человека' : 'Votes per person' }}
-            <input v-model.number="quota" type="number" min="1" max="5" required
+            <AppNumberInput v-model="quota" min="1" max="5" required
           /></label>
           <label
             >{{ ru ? 'Время в секундах' : 'Time in seconds' }}
-            <input v-model.number="seconds" type="number" min="30" max="7200" required
+            <AppNumberInput v-model="seconds" min="30" max="7200" required
           /></label>
           <button class="rounded bg-accent p-2 text-white" :disabled="loading">
             {{ ru ? 'Начать' : 'Start poll' }}

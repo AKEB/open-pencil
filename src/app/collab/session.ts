@@ -58,6 +58,8 @@ export interface RoomSession {
   shareDocument(): void
   /** Whether the room holds a document yet, from any peer. */
   roomHasDocument(): boolean
+  /** Whether every edit the tab makes reaches the room's document; see `CollabRoom`. */
+  followsRoomDocument(): boolean
   /** Follow peers answering this tab's state with theirs; returns the unsubscribe. */
   onLocalLayer?(receive: (id: string) => void): () => void
   onSynced(handler: (peerId: string) => void): () => void
@@ -75,6 +77,10 @@ export interface RoomSession {
   peerForClient(clientId: number): string | undefined
   /** The room's channel for asking whoever saves its document to upload it now. */
   readonly upload: CollabAction
+  /** The room's channel for design tools apps run through this tab, with the relay. */
+  readonly agentTools: CollabAction
+  /** Follow peers joining the room, the relay each time this tab reaches it; returns the unsubscribe. */
+  onPeerJoin(handler: (peerId: string) => void): () => void
   /** Leaves the room and releases its connection, presence, and saved-copy handle. */
   dispose(): void
 }
@@ -197,6 +203,10 @@ export function openRoomSession({
     const cursor = awareness.getLocalState()?.cursor as CursorState | undefined
     if (cursor) awareness.setLocalStateField('cursor', { ...cursor, zoom: viewport.zoom })
   })
+  // The tab's selection, as an agent's change made while the tab is in the back as much as yours.
+  const stopSelectionSync = store.onEditorEvent('selection:changed', (ids) =>
+    awareness.setLocalStateField('selection', ids)
+  )
   const stopAgentSync = publishLocalAgents(store, () => awareness, identity.color)
   const stopAgentPreviews = shareAgentPreviews(store, connection)
   const voice = attachRoomVoice({ awareness, peers, connection })
@@ -249,6 +259,7 @@ export function openRoomSession({
     shareDocument: () => room.shareDocument(),
     roomHasDocument: () => room.roomHasDocument(),
     onLocalLayer: (receive) => watchLocalLayers(room.ydoc, receive),
+    followsRoomDocument: () => room.followsRoomDocument(),
     onSynced: (handler) => connection.onSynced(handler),
     onPeerLeave: (handler) => connection.onPeerLeave(handler),
     onVersionsChanged: (handler) => connection.onVersionsChanged(handler),
@@ -257,6 +268,8 @@ export function openRoomSession({
     clientId: awareness.clientID,
     peerForClient: (clientId) => connection.peerForClient(clientId),
     upload: connection.upload,
+    agentTools: connection.agentTools,
+    onPeerJoin: (handler) => connection.onPeerJoin(handler),
     dispose() {
       if (disposed) return
       disposed = true
@@ -264,6 +277,7 @@ export function openRoomSession({
       connectionTimer.pause()
       stopNameWatch()
       stopZoomWatch()
+      stopSelectionSync()
       stopAgentSync()
       stopAgentPreviews()
       voice.dispose()

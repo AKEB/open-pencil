@@ -21,14 +21,14 @@ import {
 } from './vite/automation'
 import { bootSplashPlugin } from './vite/boot-splash'
 import { buildInfoPlugin } from './vite/build-info'
-import { cloudSitePlugin } from './vite/cloud-site'
+import { browserTestPlugin } from './vite/e2e'
 import { donationDefine } from './vite/funding'
 import { aiIconCollection } from './vite/icons'
 import { inlineScriptPlugin } from './vite/inline-script'
 import { mediaPolicyPlugin } from './vite/media-policy'
-import { metricsBrandPlugin } from './vite/metrics'
 import { profilePlugin } from './vite/mglabs-profile'
-import { chunkFileNames, openPencilPwaPlugin } from './vite/pwa'
+import { buildMode } from './vite/modes'
+import { chunkFileNames } from './vite/pwa'
 import { rawMarkdownPlugin } from './vite/raw-markdown'
 import { createDevServerOptions } from './vite/server'
 import { thirdPartyNoticesPlugin } from './vite/third-party-notices'
@@ -37,22 +37,20 @@ const host = process.env.TAURI_DEV_HOST
 const automationRoute = localAutomationRoute(host)
 
 export default defineConfig(async ({ command, mode }) => {
-  // `--mode cloud` builds what a Cloud server serves on its own address: the editor and the
-  // server's own pages (`cloud.html`).
-  const cloudSite = mode === 'cloud'
-  // `--mode metrics` builds only the metrics dashboard (`metrics.html`) for the feedback Worker,
-  // which serves it under /admin behind Cloudflare Access.
-  const metrics = mode === 'metrics'
+  // What this build makes: the editor, a Cloud server's site, the metrics dashboard, or the MCP
+  // document widget (`vite/modes.ts`).
+  const build = buildMode(mode)
+  const { automation, cloudSite } = build
   const env = loadEnv(mode, __dirname, 'VITE_')
   // `VITE_OPENPENCIL_CLOUD=off` builds the editor without OpenPencil Cloud.
   const cloud = env.VITE_OPENPENCIL_CLOUD !== 'off'
-  // Agents automate the editor's own development server; a Cloud site, built or served, has none.
-  const automation = !metrics && !cloudSite
+  // The development server the browser tests start for `*.dev-server.spec.ts`.
+  const browserTests = command === 'serve' && process.env.OPENPENCIL_BROWSER_TESTS === '1'
   await ensureBrandAssets(['web'])
   const studio = process.env.MGLABS_STUDIO_BUILD
   const cloudOutput =
     studio === 'fixture' ? 'dist-studio-qa' : studio === 'on' ? 'dist-studio' : 'dist-cloud'
-  const outDir = metrics ? 'dist-metrics/admin' : cloudSite ? cloudOutput : 'dist'
+  const outDir = cloudSite ? cloudOutput : build.outDir
   return {
     resolve: {
       alias: createOpenPencilAliases(__dirname, { cloud })
@@ -66,7 +64,7 @@ export default defineConfig(async ({ command, mode }) => {
         env.VITE_OPENPENCIL_OFFICIAL_CLOUD_URL ?? null
       ),
       __OPENPENCIL_LOCAL_AUTOMATION_TOKEN__: JSON.stringify(
-        automation ? localAutomationToken(command) : null
+        automation ? localAutomationToken(command, mode) : null
       ),
       __OPENPENCIL_LOCAL_AUTOMATION_URL__: JSON.stringify(automationRoute.browserURL),
       __OPENPENCIL_LOCAL_AUTOMATION_HTTP_URL__: JSON.stringify(
@@ -77,7 +75,7 @@ export default defineConfig(async ({ command, mode }) => {
     // behind the campaigns, would make the optimizer reload the page mid-test or mid-story.
     optimizeDeps: { include: ['ai/test', 'semver'] },
     plugins: [
-      !metrics && buildInfoPlugin(packageJson.version),
+      mode !== 'metrics' && mode !== 'widget' && buildInfoPlugin(packageJson.version),
       profilePlugin(env, cloudSite, packageJson.version),
       mediaPolicyPlugin(env.VITE_MGLABS_MEDIA_ORIGINS),
       rawMarkdownPlugin(),
@@ -92,20 +90,18 @@ export default defineConfig(async ({ command, mode }) => {
       openPencil({ inject: false }),
       Icons({ compiler: 'vue3', customCollections: { ai: aiIconCollection() } }),
       Components({ resolvers: [IconsResolver({ prefix: 'icon', customCollections: ['ai'] })] }),
-      automation ? openPencilAutomationPlugin(command, host) : undefined,
+      automation ? openPencilAutomationPlugin(command, mode, host) : undefined,
+      // The browser tests' module registry; the e2e build adds it itself (`vite/modes.ts`).
+      browserTests ? browserTestPlugin() : undefined,
       vue(),
-      metrics ? metricsBrandPlugin((outDir) => resolve(outDir, '..')) : openPencilPwaPlugin(),
-      cloudSite ? cloudSitePlugin() : undefined,
+      ...build.plugins(),
       thirdPartyNoticesPlugin(__dirname, resolve(__dirname, outDir))
     ],
     clearScreen: false,
-    // A Cloud server routes its own pages and falls back to the editor itself, so a development
-    // server it takes files from answers only the files it has. Its dependency cache is its own,
-    // so it runs beside the editor's development server in the same checkout.
     appType: cloudSite ? 'mpa' : 'spa',
     cacheDir: cloudSite ? 'node_modules/.vite-cloud' : undefined,
-    publicDir: metrics ? false : 'public',
-    base: metrics ? '/admin/' : '/',
+    publicDir: build.publicDir ? 'public' : false,
+    base: build.base,
     build: {
       // Syntax is lowered to the supported browser baseline; APIs are not polyfilled.
       target: viteBuildTarget(),
@@ -114,19 +110,12 @@ export default defineConfig(async ({ command, mode }) => {
       manifest: true,
       // Official releases upload their maps to PostHog for error reports, then remove them
       // (`tools/release/release-packages/src/sourcemaps/publish.ts`); no chunk links one.
-      sourcemap: !metrics && env.VITE_OPENPENCIL_FEEDBACK === 'on' ? 'hidden' : false,
+      sourcemap: build.sourcemaps && env.VITE_OPENPENCIL_FEEDBACK === 'on' ? 'hidden' : false,
       outDir,
       rolldownOptions: {
-        // The desktop Software Update window is its own page; a Cloud server adds its own
-        // pages beside the editor, and the metrics dashboard builds alone.
-        input: metrics
-          ? { metrics: resolve(__dirname, 'metrics.html') }
-          : cloudSite
-            ? { main: resolve(__dirname, 'index.html'), cloud: resolve(__dirname, 'cloud.html') }
-            : {
-                main: resolve(__dirname, 'index.html'),
-                updater: resolve(__dirname, 'updater.html')
-              },
+        input: Object.fromEntries(
+          Object.entries(build.pages).map(([name, page]) => [name, resolve(__dirname, page)])
+        ),
         output: { chunkFileNames }
       }
     },

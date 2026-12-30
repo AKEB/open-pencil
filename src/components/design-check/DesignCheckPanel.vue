@@ -32,6 +32,8 @@ const {
   visibleSeverities,
   counts,
   groups,
+  showIgnored,
+  ignoredCount,
   emptyState,
   documentNote,
   loading,
@@ -39,7 +41,9 @@ const {
   setGroupOpen,
   clearFilters,
   showMoreRows,
-  hoverRow
+  hoverRow,
+  ignoreRow,
+  openRow
 } = useDesignCheckPanel({ active: () => active, list, initialScope })
 
 const scopeOptions = computed(() => [
@@ -61,7 +65,12 @@ const scopeModel = computed({
     <div :class="styles.toolbar()">
       <SegmentedControl v-model="scopeModel" :label="messages.scope" :options="scopeOptions" />
       <div :class="styles.toolbarRow()">
-        <SeverityFilters v-model="visibleSeverities" :counts="counts" />
+        <SeverityFilters
+          v-model="visibleSeverities"
+          v-model:show-ignored="showIgnored"
+          :counts="counts"
+          :ignored-count="ignoredCount"
+        />
         <DesignCheckRulesMenu />
       </div>
     </div>
@@ -99,9 +108,11 @@ const scopeModel = computed({
         :group="group"
         :open="isGroupOpen(group)"
         @update:open="(open) => setGroupOpen(group.ruleId, open)"
-        @open-row="(row) => void check.openIssue(row.issue)"
+        @open-row="openRow"
         @hover-row="hoverRow"
         @fix="(row) => row.action && check.applyFixes([row.action.request])"
+        @ignore="ignoreRow"
+        @restore="(row) => check.setIgnored([row.target], false)"
         @fix-all="check.applyFixes(group.fixes)"
         @turn-off="turnOffDesignCheckRule(group.ruleId)"
         @show-more="showMoreRows(group.ruleId)"

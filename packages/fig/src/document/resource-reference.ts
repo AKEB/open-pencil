@@ -1,29 +1,65 @@
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 
-/** Exact versioned lookup; explicit unversioned records win, otherwise ambiguous keys reject. */
-export function createResourceResolver(resources: readonly NodeChange[]) {
-  const keys = new Map<string, Map<string, string | undefined>>()
+/** Record identities by key, then by version (`''` for a record without one), first record first. */
+function resourceKeys(resources: readonly NodeChange[]) {
+  const keys = new Map<string, Map<string, string[]>>()
   for (const resource of resources) {
     if (!resource.guid || typeof resource.key !== 'string') continue
-    const versions = keys.get(resource.key) ?? new Map<string, string | undefined>()
+    const versions = keys.get(resource.key) ?? new Map<string, string[]>()
     const version = typeof resource.version === 'string' ? resource.version : ''
+    const ids = versions.get(version) ?? []
     const id = guidToString(resource.guid)
-    if (versions.has(version) && versions.get(version) !== id) {
-      // Keep conflicts unresolved even when another copy appears later in the archive.
-      versions.set(version, undefined)
-      continue
-    }
-    versions.set(version, id)
+    if (!ids.includes(id)) ids.push(id)
+    versions.set(version, ids)
     keys.set(resource.key, versions)
   }
-  return (reference: NodeChange['variableSetID']): string | undefined => {
-    if (reference?.guid) return guidToString(reference.guid)
+  return keys
+}
+
+/**
+ * Exact versioned lookup; explicit unversioned records win, otherwise ambiguous keys reject.
+ * Conflicting records have no implicit winner;
+ * `candidates` lists them all.
+ */
+export function createResourceResolver(resources: readonly NodeChange[]) {
+  const keys = resourceKeys(resources)
+  // Legacy exports duplicate a published variable on paste. The Rust reader and
+  // makeDuplicateResourcesLocal keep the first as the published definition.
+  const variables = new Set(
+    resources.flatMap((record) =>
+      record.type === 'VARIABLE' && record.guid ? [guidToString(record.guid)] : []
+    )
+  )
+  const candidates = (reference: NodeChange['variableSetID']): readonly string[] => {
+    if (reference?.guid) return [guidToString(reference.guid)]
     const asset = reference?.assetRef
-    if (!asset) return undefined
+    if (!asset) return []
     const versions = keys.get(asset.key)
-    if (asset.version) return versions?.get(asset.version)
-    if (versions?.has('')) return versions.get('')
-    return versions?.size === 1 ? versions.values().next().value : undefined
+    if (asset.version) return versions?.get(asset.version) ?? []
+    if (versions?.has('')) return versions.get('') ?? []
+    return versions?.size === 1 ? (versions.values().next().value ?? []) : []
   }
+  return Object.assign(
+    (reference: NodeChange['variableSetID']): string | undefined => {
+      const ids = candidates(reference)
+      return ids.length === 1 || ids.every((id) => variables.has(id)) ? ids[0] : undefined
+    },
+    { candidates }
+  )
+}
+
+/** Finds the record a style, variable set, or component reference names. */
+export type ResourceResolver = ReturnType<typeof createResourceResolver>
+
+/**
+ * Records past the first of a key and version, which Figma never writes: OpenPencil 0.17 saved
+ * one each time a paste brought in a library style or variable the document already had, and
+ * opening such a document makes them its own (`makeDuplicateResourcesLocal` in Core).
+ * Remove in 0.19.
+ */
+export function duplicateResourceIds(resources: readonly NodeChange[]): string[] {
+  return [...resourceKeys(resources).values()].flatMap((versions) =>
+    [...versions.values()].flatMap((ids) => ids.slice(1))
+  )
 }

@@ -71,6 +71,10 @@ const variables = computed(() => {
   void provider.revision?.value
   return provider.filterVariables(searchTerm.value)
 })
+const libraryVariables = computed(() => {
+  void provider.revision?.value
+  return provider.filterLibraryVariables?.(searchTerm.value) ?? []
+})
 const stateAttrs = computed<BindableValueStateAttrs>(() => ({
   'data-unresolved': state.value === 'unresolved' ? '' : undefined,
   'data-unbound': state.value === 'unbound' ? '' : undefined,
@@ -96,6 +100,15 @@ function bind(variableId: string) {
     for (const target of targets.value) provider.bind(target, variableId)
   })
   open.value = false
+}
+
+/**
+ * Brings a library variable in and binds it. Bringing it in is no step of its own: undoing the
+ * binding leaves the library's variable in the file, as a component placed from it leaves its own.
+ */
+function bindLibrary(optionId: string) {
+  const variableId = provider.importLibraryVariable?.(optionId)
+  if (variableId) bind(variableId)
 }
 
 function unbind() {
@@ -135,34 +148,46 @@ function snapshotBindings() {
   }
 }
 
+function detachesBinding(
+  source: BindingMutationSource,
+  startedUnbound: boolean,
+  startedMixed: boolean
+) {
+  return (
+    source !== 'geometry' &&
+    interactionPolicy !== 'edit-variable' &&
+    (startedMixed || (!startedUnbound && interactionPolicy === 'detach-on-edit'))
+  )
+}
+
+/** Whether the bound value itself may be edited; `geometry` beside it leaves the binding alone. */
+function valueEditable(): boolean {
+  if (state.value === 'unresolved') return false
+  if (state.value === 'unbound' || state.value === 'mixed') return true
+  if (policy.value === 'readonly-when-bound') return false
+  return policy.value !== 'edit-variable' || provider.prepareEdit !== undefined
+}
+
 function beginMutation(source: BindingMutationSource): boolean {
   if (retainedActivity?.value === false) return false
   if (interactionActive) return true
-  if (state.value === 'unresolved') return false
+  const editsValue = source !== 'geometry'
+  if (editsValue && !valueEditable()) return false
   const startedUnbound = state.value === 'unbound'
   const startedMixed = state.value === 'mixed'
-  const startedBound = !startedUnbound && !startedMixed
-  if (startedBound) {
-    if (policy.value === 'readonly-when-bound') return false
-    if (policy.value === 'edit-variable' && !provider.prepareEdit) return false
-  }
 
   interactionPolicy = policy.value
   valueEdits = []
-  if (interactionPolicy === 'edit-variable' && !startedUnbound) {
+  if (editsValue && interactionPolicy === 'edit-variable' && !startedUnbound) {
     const edits = prepareBindingEdits(provider, targets.value)
     if (!edits) return false
     valueEdits = edits
   }
   interactionActive = true
-  void source
   if (!startedUnbound) snapshotBindings()
   if (supportsInteractionBatch) beginProviderBatch(batchLabel)
 
-  if (
-    interactionPolicy !== 'edit-variable' &&
-    (startedMixed || (!startedUnbound && interactionPolicy === 'detach-on-edit'))
-  ) {
+  if (detachesBinding(source, startedUnbound, startedMixed)) {
     detachedForInteraction = true
     for (const target of targets.value) provider.unbind(target)
   }
@@ -206,6 +231,7 @@ function cancelMutation() {
 
 const actions: BindableValueActions<V> = {
   bind,
+  bindLibrary,
   unbind,
   create,
   openPicker,
@@ -227,6 +253,7 @@ const slotProps = computed<BindableValueSlotProps<V>>(() => ({
   open: open.value,
   searchTerm: searchTerm.value,
   variables: variables.value,
+  libraryVariables: libraryVariables.value,
   stateAttrs: stateAttrs.value,
   actions
 }))
@@ -242,6 +269,7 @@ const context: BindableValueContext<V> = {
   open,
   searchTerm,
   variables,
+  libraryVariables,
   stateAttrs,
   slotProps,
   actions

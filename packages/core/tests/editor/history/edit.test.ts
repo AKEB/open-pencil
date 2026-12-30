@@ -113,7 +113,7 @@ describe('recordEdit', () => {
     expect(seen).toEqual([
       ['record', 'Move'],
       ['join', 'Move'],
-      ['undo', undefined]
+      ['undo', 'Move']
     ])
   })
 
@@ -368,6 +368,22 @@ describe('recordEditAsync', () => {
     expect(editor.graph.getNode(note.id)).toMatchObject({ parentId: pageId, x: 110, y: 70 })
     expect(editor.undo.undo()).toBe('Add note')
     expect(editor.graph.getNode(note.id)).toBeUndefined()
+  })
+
+  test('undoing it keeps the order of layers someone else put into frames it nested', () => {
+    const { editor, pageId } = setup()
+    const { graph } = editor
+    const frames = editor.recordEdit({ label: 'Frames' }, () => {
+      const outer = graph.createNode('FRAME', pageId).id
+      return { outer, inner: graph.createNode('FRAME', outer).id }
+    })
+    const inFront = graph.createNode('RECTANGLE', frames.outer).id
+    const inside = graph.createNode('RECTANGLE', frames.inner).id
+    const behind = graph.createNode('RECTANGLE', frames.outer).id
+    graph.insertChildAt(behind, frames.outer, 0)
+
+    editor.undoAction()
+    expect(graph.getNode(pageId)?.childIds.slice(-3)).toEqual([behind, inside, inFront])
   })
 
   test(

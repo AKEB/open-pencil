@@ -5,7 +5,11 @@ import { getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
 import { imageDataURL } from '@open-pencil/scene-graph/images'
 import TransformMatrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
 import { clipsChildren } from '@open-pencil/scene-graph/node-defaults'
+import { isDrawnPaint } from '@open-pencil/scene-graph/paints'
+import { slideSettings } from '@open-pencil/scene-graph/slides'
 import { lineHeightPixels, styleRunPieces, textLengthPixels } from '@open-pencil/scene-graph/text'
+
+import { shownTextSlicer } from '#core/text/case'
 
 import {
   hasUnsupportedTransform,
@@ -18,7 +22,6 @@ import {
 } from './geometry'
 import { makeIsolatedRasterize } from './rasterize'
 import {
-  applyTextCase,
   effectiveRadius,
   firstVisibleFill,
   firstVisibleStroke,
@@ -121,7 +124,6 @@ export async function renderNodesToPPTX(
     const offsetX = (slideW - contentWidth) / 2
     const offsetY = (slideH - contentHeight) / 2
     const slide = pptx.addSlide()
-    if (options.includeSpeakerNotes && root.slide?.notes) slide.addNotes(root.slide.notes)
     const ctx: ExportCtx = {
       slide,
       graph,
@@ -135,6 +137,11 @@ export async function renderNodesToPPTX(
       fallbackScale: options.fallbackScale ?? 2,
       stats
     }
+
+    // Only a presenter copy may include private notes.
+    const settings = exportSlideSettings(root)
+    if (options.includeSpeakerNotes === true && settings?.notes) slide.addNotes(settings.notes)
+    if (settings?.skipped) slide.hidden = true
 
     if (root.type !== 'FRAME' && root.type !== 'SLIDE') {
       // Non-frame root: export as a single image on its own slide.
@@ -216,7 +223,7 @@ async function addSlideFramePaint(ctx: ExportCtx, root: SceneNode): Promise<void
   const bg = firstVisibleFill(root)
   const plainBackground =
     ctx.contentFillsSlide &&
-    !root.strokes.some((s) => s.visible) &&
+    !root.strokes.some(isDrawnPaint) &&
     !root.effects.some((e) => e.visible && e.type === 'INNER_SHADOW') &&
     effectiveRadius(root) === 0
   if (bg?.type === 'SOLID' && plainBackground) {
@@ -250,11 +257,17 @@ function rootRasterReason(root: SceneNode): string | null {
   // visible — rasterizing the whole slide for it would only cost editability.
   if (root.effects.some((e) => e.visible && e.type !== 'DROP_SHADOW' && e.type !== 'INNER_SHADOW'))
     return 'blur effect'
-  const shadowReason = getShadowFallbackReason(root)
+  // A deck's slide wears its shadows only to stand out in the grid, so they are not its paint.
+  const shadowReason = root.type === 'SLIDE' ? null : getShadowFallbackReason(root)
   if (shadowReason) return shadowReason
   if (hasAsymmetricCorners(root)) return 'asymmetric corners'
-  if (root.strokes.filter((stroke) => stroke.visible).length > 1) return 'multiple strokes'
-  const fills = root.fills.filter((f) => f.visible)
+  if (root.strokes.filter(isDrawnPaint).length > 1) {
+    return 'multiple strokes'
+  }
+  if (drawsNonSolidStroke(root)) {
+    return 'non-solid stroke'
+  }
+  const fills = root.fills.filter(isDrawnPaint)
   if (fills.length > 1) return 'multiple fills'
   if (fills[0] && fills[0].type !== 'SOLID') return 'non-solid frame background'
   return null
@@ -291,7 +304,9 @@ function getCommonFallbackReason(ctx: ExportCtx, node: SceneNode): string | null
   const shadowReason = getShadowFallbackReason(node)
   if (shadowReason) return shadowReason
   if (hasAsymmetricCorners(node)) return 'asymmetric corners'
-  if (node.strokes.filter((stroke) => stroke.visible).length > 1) return 'multiple strokes'
+  if (node.strokes.filter(isDrawnPaint).length > 1) {
+    return 'multiple strokes'
+  }
   if (node.childIds.some((id) => graph.getNode(id)?.isMask)) return 'contains mask'
   if (clipsOverflowingContent(graph, node)) return 'clipped content'
   if (isVectorOnlyContainer(graph, node)) return 'vector graphics'
@@ -299,12 +314,14 @@ function getCommonFallbackReason(ctx: ExportCtx, node: SceneNode): string | null
 }
 
 function getTextFallbackReason(node: SceneNode): string | null {
-  const fills = node.fills.filter((fill) => fill.visible)
+  const fills = node.fills.filter(isDrawnPaint)
   if (fills.length > 1) return 'multiple text fills'
   if (fills[0] && fills[0].type !== 'SOLID') return 'non-solid text fill'
-  if (node.strokes.some((stroke) => stroke.visible)) return 'text stroke'
+  if (node.strokes.some(isDrawnPaint)) {
+    return 'text stroke'
+  }
   for (const run of node.styleRuns) {
-    const runFills = run.style.fills?.filter((fill) => fill.visible) ?? []
+    const runFills = run.style.fills?.filter(isDrawnPaint) ?? []
     if (runFills.length > 1 || runFills.some((fill) => fill.type !== 'SOLID')) {
       return 'unsupported text run fill'
     }
@@ -312,10 +329,17 @@ function getTextFallbackReason(node: SceneNode): string | null {
   return null
 }
 
+function drawsNonSolidStroke(node: SceneNode): boolean {
+  return node.strokes.some((stroke) => isDrawnPaint(stroke) && stroke.type !== 'SOLID')
+}
+
 function getShapeFallbackReason(node: SceneNode): string | null {
-  const visibleFills = node.fills.filter((fill) => fill.visible)
+  const visibleFills = node.fills.filter(isDrawnPaint)
   if (visibleFills.some((fill) => fill.type.startsWith('GRADIENT'))) return 'gradient fill'
   if (visibleFills.length > 1) return 'multiple fills'
+  if (drawsNonSolidStroke(node)) {
+    return 'non-solid stroke'
+  }
   // Image-fill leaves become native pictures at the call site; containers
   // with an image background fall back so children stay aligned.
   if (visibleFills.some((fill) => fill.type === 'IMAGE') && node.childIds.length > 0) {
@@ -464,27 +488,27 @@ function addEditableText(ctx: ExportCtx, node: SceneNode, opacity: number): void
 
 /** Merges styleRuns with base style into PPT text runs (keeps partial styling editable). */
 function buildTextRuns(ctx: ExportCtx, node: SceneNode, opacity: number): PptxGenJS.TextProps[] {
-  const text = applyTextCase(node.text, node.textCase)
-
-  const pieces = styleRunPieces(node.styleRuns, text.length)
+  const pieces = styleRunPieces(node.styleRuns, node.text.length)
+  const shownSlice = shownTextSlicer(node)
   const segs = pieces.length > 0 ? pieces : [{ start: 0, end: 0, style: null }]
 
   const baseFill = firstVisibleFill(node)
   return segs.map((seg) => {
     const s = seg.style ?? {}
-    const fill = s.fills?.find((f) => f.visible && f.type === 'SOLID') ?? baseFill
+    // A run's own fills replace the layer's: one whose fills draw nothing draws nothing.
+    const fill = s.fills ? (s.fills.find(isDrawnPaint) ?? null) : baseFill
     const fontSize = s.fontSize ?? node.fontSize
     const weight = s.fontWeight ?? node.fontWeight
     const deco = s.textDecoration ?? node.textDecoration
     return {
-      text: text.slice(seg.start, seg.end),
+      text: shownSlice(seg.start, seg.end),
       options: {
         fontFace: s.fontFamily ?? node.fontFamily,
         fontSize: round2(pt(ctx, fontSize)),
         bold: weight >= 600,
         italic: s.italic ?? node.italic,
         color: fill ? hex(fill.color) : '000000',
-        transparency: transparency(opacity * (fill ? fill.opacity * fill.color.a : 1)),
+        transparency: fill ? transparency(opacity * fill.opacity * fill.color.a) : 100,
         charSpacing: charSpacingPt(
           ctx,
           textLengthPixels(s.letterSpacing ?? node.letterSpacing, fontSize)
@@ -574,4 +598,8 @@ function addSolidShadowShape(
         }
       : {})
   })
+}
+
+function exportSlideSettings(root: SceneNode) {
+  return root.slide ?? slideSettings(root)
 }

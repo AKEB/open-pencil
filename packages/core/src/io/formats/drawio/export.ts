@@ -1,4 +1,5 @@
 import { escapeText } from 'entities'
+import { pick } from 'es-toolkit/object'
 import { fromUint8Array } from 'js-base64'
 
 import type {
@@ -12,10 +13,12 @@ import type {
 import type { ConnectorEndpoint, SceneGraph, SceneNode, StrokeCap } from '@open-pencil/scene-graph'
 import { colorToHex } from '@open-pencil/scene-graph/color'
 import {
+  connectorEndIds,
   connectorRoute,
   connectorRouteEnds,
   connectorSublayers,
-  curveMidpoint
+  curveMidpoint,
+  resolvedEnd
 } from '@open-pencil/scene-graph/connectors'
 import { getParentWorldMatrix, getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
 import {
@@ -24,11 +27,14 @@ import {
   stickySublayers
 } from '@open-pencil/scene-graph/generated'
 import Matrix from '@open-pencil/scene-graph/matrix'
+import { isDrawnPaint } from '@open-pencil/scene-graph/paints'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 import { styleRunPieces } from '@open-pencil/scene-graph/text'
 
 import { computeContentBounds } from '#core/io/formats/raster'
 import { renderNodesToSVG, type ExportEffectWarning } from '#core/io/formats/svg'
+import type { SVGBooleanOutlines } from '#core/io/formats/svg/boolean/outline'
+import type { SVGTextStrokes } from '#core/io/formats/svg/strokes'
 
 import { droppedEffectWarnings } from './effects'
 import { DEFAULT_FONT_FAMILY } from './paint'
@@ -48,7 +54,7 @@ function style(names: string[], values: Record<string, string | undefined>): Dra
 
 /** A layer's first visible solid fill, or the first stop of a gradient, as draw.io's colour. */
 function fillColor(node: SceneNode): string {
-  const fill = node.fills.find((paint) => paint.visible)
+  const fill = node.fills.find(isDrawnPaint)
   if (!fill) return 'none'
   if (fill.type === 'SOLID') return colorToHex(fill.color)
   const stop = fill.gradientStops?.at(0)
@@ -57,7 +63,7 @@ function fillColor(node: SceneNode): string {
 
 /** A layer's fill, outline, dash, and opacity as style pairs. */
 function paintValues(node: SceneNode): Record<string, string | undefined> {
-  const stroke = node.strokes.find((paint) => paint.visible)
+  const stroke = node.strokes.find(isDrawnPaint)
   const weight = stroke?.weight ?? node.strokeWeight
   const dash = stroke?.dashPattern ?? node.dashPattern
   return {
@@ -129,7 +135,7 @@ function labelHTML(text: SceneNode): string {
 
 /** A connector line's colour, width, and dash as an edge's style pairs. */
 function lineValues(line: SceneNode): Record<string, string | undefined> {
-  const stroke = line.strokes.find((paint) => paint.visible)
+  const stroke = line.strokes.find(isDrawnPaint)
   const weight = stroke?.weight ?? 1
   const dash = stroke?.dashPattern ?? []
   return {
@@ -173,7 +179,7 @@ class PageWriter {
   constructor(
     private readonly graph: SceneGraph,
     private readonly pageId: string,
-    private readonly onWarning?: (warning: ExportEffectWarning) => void
+    private readonly options: DrawIOExportOptions
   ) {}
 
   private idOf(nodeId: string): string {
@@ -280,7 +286,7 @@ class PageWriter {
 
   private layer(node: SceneNode, parent: string) {
     for (const warning of droppedEffectWarnings(this.graph, this.pageId, node)) {
-      this.onWarning?.(warning)
+      this.options.onWarning?.(warning)
     }
     const placement = this.place(node, parent)
     const { geometry } = placement
@@ -413,7 +419,12 @@ class PageWriter {
 
   /** A layer draw.io has no cell for, drawn as the SVG image it exports as, where it covers. */
   private picture(node: SceneNode, parent: string) {
-    const svg = renderNodesToSVG(this.graph, this.pageId, [node.id], { onWarning: this.onWarning })
+    const svg = renderNodesToSVG(
+      this.graph,
+      this.pageId,
+      [node.id],
+      pick(this.options, ['onWarning', 'booleanOutlines', 'textStrokes'])
+    )
     if (!svg) return
     const data = fromUint8Array(new TextEncoder().encode(svg))
     this.push(node, parent, {
@@ -426,9 +437,11 @@ class PageWriter {
   }
 
   private end(
-    endpoint: ConnectorEndpoint | null,
+    connector: SceneNode,
+    connected: ConnectorEndpoint | null,
     prefix: 'exit' | 'entry'
   ): Record<string, string> {
+    const endpoint = resolvedEnd(this.graph, connector, connected)
     const node = endpoint?.nodeId ? this.graph.getNode(endpoint.nodeId) : undefined
     if (!endpoint || !node) return {}
     const side = SIDE_POINTS[endpoint.magnet]
@@ -475,8 +488,7 @@ class PageWriter {
     // A connector without its line and label is not one draw.io could draw.
     const parts = connectorSublayers(this.graph, node)
     if (!parts) return
-    const startId = node.connectorStart?.nodeId
-    const endId = node.connectorEnd?.nodeId
+    const [startId, endId] = connectorEndIds(this.graph, node)
     const lineType = node.connectorLineType
     this.push(node, parent, {
       kind: 'edge',
@@ -489,8 +501,8 @@ class PageWriter {
         startArrow: ARROWS[node.connectorStartCap],
         endArrow: ARROWS[node.connectorEndCap],
         ...lineValues(parts.line),
-        ...this.end(node.connectorStart, 'exit'),
-        ...this.end(node.connectorEnd, 'entry'),
+        ...this.end(node, node.connectorStart, 'exit'),
+        ...this.end(node, node.connectorEnd, 'entry'),
         ...fontValues(parts.label)
       }),
       geometry: this.edgeGeometry(node, parent),
@@ -519,11 +531,11 @@ class PageWriter {
 function pageOf(
   graph: SceneGraph,
   pageId: string,
-  nodeIds?: readonly string[],
-  onWarning?: (warning: ExportEffectWarning) => void
+  nodeIds: readonly string[] | undefined,
+  options: DrawIOExportOptions
 ): DrawIOPage {
   const page = graph.getNode(pageId)
-  const writer = new PageWriter(graph, pageId, onWarning)
+  const writer = new PageWriter(graph, pageId, options)
   writer.write(nodeIds ?? page?.childIds ?? [])
   return {
     id: pageId,
@@ -546,6 +558,10 @@ export interface DrawIOExportOptions {
    * cannot draw of one drawn as an SVG image.
    */
   onWarning?: (warning: ExportEffectWarning) => void
+  /** Boolean operations drawn as SVG images as the canvas combines them, else from saved geometry. */
+  booleanOutlines?: SVGBooleanOutlines
+  /** Text strokes in those images where the canvas draws them, else from saved geometry. */
+  textStrokes?: SVGTextStrokes
 }
 
 /**
@@ -557,11 +573,11 @@ export interface DrawIOExportOptions {
 export function sceneGraphToDrawIO(
   graph: SceneGraph,
   target: DrawIOExportTarget,
-  { onWarning }: DrawIOExportOptions = {}
+  options: DrawIOExportOptions = {}
 ): DrawIOFile {
   const pages =
     'pageIds' in target
-      ? target.pageIds.map((pageId) => pageOf(graph, pageId, undefined, onWarning))
-      : [pageOf(graph, target.pageId, target.nodeIds, onWarning)]
+      ? target.pageIds.map((pageId) => pageOf(graph, pageId, undefined, options))
+      : [pageOf(graph, target.pageId, target.nodeIds, options)]
   return { pages, unreadable: [] }
 }

@@ -1,7 +1,9 @@
-import type { Editor } from '@open-pencil/core'
+import { stagedSlide, type Editor } from '@open-pencil/core'
 import {
   hitTestIssueMarkers,
   hitTestStatusLabels,
+  hitTestTitleButtons,
+  hitTestTitleRows,
   type SkiaRenderer
 } from '@open-pencil/core/canvas'
 
@@ -21,7 +23,11 @@ export function createRulerVisibility(options?: RulerVisibilityOptions) {
 }
 
 export function createCanvasHitTests(editor: Editor, getRenderer: () => SkiaRenderer | null) {
+  // A slide on the stage hides every label around it, so none takes a click.
+  const onStage = () => stagedSlide(editor.graph, editor.state) !== null
+
   function hitTestSectionTitle(canvasX: number, canvasY: number) {
+    if (onStage()) return null
     return (
       getRenderer()?.hitTestSectionTitle(
         editor.graph,
@@ -33,6 +39,7 @@ export function createCanvasHitTests(editor: Editor, getRenderer: () => SkiaRend
   }
 
   function hitTestComponentLabel(canvasX: number, canvasY: number) {
+    if (onStage()) return null
     return (
       getRenderer()?.hitTestComponentLabel(
         editor.graph,
@@ -44,6 +51,7 @@ export function createCanvasHitTests(editor: Editor, getRenderer: () => SkiaRend
   }
 
   function hitTestFrameTitle(canvasX: number, canvasY: number) {
+    if (onStage()) return null
     return (
       getRenderer()?.hitTestFrameTitle(
         editor.graph,
@@ -66,7 +74,21 @@ export function createCanvasHitTests(editor: Editor, getRenderer: () => SkiaRend
     return renderer ? hitTestStatusLabels(renderer.statusLabels, screenX, screenY) : null
   }
 
+  /** Title button under a point in canvas-element CSS pixels, from the last drawn frame. */
+  function hitTestTitleButton(screenX: number, screenY: number) {
+    const renderer = getRenderer()
+    return renderer ? hitTestTitleButtons(renderer.titleHits.buttons, screenX, screenY) : null
+  }
+
+  /** Title row whose buttons show on hover, under a point in canvas-element CSS pixels. */
+  function hitTestTitleRow(screenX: number, screenY: number) {
+    const renderer = getRenderer()
+    return renderer ? hitTestTitleRows(renderer.titleHits.rows, screenX, screenY) : null
+  }
+
   return {
+    hitTestTitleButton,
+    hitTestTitleRow,
     hitTestSectionTitle,
     hitTestComponentLabel,
     hitTestFrameTitle,

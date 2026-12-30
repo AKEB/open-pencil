@@ -8,6 +8,7 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { clips, composition, clipLayers, placeClip } from '@/app/editor/handoff/composition'
 import type { MotionKey } from '@/app/editor/handoff/timeline'
 import { png } from '@/app/editor/handoff/versions'
+import AppNumberInput from '@/components/ui/input/AppNumberInput.vue'
 const { id, ru, draft } = defineProps<{ id: string; ru: boolean; draft: MotionKey[] }>()
 const emit = defineEmits<{ load: [keys: MotionKey[]] }>()
 const store = useEditorStore()
@@ -111,7 +112,7 @@ async function preview(play: boolean) {
       </select>
       <label
         >{{ ru ? 'Начало в мс' : 'Start in ms'
-        }}<input v-model.number="start" type="number" min="0" max="30000" class="w-full border"
+        }}<AppNumberInput v-model="start" min="0" max="30000" class="w-full border"
       /></label>
       <button :disabled="!draft.length" @click="save(draft)">
         {{ ru ? 'Применить текущие ключи' : 'Use current keys' }}

@@ -49,7 +49,7 @@ test('refresh replays a parked deletion once and reconciles only the confirmed f
   const [remote] = await Promise.all([run(), run()])
   expect(calls).toEqual([[doc.id, doc.revision, new Date(job.createdAt).toISOString()]])
   expect(await queue.list()).toEqual([other])
-  expect(reconcileStorageDocuments(local, remote).localIdsToPurge).toEqual([doc.id])
+  expect(reconcileStorageDocuments(local, remote, new Set()).localIdsToPurge).toEqual([doc.id])
 })
 
 test('skips changed, restored and missing files and keeps a refused retry parked', async () => {

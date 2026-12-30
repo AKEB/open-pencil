@@ -1,4 +1,4 @@
-import { defaultRelayURL, RELAY_PATH } from '#cloud/contract'
+import { AGENT_PAIRING_RELAY_PATH, defaultRelayURL, RELAY_PATH } from '#cloud/contract'
 import { createPostgresCloudDatabase } from '#cloud/runtime/postgres/database'
 import { createS3ObjectStore } from '#cloud/runtime/s3/objects'
 import { createCloudServer } from '#cloud/runtime/site/server'
@@ -12,6 +12,7 @@ import {
   createConfiguredCloudPolicy,
   createInvitationOutbox,
   createTransactionalEmailService,
+  createWebhookDeliveries,
   reportCloudError,
   runCleanup,
   type CloudErrorReporter,
@@ -20,6 +21,7 @@ import {
 } from '#cloud/server'
 import { Hono } from 'hono'
 
+import { fetchClientMetadataOnCloudflare } from './client-metadata'
 import { createCloudflareEmailTransport } from './email'
 import {
   cloudflareCloudSetup,
@@ -28,8 +30,16 @@ import {
 } from './environment'
 import { cloudflareRayId } from './logging'
 import { inMaintenance, maintenanceResponse } from './maintenance'
-import { createCloudflareRelayObject, relayFor, relayRoute } from './relay'
+import {
+  createCloudflareRelayObject,
+  pairingFor,
+  pairingRoute,
+  relayFor,
+  relayRoute
+} from './relay'
+import { finishAfterResponse } from './response'
 import { assetSiteFiles } from './site'
+import { createCloudflareWebhookTransport } from './webhooks'
 import { provideXMLParser } from './xml'
 
 function emailTransport({ config }: PreparedCloudflareCloud, env: CloudflareCloudEnvironment) {
@@ -50,6 +60,12 @@ function keptAlive(
     return reported
   }
 }
+
+/**
+ * How many webhooks a request sends once it is done: each may take a slow receiver's whole
+ * deadline, and `waitUntil` gives the Worker only so long after the response.
+ */
+const AFTER_REQUEST_WEBHOOKS = 5
 
 /**
  * What one request or cron run needs. Workers can't share connections between requests, so each
@@ -99,6 +115,17 @@ function cloudServices(
       leaseDurationMs: config.emailLeaseDurationMs,
       maximumAttempts: config.emailMaximumAttempts
     })
+  // Webhooks a request queued go out once it is done, as its email does; the cron sends the rest.
+  let webhooksQueued = false
+  const webhooks = createWebhookDeliveries(database, config, {
+    transport: createCloudflareWebhookTransport({
+      allowPrivateAddresses: config.webhookAllowPrivateAddresses
+    }),
+    policy: createConfiguredCloudPolicy(config, database),
+    email: transport ? email : undefined
+  })
+  const deliverWebhooks = (batchSize = config.webhookBatchSize) =>
+    webhooks.deliverPending({ batchSize, leaseDurationMs: config.webhookLeaseDurationMs })
   return {
     config,
     database,
@@ -107,20 +134,31 @@ function cloudServices(
     transport,
     runInBackground,
     deliver,
+    deliverWebhooks,
+    onWebhookQueued: () => {
+      webhooksQueued = true
+    },
     reporter,
     /** Sends what the request queued and closes the database after everything it started. */
     finish() {
       context.waitUntil(
         Promise.allSettled(background)
+          // Email first, as sign-in links wait on it; then a few of the webhooks the request
+          // queued, which `waitUntil` has time for, leaving the rest to the cron.
           .then(() => (enqueued && transport ? deliver() : undefined))
           .catch((error: unknown) => reportError('Sending email failed', error, 'email'))
+          .then(() => (webhooksQueued ? deliverWebhooks(AFTER_REQUEST_WEBHOOKS) : undefined))
+          .catch((error: unknown) => reportError('Sending webhooks failed', error, 'webhooks'))
           .then(() => database.destroy())
       )
     }
   }
 }
 
-/** Cleanup, and email that failed to send after its request or that a full batch left behind. */
+/**
+ * Cleanup, email that failed to send after its request or that a full batch left behind, and
+ * webhooks due now, such as a document's changes after their window or a retry.
+ */
 async function runScheduled(
   prepared: PreparedCloudflareCloud,
   env: CloudflareCloudEnvironment,
@@ -143,7 +181,16 @@ async function runScheduled(
         cleanupPassOptions(config)
       )
     }
-    if (services.transport) await services.deliver()
+    try {
+      // Before the webhooks, whose receivers may be slow; a notice they queue goes out at the end.
+      if (services.transport) await services.deliver()
+    } finally {
+      await services.deliverWebhooks().catch((error: unknown) =>
+        reportCloudError(services.reporter, 'Sending webhooks failed', error, {
+          source: 'webhooks'
+        })
+      )
+    }
   } finally {
     services.finish()
   }
@@ -176,14 +223,20 @@ export function createCloudflareCloud(
     .onError((error, c) => cloudErrorHandler(keptAlive(reporter(), c.executionCtx))(error, c))
     .use('*', cloudRequestId(cloudflareRayId))
     .get(RELAY_PATH, relayRoute(relayJurisdiction))
+    .get(
+      AGENT_PAIRING_RELAY_PATH,
+      pairingRoute(async (env) => (await prepare(env)).config.agentPairing, relayJurisdiction)
+    )
     .all('*', async (c) => {
       const prepared = await prepare(c.env)
       const services = cloudServices(prepared, c.env, c.executionCtx)
       const { config, database, email, transport, runInBackground } = services
+      let response: Response
       try {
         const { auth, enrollment } = createCloudAuthenticationRuntime(config, database, email, {
           runInBackground,
-          validateSchema: false
+          validateSchema: false,
+          fetchClientMetadata: fetchClientMetadataOnCloudflare
         })
         const app = createCloudApp({
           config,
@@ -203,11 +256,19 @@ export function createCloudflareCloud(
             runInBackground(relay(c.env, documentId).announceVersions(documentId)),
           onDocumentCommentsChanged: (documentId, threadId) =>
             runInBackground(relay(c.env, documentId).announceComments(documentId, threadId)),
+          callDocumentTool: (documentId, userId, call) =>
+            relay(c.env, documentId).callTool(documentId, userId, call),
+          callPairedTool: config.agentPairing
+            ? (pairing, call) =>
+                pairingFor(c.env, pairing, relayJurisdiction).callPairedTool(pairing, call)
+            : undefined,
           runInBackground,
+          onWebhookQueued: services.onWebhookQueued,
+          webhookIPAddresses: false,
           reportError: services.reporter,
           forwardedRequestId: cloudflareRayId
         })
-        return await createCloudServer(app, {
+        response = await createCloudServer(app, {
           site: assetSiteFiles(c.env.ASSETS),
           indexingPolicy: config.indexingPolicy,
           publicURL: config.publicURL,
@@ -216,9 +277,11 @@ export function createCloudflareCloud(
             : undefined,
           reportError: services.reporter
         }).fetch(c.req.raw)
-      } finally {
+      } catch (error) {
         services.finish()
+        throw error
       }
+      return finishAfterResponse(response, () => services.finish())
     })
 
   const worker: ExportedHandler<CloudflareCloudEnvironment> = {

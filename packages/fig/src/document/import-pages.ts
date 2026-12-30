@@ -25,7 +25,7 @@ import {
   type ZipEntry
 } from '../zip/directory'
 import { zipStream, type ZipStreamEntry } from '../zip/stream'
-import { collectSceneDependencies } from './dependency-closure'
+import { collectSceneDependencies, createSceneDocument } from './dependency-closure'
 import { RECORD_HEADER_FIELDS } from './read'
 
 async function directory(reader: FigRangeReader) {
@@ -86,7 +86,12 @@ export async function inspectFigImport(reader: FigRangeReader) {
     const resources = headers.flatMap((h) =>
       h.type === 'VARIABLE' || h.type === 'VARIABLE_SET' ? (idOf(h) ?? []) : []
     )
-    const closure = collectSceneDependencies(headers, ids, index, whole, resources)
+    const closure = collectSceneDependencies(
+      createSceneDocument(headers, index),
+      ids,
+      whole,
+      resources
+    )
     if (closure.missingIds.size) throw new Error('Missing FIG dependencies')
     const changes: NodeChange[] = []
     const original = Array.isArray(message.blobs) ? message.blobs : []

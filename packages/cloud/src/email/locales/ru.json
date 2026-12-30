@@ -144,11 +144,12 @@
   "openComment": "Открыть комментарий",
   "commentSettings": "Эти письма приходят по вашим настройкам уведомлений. Изменить их можно в {link}.",
   "commentSettingsLink": "настройках аккаунта",
-  "waitlistSubject": "Подтвердите место в листе ожидания OpenPencil Cloud",
-  "waitlistHeading": "Подтвердите почту",
-  "waitlistPreview": "Один клик — и вы в листе ожидания OpenPencil Cloud.",
-  "waitlist": "Спасибо за интерес к OpenPencil Cloud. Подтвердите этот адрес, чтобы попасть в лист ожидания, — мы напишем один раз, когда OpenPencil Cloud будет готов для вас.",
-  "waitlistAction": "Встать в лист ожидания",
-  "waitlistNote": "Не записывались? Просто проигнорируйте это письмо — адрес удалится через семь дней. Или {link}.",
-  "waitlistLeave": "удалите его сейчас"
+  "webhookPausedSubject": "Вебхук в {workspace} приостановлен",
+  "webhookPausedHeading": "Вебхук приостановлен",
+  "webhookPausedPreview": "OpenPencil перестал отправлять события на {url}.",
+  "webhookPaused": "OpenPencil приостановил вебхук в рабочем пространстве «{workspace}», который отправляет события на {url}.",
+  "webhookPausedFailing": "Доставка на него не удавалась три дня подряд.",
+  "webhookPausedGone": "Адрес ответил, что его больше нет, и попросил больше не присылать запросы.",
+  "webhookPausedResume": "Ему ничего не будет отправляться, пока администратор не включит его снова в настройках вебхуков рабочего пространства в OpenPencil.",
+  "webhookPausedAction": "Открыть OpenPencil"
 }

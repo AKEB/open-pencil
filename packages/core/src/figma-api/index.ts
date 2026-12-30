@@ -1,4 +1,10 @@
-import type { Image, PageNode, UtilAPI } from '@figma/plugin-typings/plugin-api-standalone'
+import type {
+  Image,
+  MotionAPI,
+  PageNode,
+  UtilAPI
+} from '@figma/plugin-typings/plugin-api-standalone'
+import { noop } from 'es-toolkit'
 import { fromUint8Array, isValid, toUint8Array } from 'js-base64'
 
 import type { SceneGraph, SceneNode as CoreSceneNode } from '@open-pencil/scene-graph'
@@ -11,6 +17,7 @@ import {
   invalidateBooleanAncestors,
   rendererInvalidationForChanges
 } from '#core/editor/graph-events'
+import { commitScriptUndo, undoScript } from '#core/editor/history/script'
 import { defaultIcons, type IconProvider } from '#core/icons'
 import type { RasterCodec } from '#core/io/formats/raster'
 import { fontManager } from '#core/text/font/manager'
@@ -21,6 +28,7 @@ import type { FigmaFontNameInput } from './fonts/names'
 import { variationAxisTags } from './fonts/variations'
 import { bindGraph } from './graph'
 import * as images from './images'
+import { figmaMotion } from './motion/styles'
 import { startPendingLayout } from './pending-layout'
 import { flushPendingComponentSync, startPendingComponentSync } from './pending-sync'
 import {
@@ -33,6 +41,7 @@ import {
   type FigmaFont,
   type NodeProxyHost
 } from './proxy'
+import { importShaderById, listAvailableShaders, type FigmaShader } from './shaders'
 import { FigmaStructureMethods, nodeIdOf, sceneNodeOf } from './structure'
 import type { ExportImageOptions } from './types'
 import { figmaUtil } from './util'
@@ -40,12 +49,7 @@ import { FigmaVariablesAPI } from './variables'
 import { detachedViewport, Viewport, type FigmaViewport, type FigmaViewportHost } from './viewport'
 import { cancelScriptWaits, waitOutsideScript } from './waits'
 
-const noop = () => undefined
-
 /** What a host passes to `FigmaAPI` beyond the document. */
-/** A page's proxy, which also carries the page's selection, as a Figma page does. */
-type FigmaPageProxy = FigmaNodeProxy & { selection: FigmaNodeProxy[] }
-
 export interface FigmaAPIOptions {
   /** Fetches the HTTP(S) URLs `figma.createImageAsync` loads; the global `fetch` by default. */
   fetch?: images.ImageFetch
@@ -86,9 +90,9 @@ export interface FigmaAPIOptions {
 
 export { FigmaNodeProxy } from './proxy'
 export { graphOf } from './graph'
-export { getPageBackgrounds, setPageBackgrounds } from './page-backgrounds'
+export { getPageBackgrounds, getPageColor, setPageBackgrounds } from './page-backgrounds'
 export { flushPendingLayout } from './pending-layout'
-export { flushPendingComponentSync } from './pending-sync'
+export { flushPendingComponentSync, startPendingComponentSync } from './pending-sync'
 export type { FigmaEffect } from './effects'
 export type { ExportImageOptions } from './types'
 export { MAX_IMAGE_FETCH_BYTES, type ImageFetch } from './images'
@@ -117,6 +121,7 @@ export type {
   FigmaShapeWithTextNode,
   FigmaSlotNode,
   FigmaStarNode,
+  FigmaStickyNode,
   FigmaTextNode,
   FigmaVectorNode
 } from './node-types'
@@ -131,10 +136,8 @@ export class FigmaAPI extends FigmaStructureMethods implements NodeProxyHost {
   #currentPageId: string
   /** Counts page switches, so a switch whose page loads after a later one does not undo it. */
   #pageSwitch = 0
-  #selection: FigmaNodeProxy[] = []
   #nodeCache = new Map<string, FigmaNodeProxy>()
   #nodeTypes = new Map<string, string | undefined>()
-  #pageProxies = new WeakSet<FigmaNodeProxy>()
   #renderer: () => SkiaRenderer | null = () => null
   #unbindRendererEvents: (() => void) | null = null
   /** The interface theme new sections take their fill from, as in Figma. */
@@ -145,6 +148,8 @@ export class FigmaAPI extends FigmaStructureMethods implements NodeProxyHost {
   readonly util: UtilAPI = figmaUtil
   /** The document's variables and collections, as Figma's `figma.variables`. */
   readonly variables: FigmaVariablesAPI
+  /** Figma's motion presets and spring conversion, as `figma.motion`. */
+  readonly motion: MotionAPI = figmaMotion
 
   /** How `createImageAsync` fetches HTTP(S) URLs; a host passes one that gets past CORS. */
   readonly #fetch: images.ImageFetch
@@ -233,27 +238,12 @@ export class FigmaAPI extends FigmaStructureMethods implements NodeProxyHost {
     return proxy
   }
 
-  #ensurePageProxy(proxy: FigmaNodeProxy): FigmaPageProxy {
-    if (!this.#pageProxies.has(proxy)) {
-      Object.defineProperty(proxy, 'selection', {
-        get: () => this.#selection,
-        set: (nodes: FigmaNodeProxy[]) => {
-          this.#selection = nodes
-        },
-        enumerable: true,
-        configurable: true
-      })
-      this.#pageProxies.add(proxy)
-    }
-    return proxy as FigmaPageProxy
-  }
-
   get root(): FigmaNodeProxy {
     return this.wrapNode(this.#graph.rootId)
   }
 
-  get currentPage(): FigmaPageProxy {
-    return this.#ensurePageProxy(this.wrapNode(this.#currentPageId))
+  get currentPage(): FigmaNodeProxy {
+    return this.wrapNode(this.#currentPageId)
   }
 
   set currentPage(page: FigmaNodeProxy) {
@@ -373,17 +363,40 @@ export class FigmaAPI extends FigmaStructureMethods implements NodeProxyHost {
     if (message) this.notify(message)
   }
 
+  /**
+   * The shaders a script can apply: Figma's whose definitions the document holds, by their library
+   * key and version, and OpenPencil's own, the `shaders` library's components, as
+   * `openpencil.<Type>`. OpenPencil's are ready to apply once this or `importShaderById` has loaded
+   * them.
+   */
+  listAvailableShaders(): Promise<FigmaShader[]> {
+    return listAvailableShaders(this.#graph)
+  }
+
+  /** The shader `id` names, loaded so a paint or effect can apply it, as Figma imports one. */
+  importShaderById(id: string): Promise<FigmaShader> {
+    return importShaderById(this.#graph, id)
+  }
+
   /** Loads every page's layers, one page after another, as Figma does in dynamic-page mode. */
   async loadAllPagesAsync(): Promise<void> {
     for (const page of this.#graph.getPages()) await loadPage(this, page.id)
   }
 
+  /** Ends the step `triggerUndo` goes back to; what a script changes next is a step of its own. */
   commitUndo(): void {
-    return undefined
+    commitScriptUndo(this, this.#currentPageId)
   }
 
+  /**
+   * Takes back what the script changed since its last `commitUndo`, or all of it before the first.
+   * A script `compileScript` runs records its edits for this; an API used without one records none.
+   */
   triggerUndo(): void {
-    return undefined
+    undoScript(this, this.#currentPageId)
+    // Undoing the page the script was on leaves it on the document's first.
+    if (!this.#graph.getNode(this.#currentPageId))
+      this.#currentPageId = this.#graph.getPages()[0]?.id ?? this.#graph.rootId
   }
 
   exportImage?: (nodeIds: string[], options: ExportImageOptions) => Promise<Uint8Array | null>

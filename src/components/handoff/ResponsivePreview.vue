@@ -26,6 +26,7 @@ import {
 } from '@/app/editor/handoff/sandbox'
 import { png } from '@/app/editor/handoff/versions'
 import { focusNodesOnTheirPage } from '@/app/editor/selection/focus'
+import AppNumberInput from '@/components/ui/input/AppNumberInput.vue'
 const { id: inputId, ru } = defineProps<{ id: string; ru: boolean }>()
 const store = useEditorStore()
 const items = useSceneComputed(() => previewTargets(store.graph, inputId))
@@ -288,11 +289,11 @@ function resetRotation() {
         >
         <label
           >{{ ru ? 'Ширина экрана' : 'Device width'
-          }}<input v-model.number="deviceWidth" class="w-full" type="number" min="1" max="4096"
+          }}<AppNumberInput v-model="deviceWidth" class="w-full" min="1" max="4096"
         /></label>
         <label
           >{{ ru ? 'Высота экрана' : 'Device height'
-          }}<input v-model.number="deviceHeight" class="w-full" type="number" min="1" max="4096"
+          }}<AppNumberInput v-model="deviceHeight" class="w-full" min="1" max="4096"
         /></label>
         <button v-if="editable" :disabled="busy || !target" @click="persist">
           {{ ru ? 'Сохранить этот размер' : 'Save device size' }}

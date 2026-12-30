@@ -17,12 +17,15 @@ async function project() {
   })
   const revisionId = crypto.randomUUID()
   const current: DocumentDownload = {
+    cover: null,
     document: {
       id: crypto.randomUUID(),
       workspaceId: crypto.randomUUID(),
       name: 'Shop',
       kind: 'design',
       description: null,
+      license: null,
+      credits: [],
       version: 1,
       currentRevisionId: revisionId,
       createdAt: time,

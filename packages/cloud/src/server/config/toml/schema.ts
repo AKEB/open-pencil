@@ -26,6 +26,7 @@ const DEFAULT_SECRET_NAMES = {
   turnstileSecretKey: 'TURNSTILE_SECRET_KEY',
   servicesSigningKey: 'OPENPENCIL_CLOUD_SERVICES_SIGNING_KEY',
   internalServiceToken: 'OPENPENCIL_CLOUD_SERVICE_TOKEN',
+  usageReportToken: 'OPENPENCIL_CLOUD_USAGE_TOKEN',
   posthogProjectAPIKey: 'POSTHOG_PROJECT_API_KEY'
 } as const
 
@@ -120,6 +121,8 @@ export const cloudDeploymentConfigSchema = v.strictObject({
       }),
       { enabled: false, allowed_origins: [] }
     ),
+    // The server's editor pairs a tab with a coding agent over MCP, without an account.
+    agent_pairing: v.optional(v.boolean(), false),
     listing: v.optional(v.strictObject({ minimum_editor_version: cloudEditorVersionSchema })),
     // How a self-hosted server names itself on its public pages.
     branding: v.optional(
@@ -151,6 +154,7 @@ export const cloudDeploymentConfigSchema = v.strictObject({
       v.strictObject({
         enabled: v.optional(v.boolean(), false),
         sign_up: v.optional(v.boolean(), true),
+        listed: v.optional(v.boolean(), true),
         minimum_password_length: v.optional(
           v.pipe(v.number(), v.integer(), v.minValue(8), v.maxValue(128)),
           8
@@ -166,6 +170,7 @@ export const cloudDeploymentConfigSchema = v.strictObject({
       {
         enabled: false,
         sign_up: true,
+        listed: true,
         minimum_password_length: 8,
         maximum_password_length: 128,
         verification_link_lifetime_minutes: 60,
@@ -267,6 +272,14 @@ export const cloudDeploymentConfigSchema = v.strictObject({
         }),
         { batch_size: 50, interval_ms: 30_000, lease_ms: 300_000, maximum_attempts: 5 }
       ),
+      webhooks: v.optional(
+        v.strictObject({
+          batch_size: v.optional(positiveIntegerSchema, 50),
+          interval_ms: v.optional(positiveIntegerSchema, 15_000),
+          lease_ms: v.optional(positiveIntegerSchema, 120_000)
+        }),
+        { batch_size: 50, interval_ms: 15_000, lease_ms: 120_000 }
+      ),
       cleanup: v.optional(
         v.strictObject({
           enabled: v.optional(v.boolean(), true),
@@ -300,6 +313,13 @@ export const cloudDeploymentConfigSchema = v.strictObject({
     v.strictObject({ service_token: defaultReference(DEFAULT_SECRET_NAMES.internalServiceToken) })
   ),
   /**
+   * Optional: lets the operator's own dashboard read daily usage counts from the internal API with
+   * a token that can do nothing else.
+   */
+  usage_report: v.optional(
+    v.strictObject({ token: defaultReference(DEFAULT_SECRET_NAMES.usageReportToken) })
+  ),
+  /**
    * Optional: the operator's terms and privacy policy, linked at sign-up and in the portal, and
    * with `require_acceptance`, accepted once per `terms_version` before an account uses the server.
    */
@@ -329,8 +349,32 @@ export const cloudDeploymentConfigSchema = v.strictObject({
    * Optional: lets people connect apps such as ChatGPT, Claude, or Grok to their account through
    * OAuth. Apps register themselves (RFC 7591), so anyone may register one; each grant still takes
    * the person's approval and reaches one workspace. Leave it out, or off, to accept no apps.
+   * `openai_apps_challenge` is the token OpenAI's platform gives to prove the server's domain when
+   * the app is submitted to ChatGPT's directory; the server answers it at
+   * `/.well-known/openai-apps-challenge`.
    */
-  oauth: v.optional(v.strictObject({ enabled: v.boolean() })),
+  oauth: v.optional(
+    v.pipe(
+      v.strictObject({
+        enabled: v.boolean(),
+        openai_apps_challenge: v.optional(v.pipe(v.string(), v.regex(/^\S+$/)))
+      }),
+      // The challenge is answered where apps connect, so a server that takes none never serves it.
+      v.check(
+        (oauth) => oauth.enabled || oauth.openai_apps_challenge === undefined,
+        '[oauth] openai_apps_challenge takes enabled = true'
+      )
+    )
+  ),
+  /**
+   * Optional: what workspaces' webhooks may reach. They go only to public HTTPS addresses unless
+   * `allow_private_addresses` is on, which also takes plain HTTP and the server's own network,
+   * for a server whose members are trusted with it.
+   */
+  webhooks: v.optional(
+    v.strictObject({ allow_private_addresses: v.optional(v.boolean(), false) }),
+    { allow_private_addresses: false }
+  ),
   /** Optional: reports server errors to PostHog error tracking. Leave it out to send nothing. */
   error_tracking: v.optional(
     v.strictObject({

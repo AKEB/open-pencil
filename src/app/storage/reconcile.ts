@@ -1,5 +1,8 @@
+import { compareCodeUnits } from '@open-pencil/std/strings'
+
 import type { StorageDocument } from '@/app/integrations/storage'
 import type { LocalCanvasMeta } from '@/app/storage/local-store'
+import { hasUnsentWork } from '@/app/storage/sync/queued'
 
 export type StorageReconciliation = {
   documents: StorageDocument[]
@@ -15,7 +18,8 @@ export function documentsWhileRefreshing(
 ): readonly StorageDocument[] {
   const pending = Array.from(local).filter((meta) => meta.syncStatus !== 'synced')
   if (!pending.length) return previous
-  return reconcileStorageDocuments(pending, [...previous]).documents
+  return reconcileStorageDocuments(pending, [...previous], new Set(pending.map((meta) => meta.id)))
+    .documents
 }
 
 /**
@@ -24,7 +28,8 @@ export function documentsWhileRefreshing(
  */
 export function reconcileStorageDocuments(
   local: LocalCanvasMeta[],
-  remote: StorageDocument[]
+  remote: StorageDocument[],
+  queued: ReadonlySet<string>
 ): StorageReconciliation {
   const localById = new Map(local.map((metadata) => [metadata.id, metadata]))
   const remoteById = new Map(remote.map((document) => [document.id, document]))
@@ -53,11 +58,11 @@ export function reconcileStorageDocuments(
 
   // A synced copy the provider no longer lists was deleted there, by another device or person.
   const deletedRemotely = (metadata: LocalCanvasMeta) =>
-    metadata.syncStatus === 'synced' && !remoteIds.has(metadata.id)
+    !hasUnsentWork(metadata, queued) && !remoteIds.has(metadata.id)
 
   for (const metadata of local) {
     if (metadata.tombstoned || deletedRemotely(metadata)) continue
-    if (metadata.syncStatus === 'synced' && merged.has(metadata.id)) continue
+    if (!hasUnsentWork(metadata, queued) && merged.has(metadata.id)) continue
     merged.set(metadata.id, {
       id: metadata.id,
       name: metadata.name,
@@ -69,7 +74,7 @@ export function reconcileStorageDocuments(
 
   return {
     documents: [...merged.values()].sort((first, second) =>
-      second.updatedAt.localeCompare(first.updatedAt)
+      compareCodeUnits(second.updatedAt, first.updatedAt)
     ),
     remoteDocumentsToSeed: remote.filter((document) => !localById.has(document.id)),
     localIdsToPurge: local
