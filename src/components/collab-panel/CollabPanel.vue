@@ -23,7 +23,7 @@ const cloud = computed(() => isCloudBinding(store.getStorageBinding()))
     <CursorComposer v-if="collab.state.inRoom" />
     <VoiceCallControl v-if="collab.state.inRoom" :people="collab.callRows" />
     <div class="flex-1" />
-    <slot />
+    <slot name="actions" />
     <CloudShareButton v-if="cloud" />
     <CollabSharePopover v-else />
   </div>

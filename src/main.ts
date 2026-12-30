@@ -10,6 +10,11 @@ async function start(): Promise<void> {
       const { enterCloudSite } = await import('@/app/cloud-portal/site')
       if (!(await enterCloudSite())) return
     }
+    if (import.meta.env.MODE === 'native-test') {
+      // Native specs use English accessibility labels, regardless of the host language.
+      const { setLocale } = await import('@open-pencil/vue/i18n')
+      setLocale('en')
+    }
     const { boot } = await import('./boot')
     await boot()
     if (import.meta.env.MODE === 'native-test') await import('./app/cloud/sessions/native-pilot')

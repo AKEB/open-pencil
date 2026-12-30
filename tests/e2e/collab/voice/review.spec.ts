@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { chromium, expect, test } from '@playwright/test'
 
 import { createPeer, roomLinkPath, share, startRelay, type Peer } from '#tests/helpers/collab/room'
 import { FAKE_MICROPHONE_ARGS, muteButton, voicePopover } from '#tests/helpers/collab/voice'
@@ -10,11 +10,15 @@ test('a design review lets one viewer stop following and another refuse audio wi
 }) => {
   test.setTimeout(120000)
   const relay = await startRelay()
+  // Chromium's fake permission prompt applies to the entire browser. Keep it
+  // on the host only so the other browser can deny the viewer's microphone.
+  const hostBrowser = await chromium.launch({
+    args: [...FAKE_MICROPHONE_ARGS, '--use-fake-ui-for-media-stream']
+  })
   const peers: Peer[] = []
   try {
-    const host = await createPeer(browser, 'Host', relay.url)
+    const host = await createPeer(hostBrowser, 'Host', relay.url)
     peers.push(host)
-    await host.context.grantPermissions(['microphone'])
     await share(host)
     const join = async (name: string) => {
       const peer = await createPeer(browser, name, relay.url, { path: roomLinkPath() })
@@ -26,11 +30,15 @@ test('a design review lets one viewer stop following and another refuse audio wi
     const silent = await join('Silent')
     await expect(host.page.getByTestId('collab-peer-avatar')).toHaveCount(2)
     const cdp = await silent.context.newCDPSession(silent.page)
+    const { targetInfo } = await cdp.send('Target.getTargetInfo')
+    if (!targetInfo.browserContextId) throw new Error('Missing viewer browser context')
     await cdp.send('Browser.setPermission', {
+      browserContextId: targetInfo.browserContextId,
       permission: { name: 'microphone' },
       setting: 'denied',
       origin: new URL(silent.page.url()).origin
     })
+    await host.page.bringToFront()
     await host.page.getByRole('button', { name: 'Start voice call', exact: true }).click()
     await voicePopover(host.page)
       .getByRole('button', { name: 'Start voice call', exact: true })
@@ -109,6 +117,7 @@ test('a design review lets one viewer stop following and another refuse audio wi
       host.page.getByRole('button', { name: 'Start voice call', exact: true })
     ).toBeVisible()
     await expect(muteButton(host.page)).toHaveCount(0)
+    await host.page.bringToFront()
     await host.page.getByRole('button', { name: 'Start voice call', exact: true }).click()
     await voicePopover(host.page)
       .getByRole('button', { name: 'Start voice call', exact: true })
@@ -124,6 +133,7 @@ test('a design review lets one viewer stop following and another refuse audio wi
     await expect(muteButton(host.page)).toHaveCount(0)
   } finally {
     await Promise.all(peers.map((peer) => peer.context.close()))
+    await hostBrowser.close()
     await relay.close()
   }
 })

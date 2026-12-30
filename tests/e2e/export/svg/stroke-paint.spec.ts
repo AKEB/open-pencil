@@ -205,7 +205,30 @@ async function buildScene(): Promise<{ graph: SceneGraph; pageId: string; frameI
   ]
   graph.createNode('TEXT', frame.id, {
     ...TEXT,
-    text: 'A',
+    // Only text on a path uses the imported stroke geometry. Ordinary
+    // editable text regenerates its outline from the current glyphs.
+    text: 'I',
+    textPathData: {
+      network: { vertices: [], segments: [], regions: [] },
+      normalizedSize: { x: TEXT.width, y: TEXT.height },
+      tValue: 0,
+      forward: true
+    },
+    textPathBox: { x: 0, y: 0, width: TEXT.width, height: TEXT.height },
+    derivedTextGlyphs: [
+      {
+        commandsBlob: polygonBlob([
+          { x: 0, y: 0 },
+          { x: 0.1, y: 0 },
+          { x: 0.1, y: 1 },
+          { x: 0, y: 1 }
+        ]),
+        x: 0,
+        y: 14,
+        fontSize: 14,
+        firstCharacter: 0
+      }
+    ],
     fills: [WHITE],
     strokes: [RED_TO_BLUE],
     strokeGeometry: [{ windingRule: 'NONZERO', commandsBlob: polygonBlob(bar) }]

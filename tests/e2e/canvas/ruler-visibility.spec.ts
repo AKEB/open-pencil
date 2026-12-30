@@ -32,7 +32,8 @@ test('guide visibility persists without changing the document or hiding the rule
   await page.goto('/?test')
   const canvas = new CanvasHelper(page)
   await canvas.waitForInit()
-  await page.mouse.move(0, 0)
+  // Keep the pointer off the file menu so its hover card cannot cover the rulers.
+  await canvas.canvas.hover({ position: { x: 360, y: 300 } })
   const before = await canvas.screenshotCanvasRegion()
   await page.evaluate(() => {
     const store = window.openPencil?.getStore?.()

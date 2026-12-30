@@ -7,7 +7,3 @@ export const guidesShown = useLocalStorage(
   true,
   { writeDefaults: false, flush: 'sync' }
 )
-
-export function toggleGuides() {
-  guidesShown.value = !guidesShown.value
-}

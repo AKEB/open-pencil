@@ -14,7 +14,7 @@ const JSON_HANG = 2
 </script>
 
 <template>
-  <dl data-slot="permission-fields" :class="ui.root()">
+  <dl tabindex="0" data-slot="permission-fields" :class="ui.root()">
     <div v-for="field in fields" :key="field.name" :class="ui.field()">
       <dt :class="ui.name()">{{ field.name }}</dt>
       <dd v-if="field.value.kind === 'list'" :class="ui.list()">

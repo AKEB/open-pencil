@@ -19,13 +19,22 @@ describe('native text editing', () => {
       await browser.execute(() => document.querySelectorAll('[role="tab"]').length),
       tabCount
     )
-    const textarea = await $('textarea[aria-hidden="true"]')
+    const textarea = await $('textarea[data-canvas-text-input]')
     await textarea.waitForExist()
 
     await withNativeEventRecorder(async (recorder) => {
       await recorder.clear()
-      await textarea.click()
-      await textarea.addValue('Typed once')
+      // The canvas receives pointer clicks. Its transparent IME target accepts
+      // keyboard input only, so use the WebDriver key command on that element.
+      assert.equal(
+        await browser.execute(() => {
+          const el = document.querySelector<HTMLTextAreaElement>('textarea[data-canvas-text-input]')
+          el?.focus()
+          return document.activeElement === el
+        }),
+        true
+      )
+      await browser.elementSendKeys(await textarea.elementId, 'Typed once')
       await browser.waitUntil(
         async () => (await readNativeEditorSnapshot()).editingText === 'Typed once',
         { timeout: 10_000, timeoutMsg: 'Native text input did not reach the graph' }

@@ -41,6 +41,7 @@ import MobileDrawer from '@/components/MobileDrawer.vue'
 import MobileHud from '@/components/MobileHud/MobileHud.vue'
 import MotionTimeline from '@/components/motion/timeline/MotionTimeline.vue'
 import PropertiesPanel from '@/components/PropertiesPanel.vue'
+import PresentButton from '@/components/slides/present/PresentButton.vue'
 import PresentView from '@/components/slides/present/PresentView.vue'
 import SlideNotes from '@/components/slides/SlideNotes.vue'
 import StatusesDialog from '@/components/statuses/StatusesDialog.vue'
@@ -217,6 +218,9 @@ const { pending: roomPending } = useRoomActions()
             <ActiveRoomOverlay />
             <EditorToolbar v-if="showPanels || (toolsStay && !canvasAlone)" />
             <template v-if="!showPanels">
+              <div v-if="toolsStay && meetingTools" class="absolute end-3 top-3 z-10">
+                <SessionPoll />
+              </div>
               <WorkspacePill
                 v-if="canvasAlone"
                 mode="preview"
@@ -298,21 +302,24 @@ const { pending: roomPending } = useRoomActions()
       >
         <div class="flex shrink-0 items-center gap-1 border-b border-border px-1.5 py-1.5">
           <CollabPanel class="min-w-0 flex-1">
-            <SessionPoll v-if="meetingTools" />
+            <template #actions>
+              <SessionPoll v-if="meetingTools" />
+              <PresentButton />
+              <IconButton
+                :label="
+                  editor.startPreview({
+                    shortcut: formatShortcut(appMenuShortcut('toggle-preview')) ?? ''
+                  })
+                "
+                data-test-id="editor-start-preview"
+                toggle
+                :active="previewing"
+                @click="store.togglePlay()"
+              >
+                <icon-lucide-play class="size-3.5" />
+              </IconButton>
+            </template>
           </CollabPanel>
-          <IconButton
-            :label="
-              editor.startPreview({
-                shortcut: formatShortcut(appMenuShortcut('toggle-preview')) ?? ''
-              })
-            "
-            data-test-id="editor-start-preview"
-            toggle
-            :active="previewing"
-            @click="store.togglePlay()"
-          >
-            <icon-lucide-play class="size-3.5" />
-          </IconButton>
         </div>
         <PropertiesPanel v-model:selected-flow="selectedFlow" @play-flow="playing = $event" />
       </SplitterPanel>

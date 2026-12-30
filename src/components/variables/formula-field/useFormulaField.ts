@@ -53,7 +53,11 @@ export function useFormulaField(
     extensions: [
       history(),
       options.dialect.language,
-      autocompletion({ override: [options.dialect.complete(options.completions)], icons: false }),
+      autocompletion({
+        interactionDelay: 0,
+        override: [options.dialect.complete(options.completions)],
+        icons: false
+      }),
       keymap.of([...completionKeymap, { key: 'Tab', run: acceptCompletion }]),
       referencePills,
       resultDecoration,

@@ -82,7 +82,8 @@ for (const framework of ['vue', 'react'] as const) {
       await page.goto(server.resolvedUrls?.local[0] ?? '')
       const often = { intervals: [50] }
       // The star turns from red toward blue as the 2 s timeline plays.
-      const star = page.locator('svg[class*="star"]')
+      // The SVG animates a CSS variable, the polygon consumes it as its fill.
+      const star = page.locator('svg[class*="star"] polygon')
       const blue = () =>
         star.evaluate((element) => {
           const [, , b] = getComputedStyle(element).fill.match(/\d+/g)?.map(Number) ?? []

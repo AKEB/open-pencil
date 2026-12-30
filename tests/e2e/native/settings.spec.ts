@@ -45,9 +45,18 @@ describe('native preferences', () => {
     })
     // Spec files share one app process, so select the section this test needs
     // instead of assuming the dialog opened on it.
-    await (await $('[data-test-id="settings-section-general"]')).click()
-    await (await $('[data-test-id="settings-snap-objects"]')).waitForDisplayed({ timeout: 10_000 })
-    await (await $('[data-test-id="settings-snap-objects"]')).click()
+    await (await $('[data-test-id="settings-section-editor"]')).click()
+    await browser.waitUntil(
+      () =>
+        browser.execute(() => {
+          const toggle = document.querySelector<HTMLElement>(
+            '[data-test-id="settings-snap-objects"]'
+          )
+          toggle?.click()
+          return Boolean(toggle)
+        }),
+      { timeoutMsg: 'Snapping toggle missing from editor settings' }
+    )
     await browser.waitUntil(
       async () =>
         (await invokeNative<boolean>('native_menu_checked', { id: 'snap-objects' })) === false,

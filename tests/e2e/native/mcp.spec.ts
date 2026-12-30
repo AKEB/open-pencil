@@ -128,11 +128,19 @@ describe('native MCP server lifecycle', () => {
     // A resolvable binary either becomes healthy, or is refused with a reason.
     await browser.waitUntil(async () => (await mcpStatus()) !== 'Starting', { timeout: 30_000 })
     if ((await mcpStatus()) === 'Error') {
+      const heading = await mcpAlert()
+      if (heading === 'MCP server does not match this version of OpenPencil') {
+        const message = await browser.execute(
+          () => document.querySelector('[data-test-id="settings-mcp-failure"]')?.textContent
+        )
+        assert.match(message ?? '', /installed MCP server is .+OpenPencil needs .+/)
+        return
+      }
       const detail = await mcpFailureDetail()
       assert.match(
         detail ?? '',
         /requires @open-pencil\/mcp|major\.minor compatibility/,
-        `resolved ${lookup.path} but failed without a version explanation: ${detail}`
+        `resolved ${lookup.path} but failed without a version explanation: ${heading} ${detail}`
       )
       return
     }

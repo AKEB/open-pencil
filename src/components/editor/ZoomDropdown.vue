@@ -211,6 +211,18 @@ watch(open, (v) => {
             <span class="flex-1">{{ menuText.snapToPixelGrid }}</span>
             <AppShortcutText>{{ appMenuShortcutLabel('snap-pixel-grid') }}</AppShortcutText>
           </DropdownMenuItem>
+          <DropdownMenuItem
+            v-if="offersRulers"
+            :class="itemCls"
+            @select.prevent="getCommand('view.toggleGuides').run()"
+          >
+            <icon-lucide-check
+              v-if="store.state.showGuides !== false"
+              class="absolute inset-s-2 size-3.5"
+            />
+            <span class="flex-1">{{ menuText.guides }}</span>
+            <AppShortcutText>{{ appMenuShortcutLabel('view.toggleGuides') }}</AppShortcutText>
+          </DropdownMenuItem>
           <DropdownMenuItem v-if="offersRulers" :class="itemCls" @select.prevent="toggleRulers">
             <icon-lucide-check v-if="store.state.showRulers" class="absolute inset-s-2 size-3.5" />
             <span class="flex-1">{{ panels.rulers }}</span>

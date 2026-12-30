@@ -3,6 +3,7 @@ import {
   autocompletion,
   completionKeymap,
   completionStatus,
+  insertCompletionText,
   selectedCompletion,
   type Completion,
   type CompletionSource
@@ -110,7 +111,15 @@ export function useChatEditor(
               const selected = selectedCompletion(editor.state)
               if (completionStatus(editor.state) !== 'active' || !selected) return false
               const typed = editor.state.sliceDoc(0, editor.state.selection.main.head)
-              return typed === selected.label && acceptCompletion(editor)
+              if (typed !== selected.label) return false
+              if (acceptCompletion(editor)) return true
+              // CodeMirror briefly ignores acceptance after opening its list. An exact
+              // command followed by a space is unambiguous even during that interval.
+              if (!typed.startsWith('/') || typeof selected.apply !== 'string') return false
+              const suffix = editor.state.doc.lineAt(typed.length).text.slice(typed.length)
+              const end = typed.length + (/^\S*\s?/.exec(suffix)?.[0].length ?? 0)
+              editor.dispatch(insertCompletionText(editor.state, selected.apply, 0, end))
+              return true
             }
           },
           {

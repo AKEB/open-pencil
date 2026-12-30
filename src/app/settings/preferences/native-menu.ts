@@ -9,7 +9,6 @@ export const DESIGN_ISSUES_MENU_ID = 'view-design-issues'
 export const COMMENTS_MENU_ID = 'view-comments'
 export const MINIMAP_MENU_ID = 'view-minimap'
 export const RULERS_MENU_ID = 'view-rulers'
-export const GUIDES_MENU_ID = 'view-guides'
 export const PIXEL_GRID_MENU_ID = 'view-pixel-grid'
 export const AUTOSAVE_MENU_ID = 'autosave'
 

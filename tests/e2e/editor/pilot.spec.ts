@@ -392,7 +392,7 @@ test('B28 · guest opens room details offline, closes them and continues to conf
   const [file] = await Promise.all([page.waitForEvent('download'), id('prototype-html').click()])
   const viewer = await browser.newPage({ offline: true })
   await viewer.setContent(await readFile(await file.path(), 'utf8'))
-  const start = viewer.getByAltText('Screen 1', { exact: true })
+  const start = viewer.getByAltText('Screen 1', { exact: true }).filter({ visible: true })
   const bounds = await start.boundingBox()
   if (!bounds) throw new Error('Expected visible frame bounds')
   const tap = (y: number) =>
@@ -406,7 +406,7 @@ test('B28 · guest opens room details offline, closes them and continues to conf
   await viewer.keyboard.press('Escape')
   await expect(viewer.locator('img:visible')).toHaveCount(1)
   await tap(400)
-  await expect(start).toBeHidden()
+  await expect(start).toHaveCount(0)
   await expect(viewer.locator('img:visible')).toHaveCount(1)
   await viewer.close()
 })

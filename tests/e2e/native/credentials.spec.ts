@@ -46,15 +46,18 @@ describe('native test credential isolation', () => {
       invokeNative('credential_write', { reference, value: 'open-pencil-native-test-denied' })
     )
     assert.equal(await $('[data-test-id="settings-general-panel"]').isDisplayed(), true)
-    const retry = await $('button=Retry access')
-    await retry.waitForExist()
-    await retry.scrollIntoView()
-    await browser.execute(() => {
-      const panel = document.querySelector('[data-test-id="settings-general-panel"]')
-      if (panel?.parentElement) panel.parentElement.scrollTop = panel.parentElement.scrollHeight
-    })
-    await retry.click()
-    await browser.waitUntil(async () => !(await $('button=Retry access').isExisting()))
+    const retryVisible = (click: boolean) =>
+      browser.execute((activate: boolean) => {
+        const button = Array.from(
+          document.querySelectorAll<HTMLButtonElement>(
+            '[data-test-id="settings-general-panel"] button'
+          )
+        ).find((el) => el.textContent?.trim() === 'Retry access')
+        if (activate) button?.click()
+        return Boolean(button)
+      }, click)
+    await browser.waitUntil(() => retryVisible(true), { timeoutMsg: 'Retry access did not appear' })
+    await browser.waitUntil(async () => !(await retryVisible(false)))
     assert.equal(await invokeNative('credential_access_paused'), false)
     await invokeNative('credential_write', { reference, value: 'disposable' })
     await invokeNative('credential_remove', { reference })

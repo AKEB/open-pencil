@@ -308,6 +308,8 @@ test('releasing an offer confirms exactly once, cancellation and holding a contr
           index: 0,
           connected: true,
           mapping: 'standard',
+          id: 'Test controller',
+          axes: [0, 0],
           buttons: [{ pressed: document.body.dataset.testPad === 'down' }]
         }
       ]
@@ -324,6 +326,7 @@ test('releasing an offer confirms exactly once, cancellation and holding a contr
   await expect(offer).toBeVisible()
   await page.evaluate(() => window.dispatchEvent(new Event('blur')))
   await page.mouse.up()
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(offer).toBeVisible()
   await offer.click()
   await expect(player.getByRole('img', { name: 'Confirm item' })).toBeVisible()
@@ -421,6 +424,8 @@ test('B96 · offline approval ignores a cancelled release and holding the contro
             connected: true,
             index: 0,
             mapping: 'standard',
+            id: 'Test controller',
+            axes: [0, 0],
             buttons: [{ pressed: document.body.dataset.pad === 'down' }]
           }
         ]

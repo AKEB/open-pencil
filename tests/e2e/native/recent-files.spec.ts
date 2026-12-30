@@ -9,6 +9,8 @@ const ZIP_SIGNATURE = [0x50, 0x4b, 0x03, 0x04]
 
 describe('recent file thumbnails', () => {
   it('reads a .fig file the way the thumbnail loader does', async () => {
+    // Simulate the grant the desktop file picker gives only for this document.
+    await invokeNative('native_test_allow_file', { path: fixture })
     const info = await invokeNative<{ size: number }>('plugin:fs|stat', { path: fixture })
     assert.ok(info.size > 0, 'stat returned no size')
 
