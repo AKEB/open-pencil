@@ -4,7 +4,7 @@ import { createDocumentGraph } from '@open-pencil/core'
 import type { DocumentKind, SceneGraph } from '@open-pencil/scene-graph'
 
 import { setOpenPencilStore } from '@/app/browser-bridge'
-import { confirmAllDocuments } from '@/app/document/close/all'
+import { confirmAllDocuments, finishCloseRecovery } from '@/app/document/close/all'
 import { confirmDocumentClose, holdsUnkeptEdits } from '@/app/document/close/controller'
 import { requestDocumentClose } from '@/app/document/close/prompt'
 import { fitPageToViewport } from '@/app/document/io/browser'
@@ -270,8 +270,7 @@ export async function closeTab(tabId: string, unsaved?: 'save' | 'discard'): Pro
     ? await confirmDocumentClose(closingTab.store, async () => unsaved)
     : await requestDocumentClose(closingTab.store, closingTab.store.state.documentName)
   if (choice === 'cancel') return
-  if (choice === 'discard') await closingTab.store.discardRecovery()
-  else await closingTab.store.persistRecoveryNow()
+  await finishCloseRecovery(closingTab.store, choice === 'discard')
   if (!tabsRef.value.includes(closingTab)) return
   if (choice !== 'discard' && holdsUnkeptEdits(closingTab.store)) return
   rememberDocumentView(closingTab.store)

@@ -43,6 +43,7 @@ import {
 } from '@/app/libraries/places/files'
 import { cacheRecentFileCover, drawHomeCardCover } from '@/app/recent-files'
 import { createCanvasId } from '@/app/storage/id'
+import { withFirstWrite } from '@/app/storage/sync/follow'
 import type { StorageSaveBase } from '@/app/storage/sync/types'
 import { isTauri } from '@/app/tauri/env'
 import { trackDocumentFormat } from '@/app/telemetry'
@@ -529,14 +530,17 @@ export function createDocumentSourceActions({
 
   /** Upload the document to storage as a new stored document and keep editing it there. */
   async function saveFigFileToStorage(location: StorageLocation): Promise<boolean> {
-    const saved = await saveToNewTarget(() => {
-      stopWatchingFile()
-      setFileHandle(null)
-      setFilePath(null)
-      setDocumentKeeper(null)
-      setDownloadName(documentFileName(state.documentName, state.documentKind))
-      setStorageBinding({ ...storageLocationOf(location), documentId: createCanvasId() })
-    })
+    const documentId = createCanvasId()
+    const saved = await withFirstWrite(documentId, () =>
+      saveToNewTarget(() => {
+        stopWatchingFile()
+        setFileHandle(null)
+        setFilePath(null)
+        setDocumentKeeper(null)
+        setDownloadName(documentFileName(state.documentName, state.documentKind))
+        setStorageBinding({ ...storageLocationOf(location), documentId })
+      })
+    )
     if (saved) {
       setSourceIdentity({ handle: null, path: null })
       turnAutosave(true)

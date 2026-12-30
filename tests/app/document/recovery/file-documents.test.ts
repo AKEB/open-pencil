@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test, vi } from 'bun:test'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { createDeferred } from '@open-pencil/std/async'
 
+import { finishCloseRecovery } from '@/app/document/close/all'
 import { createMemoryRecoveryStore } from '@/app/document/recovery/memory'
 import { resetRecoveryStoreForTests } from '@/app/document/recovery/store'
 import { createEditorStore, type EditorStore } from '@/app/editor/session'
@@ -86,4 +87,18 @@ describe('recovery of a document opened from a file', () => {
     const recovery = await editFileDocument(true)
     expect(await recovery.list()).toEqual([])
   })
+})
+
+test('a confirmed close clears an existing follower snapshot when the relay keeps edits', async () => {
+  const recovery = await editFileDocument(false)
+  expect(await recovery.list()).toHaveLength(1)
+  store.state.roomKeepsEdits = true
+  await finishCloseRecovery(store, false)
+  expect(await recovery.list()).toHaveLength(0)
+})
+
+test('a disconnected document still keeps its recovery copy', async () => {
+  const recovery = await editFileDocument(false)
+  await finishCloseRecovery(store, false)
+  expect(await recovery.list()).toHaveLength(1)
 })

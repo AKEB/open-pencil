@@ -17,6 +17,7 @@ import { setCommentsKeptElsewhere } from '@/app/comments/document'
 import { mentionedAccounts, type MentionPerson } from '@/app/comments/mentions/links'
 import type { EditorStore } from '@/app/editor/session'
 import { getLocalCanvasStore } from '@/app/storage/local-store'
+import { isFirstWrite } from '@/app/storage/sync/follow'
 import { allTabs, getTabsSnapshot } from '@/app/tabs'
 
 import { isCloudBinding } from '../documents/status'
@@ -74,7 +75,7 @@ function commentTarget(store: EditorStore): CloudCommentTarget | null {
       notify: (threadId, notice) => notifyComment(store, threadId, notice),
       importer: async () => {
         const meta = await getLocalCanvasStore().getMeta(documentId)
-        if (!meta || meta.remoteRevision) return null
+        if ((!meta && !isFirstWrite(documentId)) || meta?.remoteRevision) return null
         return (input) => client.importCommentThreads(documentId, input)
       }
     }

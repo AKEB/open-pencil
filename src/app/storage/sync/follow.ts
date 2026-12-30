@@ -1,5 +1,7 @@
 import { effectScope, onScopeDispose, watch } from 'vue'
 
+import { createDeferred } from '@open-pencil/std/async'
+
 import { getLocalCanvasStore } from '@/app/storage/local-store'
 import { getOutbox } from '@/app/storage/sync/outbox'
 import { uploadProgressByCanvas } from '@/app/storage/sync/progress'
@@ -7,6 +9,40 @@ import { documentsWithQueuedSaves, hasUnsentWork } from '@/app/storage/sync/queu
 import { syncUIState } from '@/app/storage/sync/status'
 import { isParkedJob } from '@/app/storage/sync/types'
 import { onStorageWorkspaceEvent } from '@/app/storage/workspace/events'
+
+// Binding a new copy wakes cloud consumers before the local mirror or its upload job exists.
+const firstWrites = new Map<string, Promise<boolean>>()
+
+export async function withFirstWrite(documentId: string, write: () => Promise<boolean>) {
+  const ready = createDeferred<boolean>()
+  firstWrites.set(documentId, ready.promise)
+  let saved = false
+  try {
+    saved = await write()
+    return saved
+  } finally {
+    firstWrites.delete(documentId)
+    ready.resolve(saved)
+  }
+}
+
+export function isFirstWrite(documentId: string): boolean {
+  return firstWrites.has(documentId)
+}
+
+/** Existing remote documents can open without a local mirror, even during later saves. */
+export async function waitForFirstUpload(documentId: string, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  const writing = firstWrites.get(documentId)
+  if (writing && !(await writing)) throw new Error('Initial document write failed')
+  const meta = await getLocalCanvasStore().getMeta(documentId)
+  signal?.throwIfAborted()
+  if (!meta || meta.syncedRevision != null || meta.remoteRevision || meta.syncStatus === 'synced')
+    return
+  const outcome = await followUpload(documentId, { known: true, signal })
+  signal?.throwIfAborted()
+  if (outcome !== 'uploaded') throw new Error('Initial document upload failed')
+}
 
 /** How following an upload ended: on its storage, stopped for the person, or no longer followed. */
 export type UploadOutcome = 'uploaded' | 'failed' | 'stopped'
@@ -49,8 +85,12 @@ export function followUpload(
       resolve(outcome)
     }
     async function check() {
-      const state = await uploadState(documentId, known)
-      if (state) finish(state)
+      try {
+        const state = await uploadState(documentId, known)
+        if (state) finish(state)
+      } catch {
+        finish('failed')
+      }
     }
     scope.run(() => {
       watch(uploadProgressByCanvas, (progress) => {

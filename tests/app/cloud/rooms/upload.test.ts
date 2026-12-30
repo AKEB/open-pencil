@@ -16,6 +16,7 @@ import type { EditorStore } from '@/app/editor/session'
 import { createMemoryLocalCanvasStore, type LocalCanvasStore } from '@/app/storage/local-store'
 import { resetLocalCanvasStoreForTests } from '@/app/storage/local-store/store'
 import { createMemoryOutbox, getOutbox, resetOutboxForTests } from '@/app/storage/sync'
+import { withFirstWrite } from '@/app/storage/sync/follow'
 import { PARKED_ATTEMPT_AT } from '@/app/storage/sync/types'
 import { emitStorageWorkspaceEvent } from '@/app/storage/workspace/events'
 /**
@@ -201,27 +202,39 @@ describe('uploading the document a tab shows', () => {
     expect(await uploading).toBe(true)
   })
 
-  test('a new document’s server is asked again once its first upload lands', async () => {
-    const answers = [new CloudAPIError('Not found', 404)]
+  test('requests wait for the first local write and server revision without probing a missing id', async () => {
     let calls = 0
-    const request = async () => {
-      calls++
-      const answer = answers.shift()
-      if (answer) throw answer
-      return 'ticket'
-    }
-    let settled = false
-    const asking = onceOnServer('doc', request).finally(() => {
-      settled = true
+    const request = async () => ++calls
+    let asking: Promise<number> | undefined
+    await withFirstWrite('new', async () => {
+      asking = onceOnServer('new', request)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(calls).toBe(0)
+      await local.writeCanvas({
+        id: 'new',
+        providerId: 'cloud',
+        name: 'New',
+        figBytes: new Uint8Array([1]),
+        syncStatus: 'pending'
+      })
+      return true
     })
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(calls).toBe(0)
+    await local.updateMeta('new', { syncStatus: 'synced', syncedRevision: 1 })
+    emitStorageWorkspaceEvent({ providerId: 'cloud', documentId: 'new', kind: 'changed' })
+    expect(await asking).toBe(1)
+  })
+
+  test('a failed initial write does not request the discarded document', async () => {
+    let calls = 0
+    let asking: Promise<number> | undefined
+    await withFirstWrite('failed', async () => {
+      asking = onceOnServer('failed', async () => ++calls)
+      return false
     })
-    expect(settled).toBe(false)
-    await local.updateMeta('doc', { syncStatus: 'synced' })
-    emitStorageWorkspaceEvent({ providerId: 'cloud', documentId: 'doc', kind: 'changed' })
-    expect(await asking).toBe('ticket')
-    expect(calls).toBe(2)
+    await expect(asking).rejects.toThrow('Initial document write failed')
+    expect(calls).toBe(0)
   })
 
   test('a persistent 404 after the initial upload does not restart on every tab update', async () => {
@@ -285,14 +298,11 @@ describe('uploading the document a tab shows', () => {
       },
       closed.signal
     )
-    // The server has answered and the tab is waiting for the upload, which is still on its way.
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0)
-    })
-    expect(calls).toBe(1)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(calls).toBe(0)
     closed.abort()
-    await expect(asking).rejects.toThrow('Not found')
-    expect(calls).toBe(1)
+    await expect(asking).rejects.toBe(closed.signal.reason)
+    expect(calls).toBe(0)
   })
 })
 

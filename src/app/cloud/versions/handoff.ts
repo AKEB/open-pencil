@@ -6,6 +6,7 @@ import { cloudServerFetch } from '@/app/cloud/sessions/connection'
 import type { Slide } from '@/app/editor/handoff/presentation'
 import type { EditorStore } from '@/app/editor/session'
 import { storageFetch } from '@/app/integrations/storage/s3/fetch'
+import { waitForFirstUpload } from '@/app/storage/sync/follow'
 
 import { isCloudBinding } from '../documents/status'
 import { uploadCloudDocument } from '../rooms/live'
@@ -49,6 +50,8 @@ export function cloudHandoff(store: EditorStore) {
         | { revision: string; action: 'install' | 'remove' | 'error' | 'run' }
     ) {
       const { discovery, server, documentId } = target()
+      await waitForFirstUpload(documentId)
+      target()
       const event = command && 'action' in command
       const response = await cloudServerFetch(server.id)(
         discovery.apiURL +

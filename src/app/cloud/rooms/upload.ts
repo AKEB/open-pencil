@@ -6,6 +6,7 @@ import { DEADLINE_MS } from '@open-pencil/std/timing'
 
 import type { EditorStore } from '@/app/editor/session'
 import { followUpload, kickSyncEngine } from '@/app/storage/sync'
+import { waitForFirstUpload } from '@/app/storage/sync/follow'
 
 /** How long a tab waits for the room's saver to say the document is on its server. */
 export const ROOM_UPLOAD_TIMEOUT_MS = DEADLINE_MS.transfer
@@ -53,6 +54,7 @@ export async function onceOnServer<T>(
   request: () => Promise<T>,
   signal?: AbortSignal
 ): Promise<T> {
+  await waitForFirstUpload(documentId, signal)
   try {
     return await request()
   } catch (error) {

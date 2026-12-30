@@ -9,6 +9,12 @@ type OpenDocument = ClosableDocument &
     discardRecovery(): Promise<void>
   }
 
+/** A room can switch autosave off on a follower. Only release its backup on a confirmed close. */
+export async function finishCloseRecovery(document: OpenDocument, discarded: boolean) {
+  if (discarded || document.state.roomKeepsEdits) await document.discardRecovery()
+  else await document.persistRecoveryNow()
+}
+
 export async function confirmAllDocuments(
   getDocuments: () => OpenDocument[],
   confirm: typeof requestDocumentClose = requestDocumentClose
@@ -32,8 +38,7 @@ export async function confirmAllDocuments(
   }
   if (!canClose()) return false
   for (const document of documents) {
-    if (discarded.has(document)) await document.discardRecovery()
-    else await document.persistRecoveryNow()
+    await finishCloseRecovery(document, discarded.has(document))
   }
   return canClose()
 }
