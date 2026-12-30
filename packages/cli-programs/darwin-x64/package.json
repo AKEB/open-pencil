@@ -1,6 +1,6 @@
 {
   "name": "@open-pencil/cli-darwin-x64",
-  "version": "0.23.9",
+  "version": "0.23.10",
   "description": "The OpenPencil CLI compiled for macOS on Intel. @open-pencil/cli installs it; install that instead.",
   "license": "MIT",
   "repository": {
