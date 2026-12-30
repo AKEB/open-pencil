@@ -9,7 +9,7 @@ test('mobile file menu opens with the keyboard and returns focus on Escape', asy
   const trigger = page.getByRole('button', { name: 'File', exact: true })
   await trigger.focus()
   await trigger.press('Enter')
-  await expect(page.getByRole('menuitem', { name: 'New', exact: true })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'New design', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(trigger).toBeFocused()
   await expect(page.getByRole('menu')).toHaveCount(0)
