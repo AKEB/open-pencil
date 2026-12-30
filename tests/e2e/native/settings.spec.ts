@@ -9,6 +9,17 @@ function settingsOpen(): Promise<boolean> {
 }
 
 describe('native preferences', () => {
+  // Specs share a WebView. Leaving this modal open traps focus in the next spec.
+  afterEach(async () => {
+    await browser.execute(() => {
+      document.querySelector<HTMLElement>('[data-test-id="app-settings-done"]')?.click()
+      document.querySelector('[data-test-id="native-settings-shortcut-input"]')?.remove()
+    })
+    await browser.waitUntil(async () => !(await settingsOpen()), {
+      timeoutMsg: 'Settings did not close after the preference test'
+    })
+  })
+
   it('opens Settings with the platform shortcut while an input is focused', async () => {
     await browser.waitUntil(
       async () => browser.execute(() => Boolean(window.openPencil?.getStore?.())),
