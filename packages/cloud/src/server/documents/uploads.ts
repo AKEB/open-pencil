@@ -26,7 +26,7 @@ import { StorageQuotaExceededError, type StorageQuotaService } from '#cloud/serv
 import { recordSave } from '#cloud/server/usage/activity'
 import { noWebhooks } from '#cloud/server/webhooks/record'
 import { recordRevisionEvents } from '#cloud/server/webhooks/revisions'
-import { isUndefined, limitAsync, omitBy, uniq, uniqBy } from 'es-toolkit'
+import { isEqual, isUndefined, limitAsync, omitBy, uniq, uniqBy } from 'es-toolkit'
 import type { Kysely, Transaction } from 'kysely'
 
 const UPLOAD_LIFETIME_MS = 15 * 60 * 1000
@@ -43,6 +43,34 @@ function matchesUpload(
     stored.byteSize === Number(upload.byteSize) &&
     stored.contentType === upload.contentType
   )
+}
+
+/** Only an identical direct successor can acknowledge a save from a stale base.
+ * The offer knows only the file. Verify the full manifest again under the document lock.
+ */
+async function matchingSuccessor(
+  db: Kysely<CloudDatabase>,
+  documentId: string,
+  head: string | null,
+  base: string | null,
+  file: Pick<CreateUploadInput, 'checksum' | 'byteSize'> & { contentType: string }
+) {
+  if (!head) return
+  const current = await db
+    .selectFrom('documentRevision as r')
+    .innerJoin('storageObject as s', 's.id', 'r.storageObjectId')
+    .select([
+      'r.parentRevisionId',
+      'r.coverChecksum',
+      'r.statuses',
+      's.checksum',
+      's.byteSize',
+      's.contentType'
+    ])
+    .where('r.id', '=', head)
+    .where('r.documentId', '=', documentId)
+    .executeTakeFirst()
+  if (current && current.parentRevisionId === base && matchesUpload(file, current)) return current
 }
 
 /**
@@ -130,8 +158,36 @@ export function createDocumentUploads(
       .where('id', '=', upload.documentId)
       .forUpdate()
       .executeTakeFirstOrThrow()
-    if (document.currentRevisionId !== upload.baseRevisionId) {
-      throw new DocumentConflictError()
+    const head = document.currentRevisionId
+    const concurrent = head !== upload.baseRevisionId
+    if (concurrent) {
+      const current = await matchingSuccessor(
+        transaction,
+        upload.documentId,
+        head,
+        upload.baseRevisionId,
+        stored
+      )
+      if (
+        !head ||
+        !current ||
+        (name !== undefined && name !== document.name) ||
+        (kind !== undefined && kind !== document.kind) ||
+        current.coverChecksum !== (cover ?? null) ||
+        !isEqual(current.statuses, statuses ?? null)
+      )
+        throw new DocumentConflictError()
+      const attached = await transaction
+        .selectFrom('revisionImage')
+        .select(['name', 'checksum'])
+        .where('revisionId', '=', head)
+        .execute()
+      const expected = new Map(attached.map((image) => [image.name, image.checksum]))
+      if (revisionImages.length !== expected.size) throw new DocumentConflictError()
+      for (const image of revisionImages) {
+        if (expected.get(image.name) !== image.checksum) throw new DocumentConflictError()
+        expected.delete(image.name)
+      }
     }
     await transaction
       .insertInto('storageObject')
@@ -143,6 +199,17 @@ export function createDocumentUploads(
         contentType: stored.contentType
       })
       .execute()
+    if (concurrent) {
+      // Like duplicate image uploads, leave the unreferenced object for normal GC.
+      // No second revision, usage charge, history entry or webhook.
+      await transaction
+        .updateTable('upload')
+        .set({ status: 'committed', finalizationStartedAt: null })
+        .where('id', '=', uploadId)
+        .execute()
+      await quota.releaseInTransaction(transaction, uploadId)
+      return false
+    }
     await transaction
       .insertInto('documentRevision')
       .values({
@@ -452,7 +519,17 @@ export function createDocumentUploads(
         userId,
         documentId
       )
-      if (document.currentRevisionId !== input.baseRevisionId) throw new DocumentConflictError()
+      if (
+        document.currentRevisionId !== input.baseRevisionId &&
+        !(await matchingSuccessor(
+          database,
+          documentId,
+          document.currentRevisionId,
+          input.baseRevisionId,
+          input
+        ))
+      )
+        throw new DocumentConflictError()
       if (input.byteSize > maximumFileBytes) throw new UploadInvalidError()
       return offerUpload(
         userId,
