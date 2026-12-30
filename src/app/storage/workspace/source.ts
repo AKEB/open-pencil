@@ -1,3 +1,4 @@
+import { CLOUD_STORAGE_PROVIDER_ID } from '@/app/cloud/sessions/token'
 import {
   activeStorageProviderID,
   createStorageAdapter,
@@ -50,6 +51,7 @@ export function createStorageWorkspaceSource(
   onSnapshot: (snapshot: StorageWorkspaceSnapshot) => void,
   location: () => StorageLocation = activeStorageLocation
 ) {
+  let previewListing: { location: StorageLocation; pending: Set<string> } | undefined
   const isCurrent = (requested: StorageLocation) => sameStorageLocation(requested, location())
   const isHere = (metadata: StorageLocation, requested: StorageLocation) =>
     sameStorageLocation(storageLocationOf(metadata), requested)
@@ -114,6 +116,14 @@ export function createStorageWorkspaceSource(
         })
       }
       if (!isCurrent(requested)) return null
+      if (requested.providerId === CLOUD_STORAGE_PROVIDER_ID) {
+        previewListing = {
+          location: requested,
+          pending: new Set(
+            reconciliation.documents.filter((doc) => !doc.revision).map((doc) => doc.id)
+          )
+        }
+      }
       onSnapshot({ documents: reconciliation.documents, configured })
       return reconciliation.documents
     },
@@ -123,6 +133,16 @@ export function createStorageWorkspaceSource(
       const localStore = getLocalCanvasStore()
       const local = await localStore.readThumb(id)
       if (local?.byteLength) return local
+      // Cloud lists new documents before their first upload commits. The next listing
+      // retries previews once the revision is readable. Recents have no listing.
+      if (requested.providerId === CLOUD_STORAGE_PROVIDER_ID) {
+        if (previewListing && sameStorageLocation(previewListing.location, requested)) {
+          if (previewListing.pending.has(id)) return null
+        } else {
+          const meta = await localStore.getMeta(id)
+          if (meta && isHere(meta, requested) && !meta.remoteRevision) return null
+        }
+      }
       const adapter = createStorageAdapter(requested)
       if (!adapter.getThumbnail) return null
       const remote = await adapter.getThumbnail(id)

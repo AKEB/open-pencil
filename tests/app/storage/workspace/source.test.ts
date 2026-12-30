@@ -1,9 +1,11 @@
 import 'fake-indexeddb/auto'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
 
+import * as runtime from '@/app/integrations/storage/runtime'
 import { createMemoryLocalCanvasStore, type LocalCanvasStore } from '@/app/storage/local-store'
+import * as local from '@/app/storage/local-store'
 import { createIdbLocalCanvasStore } from '@/app/storage/local-store/idb'
-import { purgeUnchangedCopies } from '@/app/storage/workspace/source'
+import { createStorageWorkspaceSource, purgeUnchangedCopies } from '@/app/storage/workspace/source'
 
 function write(store: LocalCanvasStore, id: string, syncStatus: 'synced' | 'pending') {
   return store.writeCanvas({
@@ -50,3 +52,45 @@ for (const [kind, create] of [
     })
   })
 }
+
+test('Cloud previews wait for the first committed revision and retry on refresh', async () => {
+  const location = { providerId: 'openpencil-cloud', profileId: 'server', containerId: 'workspace' }
+  const store = createMemoryLocalCanvasStore()
+  const id = crypto.randomUUID()
+  const doc = {
+    id,
+    name: 'Import',
+    updatedAt: new Date().toISOString(),
+    revision: null as string | null
+  }
+  const getThumbnail = mock(async () => new Uint8Array([3]))
+  const adapter = { listDocuments: async () => [{ ...doc }], getThumbnail }
+  const configured = spyOn(runtime, 'isStorageConfigured').mockResolvedValue(true)
+  const storage = spyOn(runtime, 'createStorageAdapter').mockReturnValue(
+    adapter as unknown as import('@/app/integrations/storage').StorageAdapter
+  )
+  const localStore = spyOn(local, 'getLocalCanvasStore').mockReturnValue(store)
+  try {
+    const source = createStorageWorkspaceSource(
+      () => undefined,
+      () => location
+    )
+    await source.refresh()
+    expect(await source.loadPreview(id)).toBeNull()
+    expect(
+      await createStorageWorkspaceSource(
+        () => undefined,
+        () => location
+      ).loadPreview(id)
+    ).toBeNull()
+    expect(getThumbnail).not.toHaveBeenCalled()
+    doc.revision = 'first'
+    await source.refresh()
+    expect(await source.loadPreview(id)).toEqual(new Uint8Array([3]))
+    expect(getThumbnail).toHaveBeenCalledTimes(1)
+  } finally {
+    localStore.mockRestore()
+    storage.mockRestore()
+    configured.mockRestore()
+  }
+})
