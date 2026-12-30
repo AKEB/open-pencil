@@ -31,6 +31,8 @@ const SOURCES = import.meta.glob([
   '/src/app/shell/theme.ts',
   '/src/app/storage/local-store/idb.ts',
   '/src/app/storage/sync/outbox.ts',
+  '/src/app/cloud/servers/store.ts',
+  '/src/app/cloud/sessions/connection.ts',
   '/src/app/tabs/index.ts',
   '/src/components/chat/ChatMarkdown.vue',
   '/src/components/ui/button/IconButton.vue',

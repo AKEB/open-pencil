@@ -4,7 +4,12 @@ mkdir -p "$RUNNER_TEMP/swift-target"
 cat >"$RUNNER_TEMP/swift-target/swift" <<'SCRIPT'
 #!/bin/bash
 set -eu
-if [[ "$1" != build || "$PWD" != */swift/sf-symbols ]]; then exec /usr/bin/swift "$@"; fi
+if [[ "$1" != build ]]; then exec /usr/bin/swift "$@"; fi
+case "$PWD" in
+  */swift/sf-symbols) library=libSFSymbols.a ;;
+  */swift/pasteboard) library=libPasteboard.a ;;
+  *) exec /usr/bin/swift "$@" ;;
+esac
 args=()
 out=''
 while [[ $# -gt 0 ]]; do
@@ -17,10 +22,11 @@ done
 /usr/bin/swift "${args[@]}"
 # SwiftPM output paths vary between Xcode releases. Give rustc a stable
 # search path instead of relying on swift-rs guessing the host triple.
-archive=$(find "$out" -type f -name libSFSymbols.a -print -quit)
+archive=$(find "$out" -type f -path "*/arm64-*/release/$library" -print -quit)
+if [[ -z "$archive" ]]; then archive=$(find "$out" -type f -name "$library" -print -quit); fi
 test -n "$archive"
 lipo "$archive" -verify_arch arm64
-cp "$archive" "$RUNNER_TEMP/swift-target/libSFSymbols.a"
+cp "$archive" "$RUNNER_TEMP/swift-target/$library"
 SCRIPT
 chmod +x "$RUNNER_TEMP/swift-target/swift"
 echo "$RUNNER_TEMP/swift-target" >> "$GITHUB_PATH"

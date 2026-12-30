@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { CanvasHelper } from '#tests/helpers/canvas'
 import { cloudDiscoveryFixture } from '#tests/helpers/cloud/discovery'
+import { pageModule } from '#tests/helpers/runner/browser/handle'
 
 const origin = 'https://meetings.example.test'
 
@@ -12,16 +13,17 @@ async function meetingDocument(
 ) {
   const discovery = cloudDiscoveryFixture(origin)
   if (supported !== undefined) discovery.capabilities.meetingTools = supported
+  const servers = await pageModule<typeof import('@/app/cloud/servers/store')>(
+    page,
+    '/src/app/cloud/servers/store.ts'
+  )
+  const connections = await pageModule<typeof import('@/app/cloud/sessions/connection')>(
+    page,
+    '/src/app/cloud/sessions/connection.ts'
+  )
+  const tabs = await pageModule<typeof import('@/app/tabs')>(page, '/src/app/tabs/index.ts')
   await page.evaluate(
-    async ({ kind, discovery, origin }) => {
-      const serversPath = '/src/app/cloud/servers/store.ts'
-      const connectionsPath = '/src/app/cloud/sessions/connection.ts'
-      const tabsPath = '/src/app/tabs/index.ts'
-      const servers: typeof import('@/app/cloud/servers/store') = await import(serversPath)
-      const connections: typeof import('@/app/cloud/sessions/connection') = await import(
-        connectionsPath
-      )
-      const tabs: typeof import('@/app/tabs') = await import(tabsPath)
+    async ({ kind, discovery, origin, servers, connections, tabs }) => {
       const server = await servers.addCloudServer({ kind: 'self-hosted', url: origin })
       connections.cloudConnections.value = {
         [server.id]: { state: 'signed-in', discovery, account: null, failure: null, workspaces: [] }
@@ -52,7 +54,7 @@ async function meetingDocument(
         kind
       )
     },
-    { kind, discovery, origin }
+    { kind, discovery, origin, servers, connections, tabs }
   )
 }
 
