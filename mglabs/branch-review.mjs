@@ -83,11 +83,17 @@ function structuralConflict(a, b, c, changed) {
   if (!c) return Boolean(b)
   return !b && changed(a, c)
 }
+// Updating text also changes its automatic label. Keep explicit renames reviewable.
+function coveredByTextChange(key, a, c, styled) {
+  if (key === 'text' && styled) return true
+  return key === 'name' && a.type === 'TEXT' && a.autoRename && c.autoRename && a.text !== c.text
+}
+
 function reviewFields({ id, a, b, c, unused, choices, conflicts, changes }) {
   const styled = a.type === 'TEXT' && (a.styleRuns.length > 0 || c.styleRuns.length > 0)
   if (styled) reviewText({ a, b, c, id, changes, conflicts, choices, unused })
   for (const key of fields) {
-    if (key === 'text' && styled) continue
+    if (coveredByTextChange(key, a, c, styled)) continue
     if (same(a[key], c[key]) || same(b[key], c[key])) continue
     const decision = id + '/' + key
     unused.delete(decision)

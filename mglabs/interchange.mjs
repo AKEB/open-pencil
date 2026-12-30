@@ -9,7 +9,13 @@ import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { BLACK } from '@open-pencil/scene-graph/constants'
 import { imageHeader, computeImageHash } from '@open-pencil/scene-graph/images'
-import { canCreateInstance, recordInstanceOverride } from '@open-pencil/scene-graph/instances'
+import {
+  canCreateInstance,
+  copyLayerId,
+  instanceLayerSource,
+  instanceScope,
+  recordInstanceOverride
+} from '@open-pencil/scene-graph/instances'
 
 import { penContent, fromPenText } from './penpot-text.mjs'
 import { readSketch } from './sketch.mjs'
@@ -195,6 +201,7 @@ export function penpotExport(graph, name) {
           : Array.from({ length: 4 }, () => node.cornerRadius)
         for (const [i, radius] of radii.entries()) item['r' + (i + 1)] = radius
       }
+      const sourceId = instanceLayerSource(graph, node)?.id ?? node.componentId
       if (node.type === 'COMPONENT') {
         const id = components.get(node.id)
         put(base + '/components/' + id, {
@@ -210,9 +217,9 @@ export function penpotExport(graph, name) {
           componentRoot: true,
           mainInstance: true
         })
-      } else if (node.componentId && keys.has(node.componentId)) {
-        item.shapeRef = keys.get(node.componentId)
-        const owner = nodeFiles.get(node.componentId)
+      } else if (sourceId && keys.has(sourceId)) {
+        item.shapeRef = keys.get(sourceId)
+        const owner = nodeFiles.get(sourceId)
         if (owner && owner !== fileId) {
           relations.set(fileId + '/' + owner, [fileId, owner])
           item.componentFile = owner
@@ -456,6 +463,9 @@ export function penpotImport(input) {
   }
   resolveLinks()
   function resolveLinks() {
+    const copies = new Map()
+    const translated = []
+    const targets = new Set()
     for (const [node, shape, file] of links) {
       const componentId = shape.componentId
         ? masters.get((shape.componentFile ?? file) + '/' + shape.componentId)
@@ -476,8 +486,21 @@ export function penpotImport(input) {
         graph.updateNode(node.id, { type: 'INSTANCE' })
       }
       graph.updateNode(node.id, { componentId })
+      // A copied layer's id carries the path used to find its overrides during sync.
+      const owner = graph.closest(node.parentId, (parent) => parent.type === 'INSTANCE')
+      if (owner && shape.shapeRef) {
+        const scope = instanceScope({ id: copies.get(owner.id) ?? owner.id })
+        const target = copyLayerId(graph, scope, graph.getNode(componentId))
+        check(!targets.has(target), 'Duplicate component layer')
+        targets.add(target)
+        copies.set(node.id, target)
+      }
       if (node.type === 'TEXT' && graph.getNode(componentId)?.text !== node.text)
-        recordInstanceOverride(graph, node.id, ['text', 'styleRuns'])
+        translated.push(node.id)
+    }
+    graph.renameNodes(copies)
+    for (const id of translated) {
+      recordInstanceOverride(graph, copies.get(id) ?? id, ['text', 'styleRuns'])
     }
   }
   return { graph, warnings }

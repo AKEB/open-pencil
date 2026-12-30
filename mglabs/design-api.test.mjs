@@ -40,14 +40,22 @@ async function fixture(run) {
     createdAt: when,
     replies: []
   }
-  root.pluginData.push(
-    pluginDataEntry(OPEN_PENCIL_PLUGIN_DATA.comments, [
-      comment,
-      { ...comment, id: crypto.randomUUID(), text: 'deleted note', deleted: true }
-    ])
-  )
+  g.updateNode(root.id, {
+    pluginData: [
+      ...root.pluginData,
+      pluginDataEntry(OPEN_PENCIL_PLUGIN_DATA.comments, [
+        comment,
+        { ...comment, id: crypto.randomUUID(), text: 'deleted note', deleted: true }
+      ])
+    ]
+  })
   const set = (key, obj) =>
-    frame.pluginData.push({ pluginId: 'mglabs-handoff', key, value: JSON.stringify(obj) })
+    g.updateNode(frame.id, {
+      pluginData: [
+        ...g.getNode(frame.id).pluginData,
+        { pluginId: 'mglabs-handoff', key, value: JSON.stringify(obj) }
+      ]
+    })
   set('baseline', old)
   set('measures', [{ kind: 'width' }])
   set('note:a', { text: 'Spacing', category: 'ui', pins: ['geometry/width'] })

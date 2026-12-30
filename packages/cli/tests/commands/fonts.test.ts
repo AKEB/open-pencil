@@ -7,6 +7,7 @@ import { requireBuiltWorkspacePackages } from '#cli-tests/helpers/paths'
 import { runCLI } from '#cli-tests/helpers/run'
 
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
+import { parseFigFile } from '@open-pencil/core/io/formats/fig'
 import type { DocumentFontStatus } from '@open-pencil/core/text'
 import { FONT_FIXTURES } from '@open-pencil/test-support/fonts/files'
 import { repoPath } from '@open-pencil/test-support/paths'
@@ -60,12 +61,16 @@ describe('fonts CLI', () => {
     expect(exitCode).toBe(0)
     const data: DocumentFontStatus = JSON.parse(stdout)
     expect(data.faithful).toBe(false)
-    // The CLI loads bundled Inter even offline. The requested face is still unavailable.
+    // A shared test process can already have Inter loaded when writing the fixture.
+    // In that case FIG carries glyphs for the CLI to draw until the first edit.
+    const saved = await parseFigFile(await Bun.file(fixture).arrayBuffer())
+    const text = saved.getChildren(firstPageId(saved))[0]
+    expect(text.fontFamily).toBe('Definitely Missing Font')
     expect(data.issues).toHaveLength(1)
     expect(data.issues[0]).toMatchObject({
       family: 'Definitely Missing Font',
       source: null,
-      status: 'substituted',
+      status: text.derivedTextGlyphs?.length ? 'saved-glyphs' : 'substituted',
       substituteFamily: 'Inter'
     })
   })
