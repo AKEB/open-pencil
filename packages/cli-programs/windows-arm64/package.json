@@ -1,6 +1,6 @@
 {
   "name": "@open-pencil/cli-windows-arm64",
-  "version": "0.23.10",
+  "version": "0.23.11",
   "description": "The OpenPencil CLI compiled for Windows on Arm. @open-pencil/cli installs it; install that instead.",
   "license": "MIT",
   "repository": {
