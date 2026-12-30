@@ -1,6 +1,6 @@
 {
   "name": "@open-pencil/harness",
-  "version": "0.23.7",
+  "version": "0.23.8",
   "private": false,
   "license": "MIT",
   "description": "Optional OpenPencil companion CLI for coding-agent Harness sessions",

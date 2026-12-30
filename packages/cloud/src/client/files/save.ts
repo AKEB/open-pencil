@@ -80,6 +80,9 @@ export async function saveCloudDocument(input: {
         input.onProgress?.({ transferredBytes: ready, totalBytes })
       }
     })
+    // The server only accepts a revision whose cover is already in the workspace.
+    // Keep it separate so the document can still contain the maximum number of images.
+    if (cover) await uploadCloudImages({ cloud, documentId, images: [cover], objectFetch })
     const upload = await uploadCloudObject({
       cloud,
       documentId,

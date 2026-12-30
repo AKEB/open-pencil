@@ -1,6 +1,6 @@
 {
   "name": "open-pencil-app",
-  "version": "0.23.7",
+  "version": "0.23.8",
   "private": true,
   "license": "MIT",
   "workspaces": [

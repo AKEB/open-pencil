@@ -1,6 +1,6 @@
 [package]
 name = "open_pencil"
-version = "0.23.7"
+version = "0.23.8"
 description = "OpenPencil desktop app"
 authors = ["Danila Poyarkov"]
 edition = "2021"

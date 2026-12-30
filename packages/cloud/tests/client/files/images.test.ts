@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 
-import { imageCommitBatches, uploadCloudImages } from '#cloud/client'
+import {
+  cloudChecksum,
+  imageCommitBatches,
+  saveCloudDocument,
+  uploadCloudImages
+} from '#cloud/client'
 import { CLOUD_API_MAX_BODY_BYTES, CLOUD_MAX_DOCUMENT_IMAGES } from '#cloud/contract'
 
 import { expectDefined } from '@open-pencil/test-support/assert'
@@ -69,4 +74,52 @@ test('a large save commits each image batch before asking for the next one', asy
     }
   })
   expect(committed).toEqual(images.map((image) => image.checksum))
+})
+
+test('a document without embedded images commits its cover before uploading the revision', async () => {
+  const cover = Uint8Array.of(1, 2, 3)
+  const checksum = await cloudChecksum(cover)
+  const committed: string[] = []
+  const stop = new Error('Reached document upload')
+  const save = saveCloudDocument({
+    documentId: 'doc',
+    name: 'slots',
+    kind: 'design',
+    baseRevision: null,
+    document: { lean: Uint8Array.of(4), checksum: 'file', images: [] },
+    cover,
+    objectFetch: async (_, init) => {
+      expect(new Uint8Array(await new Response(init.body).arrayBuffer())).toEqual(cover)
+      return new Response(null)
+    },
+    cloud: {
+      async requestImageUploads(_, input) {
+        expect(input.images).toEqual([{ checksum, byteSize: cover.byteLength }])
+        return [
+          {
+            checksum,
+            uploadId: 'cover',
+            upload: {
+              kind: 'single' as const,
+              url: 'https://storage.example/cover',
+              method: 'PUT' as const,
+              headers: {},
+              expiresAt: new Date().toISOString()
+            }
+          }
+        ]
+      },
+      async commitImageUploads(_, uploads) {
+        for (const upload of uploads) committed.push(upload.checksum)
+      },
+      async createUpload() {
+        expect(committed).toEqual([checksum])
+        throw stop
+      },
+      async commitUpload() {
+        throw new Error('Unexpected revision commit')
+      }
+    }
+  })
+  await expect(save).rejects.toBe(stop)
 })

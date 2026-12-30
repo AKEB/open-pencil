@@ -1,6 +1,6 @@
 {
   "name": "@open-pencil/comark",
-  "version": "0.23.7",
+  "version": "0.23.8",
   "description": "Render OpenPencil specs outside the editor: their Markdown with its tokens, token tables, and component instances, through Comark's Vue renderer.",
   "license": "MIT",
   "repository": {
