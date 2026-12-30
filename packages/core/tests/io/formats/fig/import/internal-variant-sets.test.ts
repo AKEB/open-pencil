@@ -27,6 +27,7 @@ import {
   loadReaderVariants,
   populateFigInternalPages,
   registerReaderRecovery,
+  registerReaderSession,
   savedReaderVariants
 } from '#core/kiwi/fig/session/document-state'
 import { openReaderSession } from '#core/kiwi/fig/session/reader'
@@ -443,3 +444,22 @@ test('a switch inside an open edit builds the variant outside it, so undoing the
   const instance = switchToDisabled(editor, graph)
   expect(graph.getNode(instance.componentId ?? '')?.name).toBe('State=Disabled')
 })
+
+for (const worker of [true, false]) {
+  test(`closing after deleting a nested internal component saves the other variants (worker=${worker})`, async () => {
+    const bytes = (await libraryVariantFile({ iconOnPage: true })).slice().buffer
+    const opened = openReaderSession(bytes.slice(0), 'first-page')
+    const graph = worker ? deserializeSceneGraph(serializeSceneGraph(opened.graph)) : opened.graph
+    if (worker) registerReaderRecovery(graph, bytes, opened.checkpoint())
+    else registerReaderSession(bytes, opened.session)
+    deleteStar(graph)
+    graph.updateNode(pageInstance(graph).id, { name: 'Edited before close' })
+    const saved = await exportFigFile(graph)
+    expect(componentNamed(graph, 'Kind=Star')).toBeUndefined()
+    const reopened = await parseFigFile(saved.slice().buffer)
+    expect(pageInstance(reopened).name).toBe('Edited before close')
+    populateFigInternalPages(reopened)
+    expect(componentNamed(reopened, 'State=Disabled')).toBeDefined()
+    expect(builtValues(reopened, 'Icon', 'Kind')).toEqual(['Heart', 'Dot'])
+  })
+}

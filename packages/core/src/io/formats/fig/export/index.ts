@@ -176,7 +176,7 @@ async function writeFigFile(
   options: FigFileExtrasOptions
 ): Promise<ReadableStream<Uint8Array>> {
   await initCodec()
-  populateFigInternalPages(sourceGraph)
+  populateFigInternalPages(sourceGraph, 'defer')
   // The export reads the document itself and writes nothing to it. Only pages still in the
   // archive need a copy, which they load into instead of the document.
   let graph = sourceGraph

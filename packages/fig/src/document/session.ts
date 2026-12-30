@@ -261,13 +261,17 @@ export function createFigDocumentSession(
       return recordInfo
     },
     /** `onProgress` is called as the load advances, so a caller can tell a slow load from a stuck one. */
-    loadPage(id: string, onProgress?: () => void): void {
+    loadPage(id: string, onProgress?: () => void, deleted?: 'defer' | 'export-copy'): void {
       if (loaded.has(id)) return
       const reader = archive.reader.selectPages(new Set([id]))
       const { contentIds, ancestorIds } = reader.dependencyClosure
       // On the internal canvas a switch may have built variants of a set before its page loads.
       const internalOnly = archive.reader.pages.find((page) => page.id === id)?.internalOnly
-      if (internalOnly && needsDeletedLayer(reader.dependencyClosure)) {
+      const blocked = internalOnly && needsDeletedLayer(reader.dependencyClosure)
+      // A full save can finish a blocked page on its private copy. Never reinsert a
+      // deleted definition into the live graph, even temporarily.
+      if (blocked && deleted === 'defer') return
+      if (blocked && deleted !== 'export-copy') {
         throw new Error(`Page ${id} nests a component that was deleted after the file opened`)
       }
       const keptContainers = internalOnly ? [...contentIds, ...ancestorIds] : []
@@ -276,7 +280,9 @@ export function createFigDocumentSession(
           materializeReader(reader, archive.blobs, sessionOptions, state, {
             edited: edits.edited,
             onProgress,
-            loadedPageIds: loaded
+            // Keep deleted definitions needed by surviving instances as detached
+            // masters, just like definitions removed from an already loaded page.
+            loadedPageIds: blocked ? new Set([...loaded, id]) : loaded
           })
           loaded.add(id)
         })

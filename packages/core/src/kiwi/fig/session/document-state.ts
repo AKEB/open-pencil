@@ -182,15 +182,15 @@ function releaseLoadedReader(state: ReaderState): void {
  * never draw and loading them is not an edit. Only a live session loads them: while a population
  * worker still fills the graph, a second session must not, and the export reads them as before.
  */
-export function populateFigInternalPages(graph: SceneGraph): boolean {
+export function populateFigInternalPages(graph: SceneGraph, deleted?: 'defer'): boolean {
   const state = states.get(graph)
   const session = state?.session
   if (!state || !session) return false
   let changed = false
   for (const page of session.pages) {
     if (!page.internalOnly || session.loadedPageIds.has(page.id)) continue
-    graph.applyImportedStateDuring(() => session.loadPage(page.id))
-    changed = true
+    graph.applyImportedStateDuring(() => session.loadPage(page.id, undefined, deleted))
+    if (session.loadedPageIds.has(page.id)) changed = true
   }
   releaseLoadedReader(state)
   return changed
@@ -228,7 +228,7 @@ export function populateReaderExport(
   })
   // Export must include internal content too, not just the dependency closure needed
   // for visible pages. Loading happens on the isolated target, never the live graph.
-  for (const page of session.pages) session.loadPage(page.id)
+  for (const page of session.pages) session.loadPage(page.id, undefined, 'export-copy')
   return session.checkpoint()
 }
 

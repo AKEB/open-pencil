@@ -53,6 +53,29 @@ test('drop a multipage FIG, cancel, then import just the second page', async ({ 
       })
     )
     .toBe(true)
+  await page.evaluate(() => {
+    const store = window.openPencil?.getStore?.()
+    if (!store) throw new Error('No editor')
+    const layer = store.graph.getChildren(store.state.currentPageId)[0]
+    store.graph.updateNode(layer.id, { name: 'Saved slot' })
+  })
+  await tab.hover()
+  await tab.getByTestId('tabbar-close').click()
+  await expect(tab).toHaveCount(0)
+  await page.getByTestId('tabbar-tab').first().click()
+  const draft = page
+    .getByTestId('home-recovery')
+    .locator('[data-slot="document-entry"] [data-slot="trigger"]')
+    .first()
+  await draft.click({ timeout: 10000 })
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const store = window.openPencil?.getStore?.()
+        return store?.graph.getChildren(store.state.currentPageId)[0]?.name
+      })
+    )
+    .toBe('Saved slot')
 })
 
 test('search and select from a large archive without reading the whole original', async ({
