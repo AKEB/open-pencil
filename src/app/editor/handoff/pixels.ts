@@ -1,4 +1,7 @@
 import { bytesToHex } from '@noble/hashes/utils.js'
+
+import type { Rect } from '@open-pencil/scene-graph/primitives'
+
 /** Mark nearby matches as possible shifts, never as confirmed layout changes. */
 export function pixelDiff(
   design: Uint8ClampedArray,
@@ -94,7 +97,7 @@ export function focusRegions(
   return { data, compared }
 }
 
-type Region = { name: string; x: number; y: number; width: number; height: number }
+type Region = Rect & { name: string }
 export function compareRegions(
   design: Uint8ClampedArray,
   shot: Uint8ClampedArray,

@@ -4,6 +4,7 @@ import { platform } from '@tauri-apps/plugin-os'
 import { computed, shallowRef, watch, type StyleValue } from 'vue'
 
 import { appPreferences, updateWindowFrame } from '@/app/settings/preferences/store'
+import { desktopCapabilities } from '@/app/tauri/capabilities'
 import { IS_TAURI } from '@/constants'
 
 const PLATFORM = IS_TAURI ? platform() : undefined
@@ -30,7 +31,7 @@ export const titleBar = computed<TitleBar>(() => {
     case 'macos':
       return 'traffic-lights'
     case 'windows':
-      return 'window-controls'
+      return desktopCapabilities().systemWindowFrame ? 'system' : 'window-controls'
     case 'linux':
       return windowFramePreference.value === 'compact' ? 'window-controls' : 'system'
     default:
@@ -70,7 +71,7 @@ if (PLATFORM === 'macos' || PLATFORM === 'windows' || PLATFORM === 'linux') {
   void sync()
   void window.onResized(() => void sync())
 
-  // Windows has no decorations from the start (`desktop/src/lib.rs`). On Linux GTK keeps drawing
+  // Windows chooses its frame at startup (`desktop/src/lib.rs`). On Linux GTK keeps drawing
   // the window's frame, and the compact setting swaps only its title bar for the tab bar; the
   // app keeps the choice and opens the window with it (`desktop/src/system/frame.rs`).
   if (PLATFORM === 'linux') {

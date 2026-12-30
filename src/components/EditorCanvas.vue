@@ -88,6 +88,14 @@ watch(
   },
   { immediate: true, flush: 'sync' }
 )
+// Commands from the editor and the native menu must share the same saved setting.
+watch(
+  () => store.state.showGuides,
+  (shown) => {
+    if (shown !== undefined && shown !== guidesShown.value) guidesShown.value = shown
+  },
+  { flush: 'sync' }
+)
 const sceneCanvasRef = ref<HTMLCanvasElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 

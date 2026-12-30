@@ -22,6 +22,7 @@ pub struct DesktopCapabilities {
     pub self_update: bool,
     pub host_processes: bool,
     pub embedded_mcp: bool,
+    pub system_window_frame: bool,
 }
 
 impl DesktopCapabilities {
@@ -29,6 +30,7 @@ impl DesktopCapabilities {
         Self {
             self_update: !cfg!(feature = "mglabs") && env_flag(SELF_UPDATE_ENV),
             embedded_mcp: cfg!(feature = "mglabs"),
+            system_window_frame: cfg!(all(windows, feature = "mglabs")),
             host_processes: env_flag(HOST_PROCESSES_ENV),
         }
     }
@@ -36,10 +38,10 @@ impl DesktopCapabilities {
     /// The main window's script that `src/app/tauri/capabilities.ts` reads before any other.
     #[expect(
         clippy::expect_used,
-        reason = "a struct of two booleans always serializes"
+        reason = "a struct of booleans always serializes"
     )]
     pub fn init_script(&self) -> String {
-        let json = serde_json::to_string(self).expect("two booleans serialize");
+        let json = serde_json::to_string(self).expect("capability flags serialize");
         format!("window.__OPENPENCIL_DESKTOP_CAPABILITIES__ = Object.freeze({json});")
     }
 }
@@ -101,10 +103,11 @@ mod tests {
             self_update: false,
             host_processes: true,
             embedded_mcp: true,
+            system_window_frame: true,
         };
         assert_eq!(
             capabilities.init_script(),
-            r#"window.__OPENPENCIL_DESKTOP_CAPABILITIES__ = Object.freeze({"selfUpdate":false,"hostProcesses":true,"embeddedMcp":true});"#
+            r#"window.__OPENPENCIL_DESKTOP_CAPABILITIES__ = Object.freeze({"selfUpdate":false,"hostProcesses":true,"embeddedMcp":true,"systemWindowFrame":true});"#
         );
     }
 }

@@ -14,7 +14,8 @@ const desktopCapabilitiesSchema = v.object({
   selfUpdate: v.boolean(),
   /** Spawning host programs: ACP agents, npm installs, the MCP server, the Pi harness. */
   hostProcesses: v.boolean(),
-  embeddedMcp: v.optional(v.boolean())
+  embeddedMcp: v.optional(v.boolean()),
+  systemWindowFrame: v.optional(v.boolean())
 })
 
 const BROWSER: DesktopCapabilities = { selfUpdate: false, hostProcesses: false }

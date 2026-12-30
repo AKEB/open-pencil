@@ -20,18 +20,15 @@ import { cloudFetch, discoverCloudServer } from '../sessions/connection'
  */
 export type CloudCommunityLink = CloudDocumentLink
 
+type CommunityTabLink = CloudCommunityLink & { notice?: string | null; publisher?: string }
+
 /** Tabs showing a gallery document, by the link they opened, for the banner and the address. */
-export const cloudCommunityTabs = shallowRef<
-  ReadonlyMap<EditorStore, CloudCommunityLink & { notice?: string | null; publisher?: string }>
->(new Map())
+export const cloudCommunityTabs = shallowRef<ReadonlyMap<EditorStore, CommunityTabLink>>(new Map())
 
 /** What each gallery tab watches: the tab closing, and Save to moving it to a copy. */
 const tabWatchers = new Map<EditorStore, () => void>()
 
-function setCommunityTab(
-  store: EditorStore,
-  link: (CloudCommunityLink & { notice?: string | null; publisher?: string }) | null
-): void {
+function setCommunityTab(store: EditorStore, link: CommunityTabLink | null): void {
   const next = new Map(cloudCommunityTabs.value)
   if (link) {
     if (!tabWatchers.has(store)) {

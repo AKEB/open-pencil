@@ -24,13 +24,14 @@ function resourceKeys(resources: readonly NodeChange[]) {
  */
 export function createResourceResolver(resources: readonly NodeChange[]) {
   const keys = resourceKeys(resources)
-  // Legacy exports duplicate a published variable on paste. The Rust reader and
-  // makeDuplicateResourcesLocal keep the first as the published definition.
-  const variables = new Set(
-    resources.flatMap((record) =>
-      record.type === 'VARIABLE' && record.guid ? [guidToString(record.guid)] : []
-    )
-  )
+  // Legacy paste duplicated published styles and variables. The first copy stays
+  // published, but a collision between unrelated kinds remains ambiguous.
+  const kinds = new Map<string, string>()
+  for (const record of resources) {
+    if (!record.guid) continue
+    if (record.styleType) kinds.set(guidToString(record.guid), record.styleType)
+    else if (record.type === 'VARIABLE') kinds.set(guidToString(record.guid), 'VARIABLE')
+  }
   const candidates = (reference: NodeChange['variableSetID']): readonly string[] => {
     if (reference?.guid) return [guidToString(reference.guid)]
     const asset = reference?.assetRef
@@ -43,7 +44,9 @@ export function createResourceResolver(resources: readonly NodeChange[]) {
   return Object.assign(
     (reference: NodeChange['variableSetID']): string | undefined => {
       const ids = candidates(reference)
-      return ids.length === 1 || ids.every((id) => variables.has(id)) ? ids[0] : undefined
+      if (ids.length < 2) return ids[0]
+      const kind = kinds.get(ids[0])
+      return kind && ids.every((id) => kinds.get(id) === kind) ? ids[0] : undefined
     },
     { candidates }
   )

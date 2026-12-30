@@ -274,11 +274,11 @@ pub fn run() {
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true)
                 .traffic_light_position(tauri::LogicalPosition::new(14.0, 21.0));
-            // On Windows it is too, ending in the page's own window buttons. On Linux it is by
+            // Windows needs decorations to attach the MGLabs native menu. On Linux it is by
             // choice, with GTK still drawing the frame (`system::frame`); the window opens hidden
             // until its title bar is swapped, which GTK does only before it shows.
             #[cfg(windows)]
-            let builder = builder.decorations(false);
+            let builder = builder.decorations(capabilities.system_window_frame);
             #[cfg(target_os = "linux")]
             let compact_frame = app
                 .path()

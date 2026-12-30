@@ -426,7 +426,7 @@ export function useCanvasInput(
       onMouseDown(e)
       return
     }
-    if (e.pointerType !== 'mouse' || e.button !== 0) return
+    if (e.pointerType !== 'mouse' || (e.button !== 0 && e.button !== 1)) return
     canvasRef.value?.setPointerCapture(e.pointerId)
   }
 
@@ -479,7 +479,6 @@ export function useCanvasInput(
   useEventListener(canvasRef, 'mousemove', (event: MouseEvent) => {
     if (stylus === null) onMouseMove(event)
   })
-  useEventListener(canvasRef, 'mouseup', onMouseUp)
   useEventListener(window, 'keydown', (event) => {
     if (guideInput.deleteSelected(event)) return
     updateModifier(event.code, true, event.altKey)
