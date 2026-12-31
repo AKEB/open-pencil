@@ -32,7 +32,7 @@ async function seedDocument() {
     .insertInto('document')
     .values({ id: documentId, workspaceId, name: 'Homepage', createdBy: 'owner' })
     .execute()
-  return { runtime, documentId }
+  return { runtime, documentId, workspaceId }
 }
 
 describe('document access resolution', () => {
@@ -149,6 +149,30 @@ describe('document access resolution', () => {
       ).toBeUndefined()
     } finally {
       await context.runtime.close()
+    }
+  })
+
+  test('only a committed deletion wakes Home for other workspace members', async () => {
+    const { runtime, documentId, workspaceId } = await seedDocument()
+    try {
+      const documents = createDocumentService(runtime.database, createMemoryObjectStore().store)
+      const cursor = (user: string, signal = AbortSignal.abort()) =>
+        documents.waitForImport(user, workspaceId, '0', signal)
+      await expect(documents.remove('viewer', documentId)).rejects.toBeInstanceOf(
+        DocumentForbiddenError
+      )
+      expect(await cursor('owner')).toBe('0')
+
+      const controller = new AbortController()
+      const pending = cursor('viewer', controller.signal)
+      await documents.remove('editor', documentId)
+      controller.abort()
+      const updated = await pending
+      expect(updated).not.toBe('0')
+      expect(await cursor('owner')).toBe(updated)
+      expect(await resolveDocumentAccess(runtime.database, 'owner', documentId)).toBeUndefined()
+    } finally {
+      await runtime.close()
     }
   })
 

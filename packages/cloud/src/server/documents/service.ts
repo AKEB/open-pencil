@@ -303,7 +303,7 @@ export function createDocumentService(
       if (!canEditDocument(access) || !(await canDeleteDocument(database, userId, documentId))) {
         throw new DocumentForbiddenError()
       }
-      await database.transaction().execute(async (transaction) => {
+      const workspaceId = await database.transaction().execute(async (transaction) => {
         let removal = transaction
           .updateTable('document')
           .set({ deletedAt: new Date(), deletedBy: userId })
@@ -329,7 +329,10 @@ export function createDocumentService(
           actor: { userId },
           data: { document: webhooks.document(trashed) }
         })
+        return trashed.workspaceId
       })
+      // Existing clients watch the import cursor. Wake them only after the deletion commits.
+      if (workspaceId) imports.notify(workspaceId)
     },
 
     async create(
