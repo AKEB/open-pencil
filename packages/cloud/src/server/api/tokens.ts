@@ -29,6 +29,7 @@ export const documentTokenRoutes = {
   restore: write.document,
   purge: write.document,
   list: read.workspace,
+  waitForImport: read.workspace,
   usage: read.workspace,
   create: write.workspace,
   update: write.document,

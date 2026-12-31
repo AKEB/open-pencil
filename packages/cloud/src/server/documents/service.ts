@@ -56,6 +56,8 @@ import { noWebhooks, type WebhookRecorder } from '#cloud/server/webhooks/record'
 import { isEmptyObject } from 'es-toolkit'
 import type { Kysely } from 'kysely'
 
+import { createImportNotifications } from './imports'
+
 export type DocumentServiceOptions = {
   auditAccess?: boolean
   policy?: CloudPolicy
@@ -109,6 +111,7 @@ export function createDocumentService(
   objects: ObjectStore,
   options: DocumentServiceOptions = {}
 ) {
+  const imports = createImportNotifications()
   const cleanup = createUploadCleanupService(database, objects, options.reportError)
   const quota = createStorageQuotaService(database)
   const images = createDocumentImages(database, objects, quota)
@@ -376,7 +379,16 @@ export function createDocumentService(
       return created(documentId)
     },
     /** Saving: uploads of revisions and their images, and committing them. */
-    ...uploads
+    ...uploads,
+    async commitUpload(...args: Parameters<typeof uploads.commitUpload>) {
+      const document = await uploads.commitUpload(...args)
+      if (document.version === 1 && document.currentRevisionId) imports.notify(document.workspaceId)
+      return document
+    },
+    async waitForImport(userId: string, workspaceId: string, after: string, signal?: AbortSignal) {
+      if (!(await workspaceRole(database, userId, workspaceId))) throw new DocumentNotFoundError()
+      return imports.wait(workspaceId, after, signal)
+    }
   }
 }
 

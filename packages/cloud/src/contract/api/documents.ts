@@ -45,6 +45,15 @@ export const documentsContract = {
     .meta(at('GET', '/workspaces/{workspaceId}/documents'))
     .input(v.object({ params: workspaceParamsSchema }))
     .output(v.object({ documents: v.array(documentSummarySchema) })),
+  waitForImport: route
+    .meta(at('GET', '/workspaces/{workspaceId}/document-imports'))
+    .input(
+      v.object({
+        params: workspaceParamsSchema,
+        query: v.object({ after: v.union([v.literal('0'), v.pipe(v.string(), v.uuid())]) })
+      })
+    )
+    .output(v.object({ cursor: v.string() })),
   usage: route
     .meta(at('GET', '/workspaces/{workspaceId}/usage'))
     .input(v.object({ params: workspaceParamsSchema }))

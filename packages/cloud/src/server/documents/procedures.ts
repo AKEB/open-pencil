@@ -64,6 +64,14 @@ export function createDocumentProcedures(service: DocumentService) {
       if (!list) throw errors.not_found()
       return { documents: list }
     }),
+    waitForImport: documents.waitForImport.handler(async ({ context, input, signal }) => ({
+      cursor: await service.waitForImport(
+        context.actor.userId,
+        input.params.workspaceId,
+        input.query.after,
+        signal
+      )
+    })),
     usage: documents.usage.handler(async ({ context, input }) => ({
       usage: await service.usage(context.actor.userId, input.params.workspaceId)
     })),

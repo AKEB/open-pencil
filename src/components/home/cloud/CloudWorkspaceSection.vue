@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computedAsync, useLocalStorage, useOnline } from '@vueuse/core'
+import { computedAsync, useDocumentVisibility, useLocalStorage, useOnline } from '@vueuse/core'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
 import { searchFold } from '@open-pencil/std/strings'
@@ -11,6 +11,7 @@ import { refreshHomeCloud } from '@/app/cloud/home'
 import { findCloudServer } from '@/app/cloud/servers/store'
 import { cloudAPIClient, cloudConnection } from '@/app/cloud/sessions/connection'
 import { CLOUD_STORAGE_PROVIDER_ID } from '@/app/cloud/sessions/token'
+import { watchWorkspaceImports } from '@/app/cloud/workspaces/imports'
 import { openWorkspaceMembers } from '@/app/cloud/workspaces/manage'
 import { useDateFormat } from '@/app/i18n/date'
 import {
@@ -30,7 +31,7 @@ import {
 import { createStoredDocument } from '@/app/storage/workspace/create'
 import { onStorageWorkspaceEvent } from '@/app/storage/workspace/events'
 import { createStorageWorkspaceSource } from '@/app/storage/workspace/source'
-import { openStorageDocumentInNewTab } from '@/app/tabs'
+import { activeTab, openStorageDocumentInNewTab } from '@/app/tabs'
 import DocumentDeleteDialog from '@/components/home/document/DocumentDeleteDialog.vue'
 
 import CloudWorkspaceView from './CloudWorkspaceView.vue'
@@ -70,6 +71,37 @@ const files = useDocumentWorkspace<StorageDocument>({
   refreshInterval: 60_000,
   previewConcurrency: 6
 })
+
+// Home stays mounted behind the editor. Stop waiting there and catch up when it returns.
+const visibility = useDocumentVisibility()
+const watching = computed(
+  () =>
+    activeTab.value?.kind !== 'document' &&
+    visibility.value === 'visible' &&
+    online.value &&
+    cloudConnection(serverId).state === 'signed-in'
+)
+watch(
+  watching,
+  (visible, previous, onCleanup) => {
+    if (!visible) return
+    const server = findCloudServer(serverId)
+    const discovery = cloudConnection(serverId).discovery
+    if (!server || !discovery) return
+    if (previous === false) void files.invalidate()
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    const client = cloudAPIClient(server, discovery)
+    const id = workspace.id
+    void watchWorkspaceImports(
+      (after, signal) => client.waitForImport(id, after, signal),
+      () => void files.invalidate(),
+      controller.signal
+    )
+  },
+  { immediate: true }
+)
+
 // A save, an upload, a conflict, or a choice changes a document's copy or its queue.
 const documentsChanged = shallowRef(0)
 onScopeDispose(onStorageWorkspaceEvent(() => documentsChanged.value++))

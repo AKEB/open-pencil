@@ -35,6 +35,13 @@ export function createDocumentRequests(
     async listDocuments(workspaceId: string): Promise<DocumentSummary[]> {
       return (await contract.list({ params: { workspaceId } })).documents
     },
+    async waitForImport(workspaceId: string, after: string, signal: AbortSignal): Promise<string> {
+      const result = await contract.waitForImport(
+        { params: { workspaceId }, query: { after } },
+        { signal }
+      )
+      return result.cursor
+    },
     async createDocument(
       workspaceId: string,
       input: CreateDocumentRequest

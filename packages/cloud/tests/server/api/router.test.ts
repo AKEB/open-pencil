@@ -36,6 +36,7 @@ function services() {
         createUpload: notUsed,
         publish: notUsed
       },
+      waitForImport: async () => '0',
       cleanupExpiredUploads: async () => 0,
       list: async () => [],
       listShared: async () => [],
@@ -208,6 +209,12 @@ describe('createCloudAPIRouter', () => {
     // Mounted at the root, so the contract's paths start there too.
     const api = contractClient(app, {}, 'http://localhost')
     expect(await api.session.session()).toEqual({ user: { ...actor, scopes: undefined } })
+    expect(
+      await api.documents.waitForImport({
+        params: { workspaceId: crypto.randomUUID() },
+        query: { after: '0' }
+      })
+    ).toEqual({ cursor: '0' })
     expect(await api.workspaces.list()).toEqual({ workspaces: [] })
   })
 })
