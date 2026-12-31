@@ -162,7 +162,7 @@ const { arrivedState, resumeFollowing } = useScrollFollowing(
     <!-- Text below the fold fades out at the bottom edge, as tab bars fade at theirs. -->
     <ScrollAreaViewport
       ref="viewportComponent"
-      class="h-full px-3 pt-3 data-overflow-end:mask-b-from-[calc(100%-2rem)] [&>div]:h-full"
+      class="h-full px-3 pt-3 [overflow-anchor:none] data-overflow-end:mask-b-from-[calc(100%-2rem)] [&>div]:h-full"
       :data-overflow-end="(messages.length && !arrivedState.bottom) || undefined"
     >
       <AppPlaceholder

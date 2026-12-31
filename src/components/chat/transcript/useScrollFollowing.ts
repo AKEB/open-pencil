@@ -10,10 +10,14 @@ export function useScrollFollowing(
   const following = ref(true)
   let frame: number | undefined
   let userScrolling = false
+  let openingAtBottom = false
   const { arrivedState, measure } = useScroll(viewport, {
     onScroll: () => {
       // Reaching the bottom resumes following however it happened; only the reader leaves it.
-      if (arrivedState.bottom) following.value = true
+      // A queued scroll from the last reply can arrive after the reader opens
+      // a tool card. Resume only once the viewport has actually left and returned.
+      if (!arrivedState.bottom) openingAtBottom = false
+      if (arrivedState.bottom && !openingAtBottom) following.value = true
       else if (userScrolling) following.value = false
     },
     onStop: () => {
@@ -32,6 +36,7 @@ export function useScrollFollowing(
   }
 
   function resumeFollowing() {
+    openingAtBottom = false
     following.value = true
     userScrolling = false
     scheduleFollow()
@@ -89,7 +94,10 @@ export function useScrollFollowing(
       if (!(event.target instanceof Element)) return
       // Opening reasoning or a tool call is reading, not new output: following would pin the
       // bottom on every frame of the animation and slide the opened content away.
-      if (event.target.closest('[aria-expanded]')) following.value = false
+      if (event.target.closest('[aria-expanded]')) {
+        openingAtBottom = arrivedState.bottom
+        following.value = false
+      }
     },
     { capture: true }
   )
@@ -97,6 +105,7 @@ export function useScrollFollowing(
   useResizeObserver([viewport, content], () => {
     scheduleFollow()
     measure()
+    if (!arrivedState.bottom) openingAtBottom = false
   })
   watch(submitted, (value) => {
     if (value) resumeFollowing()
