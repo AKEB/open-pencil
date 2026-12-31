@@ -757,6 +757,24 @@ export function overridableNodeFields(
   return nc
 }
 
+function usesInteractionModel(node: SceneNode, nc: KiwiNodeChange): boolean {
+  // Both editors share a Kiwi field. Do not overwrite an edited prototype with
+  // the interactions imported before the edit, or drop a legacy room's raw records.
+  const edited = node.source.editedFields
+  const prototypeEdit = edited.some((key) =>
+    ['prototypeClick', 'prototypeMotion', 'prototypeRules'].includes(key)
+  )
+  return (
+    !prototypeEdit &&
+    (node.interactions.length > 0 ||
+      edited.includes('interactions') ||
+      (node.type === 'INSTANCE' &&
+        !nc.prototypeInteractions &&
+        !node.prototypeClick &&
+        !node.prototypeRules.length))
+  )
+}
+
 export function sceneNodeToKiwiWithContext(
   source: SceneNode,
   parentGuid: GUID,
@@ -830,20 +848,7 @@ export function sceneNodeToKiwiWithContext(
   applyExportSettingsPluginData(node)
   applyLibrarySourcePluginData(node)
   serializeNodeStatus(node, nc)
-  // Both editors share a Kiwi field. Do not overwrite an edited prototype with
-  // the interactions imported before the edit, or drop a legacy room's raw records.
-  const edited = node.source.editedFields
-  const prototypeEdit = edited.some((key) =>
-    ['prototypeClick', 'prototypeMotion', 'prototypeRules'].includes(key)
-  )
-  const useInteractions =
-    !prototypeEdit &&
-    (node.interactions.length > 0 ||
-      edited.includes('interactions') ||
-      (node.type === 'INSTANCE' &&
-        !nc.prototypeInteractions &&
-        !node.prototypeClick &&
-        !node.prototypeRules.length))
+  const useInteractions = usesInteractionModel(node, nc)
   if (useInteractions) serializeInteractions(context, node, nc, localIdCounter)
   serializePrototype(context, node, nc, localIdCounter, useInteractions)
   serializeRelativeSizes(node)

@@ -1,5 +1,6 @@
 import { hitsConnectorLine } from './connectors/hit'
 import { getWorldMatrix, isTransformed } from './coordinate'
+import { dropRules, SLIDE_HOLDER_TYPES, type DropRules, type DropTargetOptions } from './drop-rules'
 import { showsDrawnLayers } from './generated'
 import type { SceneGraph } from './graph'
 import { paintOrder } from './layout/stacking'
@@ -10,6 +11,8 @@ import { hitsShape, strokeReach } from './outline/hit'
 import { paintShows } from './paints/shows'
 import type { Vector } from './primitives'
 import type { SceneNode, NodeType } from './types'
+
+export type { DropTargetOptions } from './drop-rules'
 
 const CONTAINER_TYPES = new Set<NodeType>([
   'CANVAS',
@@ -25,8 +28,6 @@ const CONTAINER_TYPES = new Set<NodeType>([
   // A spec's blocks are hit through it, so a double-click reaches the block it lands on.
   'SPEC'
 ])
-/** What holds a deck's slides: never selected from the canvas, and no target of a drop. */
-const SLIDE_HOLDER_TYPES = new Set<NodeType>(['SLIDE_ROW', 'SLIDE_GRID'])
 const OPAQUE_CONTAINER_TYPES = new Set<NodeType>(['COMPONENT', 'INSTANCE'])
 
 /** Whether a container's own paints show, so its empty area is drawn (`paintShows`). */
@@ -261,7 +262,7 @@ function hitTestChildren(
     const child = graph.nodes.get(order[i])
     // A locked layer and everything in it are invisible to a press and to hover, as in Figma: a
     // click falls through to what lies under it, and a drag from it draws a marquee.
-    if (!child || child.internalOnly || !child.visible || (child.locked && !walk.locked)) continue
+    if (!child || !canHit(child, walk)) continue
     // Where its masks cut a layer away, a click falls through to what lies under it (Figma, live).
     if (!inside(run)) continue
     const hotspot = hitHotspot(graph, px, py, child, walk)
@@ -527,32 +528,6 @@ export function isPointInNode(graph: SceneGraph, nodeId: string, px: number, py:
   return node !== undefined && containsPoint(px, py, node, graph, new Map())
 }
 
-/** Which layers take a drop, and which are only looked through, as in Figma. */
-interface DropRules {
-  takes: (node: SceneNode) => boolean
-  passThrough: ReadonlySet<NodeType>
-}
-
-const LAYER_TARGETS = new Set<NodeType>(['FRAME', 'SECTION', 'COMPONENT', 'INSTANCE', 'SLIDE'])
-const COMPONENT_TARGETS = new Set<NodeType>(['FRAME', 'SECTION', 'INSTANCE', 'SLIDE'])
-
-function dropRules(options: DropTargetOptions): DropRules {
-  const { componentSetIds } = options
-  if (!componentSetIds) {
-    return {
-      takes: (node) => LAYER_TARGETS.has(node.type),
-      passThrough: new Set([...SLIDE_HOLDER_TYPES, 'GROUP', 'COMPONENT_SET'])
-    }
-  }
-  // Components never go into other components, and a set only takes back its own variants.
-  return {
-    takes: (node) =>
-      COMPONENT_TARGETS.has(node.type) ||
-      (node.type === 'COMPONENT_SET' && componentSetIds.has(node.id)),
-    passThrough: new Set([...SLIDE_HOLDER_TYPES, 'GROUP'])
-  }
-}
-
 function dropTargetIn(
   graph: SceneGraph,
   px: number,
@@ -582,14 +557,6 @@ function dropTargetIn(
   return null
 }
 
-export interface DropTargetOptions {
-  /**
-   * Set when the dropped layers are all main components: the component sets they come from.
-   * Components then go only into frames, sections, instances, and those sets.
-   */
-  componentSetIds?: ReadonlySet<string>
-}
-
 /**
  * The topmost unlocked frame, section, component, or instance under the point, in its rotated
  * shape and inside its clipping ancestors. Groups and component sets are looked through but never
@@ -607,6 +574,10 @@ export function hitTestDropTarget(
   const scope = graph.nodes.get(scopeId ?? graph.rootId)
   if (!scope) return null
   return dropTargetIn(graph, px, py, scope, excludeIds, dropRules(options), new Map())
+}
+
+function canHit(child: SceneNode, walk: HitWalk): boolean {
+  return !child.internalOnly && child.visible && (!child.locked || walk.locked)
 }
 
 function hitHotspot(graph: SceneGraph, px: number, py: number, child: SceneNode, walk: HitWalk) {
