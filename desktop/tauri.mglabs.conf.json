@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "version": "0.23.13",
+  "version": "0.23.14",
   "productName": "OpenPencil MGLabs",
   "mainBinaryName": "OpenPencilMGLabs",
   "identifier": "pro.mglabs.openpencil",
