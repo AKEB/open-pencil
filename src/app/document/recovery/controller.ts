@@ -44,7 +44,7 @@ export interface DocumentRecoveryController {
   getRecoveryId(): string
   adoptRecoverySnapshot(id: string): Promise<void>
   persistNow(): Promise<void>
-  keepDraftForClose(): Promise<boolean>
+  keepDraftForClose(): Promise<number | null>
   markProtectedVersion(version: number): Promise<void>
   discardRecovery(): Promise<void>
   disposeRecovery(): void
@@ -238,19 +238,29 @@ export function createDocumentRecovery({
     },
     persistNow,
     async keepDraftForClose() {
-      if (disposed || !isEnabled() || autosaves() || isRecoveryStoreMemoryFallback()) return false
-      await persistNow()
-      const current = () =>
+      const generation = lifecycleGeneration
+      const eligible = () =>
+        generation === lifecycleGeneration &&
         !disposed &&
         isEnabled() &&
         !autosaves() &&
-        persistedVersion === currentVersion() &&
         !isRecoveryStoreMemoryFallback()
-      if (!current()) return false
+      if (!eligible()) return null
+      const before = currentVersion()
+      await persistNow()
+      // A late edit or instance update can finish during the first serialization.
+      // Catch up once. Never release a stale draft or keep retrying while edits continue.
+      if (eligible() && currentVersion() !== before && persistedVersion !== currentVersion())
+        await persistNow()
+      const written = persistedVersion
+      const current = () => eligible() && written !== null && written === currentVersion()
+      if (!current()) return null
       // Home hides copies owned by a live window. Release this one without marking a crash.
       await store.claim(id, '', recoverySessionId)
       const copies = await store.list()
       return current() && copies.some((copy) => copy.id === id && copy.sessionId === '')
+        ? written
+        : null
     },
     async markProtectedVersion(version) {
       await invalidateActiveWrite()

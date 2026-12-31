@@ -47,6 +47,30 @@ function setup(
 }
 
 describe('document recovery controller', () => {
+  test('closing keeps the revision that finished while the first copy was being written', async () => {
+    const first = createDeferred<Uint8Array>()
+    const { version, store, recovery } = setup(async () =>
+      version.value === 1 ? first.promise : new Uint8Array([version.value])
+    )
+    version.value = 1
+    const closing = recovery.keepDraftForClose()
+    await settle()
+    version.value = 2
+    first.resolve(new Uint8Array([1]))
+    expect(await closing).toBe(2)
+    expect((await copiedBytes(store, 'recovery-1'))?.[0]).toBe(2)
+    expect((await store.list())[0]?.sessionId).toBe('')
+    recovery.disposeRecovery()
+  })
+
+  test('closing refuses a stale copy if edits continue through the retry', async () => {
+    const { version, recovery } = setup(async () => new Uint8Array([version.value++]))
+    version.value = 1
+    expect(await recovery.keepDraftForClose()).toBeNull()
+    expect(version.value).toBe(3)
+    recovery.disposeRecovery()
+  })
+
   test('persists source-less changes and skips untouched documents', async () => {
     const { version, store, recovery } = setup()
     await recovery.persistNow()

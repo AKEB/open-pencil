@@ -529,13 +529,14 @@ export function createDocumentSourceActions({
   // A file with autosave switched off still needs the person's choice before overwriting it.
   async function prepareTabClose(): Promise<(() => boolean) | null> {
     if (retargeting || state.roomKeepsEdits || !changes.hasUnsavedChanges()) return null
-    const version = changes.revision()
     if (hasWritableSource()) {
+      const version = changes.revision()
       if (!state.autosaveEnabled) return null
       await autosave.requestSave(version)
       return () => !changes.hasUnsavedChanges()
     }
-    if (!(await recovery.keepDraftForClose())) return null
+    const version = await recovery.keepDraftForClose()
+    if (version === null) return null
     return () => recoveryEnabled.value && !hasWritableSource() && changes.revision() === version
   }
 
