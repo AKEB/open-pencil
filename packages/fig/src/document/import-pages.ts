@@ -12,7 +12,7 @@ import {
   type RuntimeMessage
 } from '@open-pencil/kiwi/schema-runtime'
 
-import { createSourceIndex, idOf, isActiveRecord } from '../instance-overrides/source-index'
+import { createSourceIndex, currentRecords, idOf } from '../instance-overrides/source-index'
 import { mapBlobIndices } from '../node-change/blobs'
 import { mediaEntries } from '../node-change/images'
 import {
@@ -80,7 +80,7 @@ export async function inspectFigImport(reader: FigRangeReader) {
       throw new Error('Invalid FIG page selection')
     const message = codec.decodeMessage?.(payload.dataRaw)
     if (!message || !Array.isArray(message.nodeChanges)) throw new Error('Missing FIG records')
-    const headers = (message.nodeChanges as NodeChange[]).filter(isActiveRecord)
+    const headers = currentRecords(message.nodeChanges as NodeChange[])
     const index = createSourceIndex(headers)
     // Keep document-wide variables, plus only the components, styles and ancestors reached by the selection.
     const resources = headers.flatMap((h) =>

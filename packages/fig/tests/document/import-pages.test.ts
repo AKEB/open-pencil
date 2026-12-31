@@ -25,6 +25,7 @@ async function fixture() {
     { guid: guid(1), type: 'DOCUMENT' },
     { guid: guid(2), type: 'CANVAS', name: 'Library', parentIndex: parent(1) },
     { guid: guid(3), type: 'CANVAS', name: 'Checkout', parentIndex: parent(1, 'B') },
+    { guid: guid(4), type: 'SYMBOL', name: 'Old button', parentIndex: parent(2) },
     { guid: guid(4), type: 'SYMBOL', name: 'Button', parentIndex: parent(2) },
     {
       guid: guid(5),
@@ -86,6 +87,9 @@ test('partial import keeps a cross-page master and never reads the excluded imag
   await expect(picker.select(new Set(['1:8']))).rejects.toThrow()
   const subset = await (await picker.select(new Set(['1:3']))).arrayBuffer()
   const parsed = parseFigBuffer(subset)
+  expect(parsed.nodeChanges.filter((n) => n.type === 'SYMBOL').map((n) => n.name)).toEqual([
+    'Button'
+  ])
   expect(parsed.images.map(([key]) => key)).toEqual(['01'.repeat(20)])
   expect(parsed.nodeChanges.some((n) => n.name === 'Unused')).toBe(false)
   const session = createFigDocumentSession(subset)
