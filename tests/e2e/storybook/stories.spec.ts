@@ -12,26 +12,44 @@ const STORY_TIMEOUT_MS = 20_000
 const THEMES = ['dark', 'light'] as const
 
 // Storybook's index exists only once its server runs, after Playwright has collected tests,
-// so one test walks every story and reports each failure separately.
-test('every story renders, passes its play function, and meets axe in both themes', async ({
-  page,
-  request
-}) => {
-  const text = await (await request.get('/index.json')).text()
-  const index = v.parse(v.pipe(v.string(), v.parseJson(), storyIndexSchema), text)
-  const stories = Object.values(index.entries).filter((entry) => entry.type === 'story')
-  test.setTimeout(stories.length * THEMES.length * STORY_TIMEOUT_MS)
-  expect(stories.length).toBeGreaterThan(0)
+// so one test per theme walks every story and reports each failure separately.
+for (const theme of THEMES)
+  test(`every story renders, passes its play function, and meets axe in ${theme}`, async ({
+    page,
+    request
+  }) => {
+    const text = await (await request.get('/index.json')).text()
+    const index = v.parse(v.pipe(v.string(), v.parseJson(), storyIndexSchema), text)
+    const stories = Object.values(index.entries).filter((entry) => entry.type === 'story')
+    test.setTimeout(stories.length * STORY_TIMEOUT_MS)
+    expect(stories.length).toBeGreaterThan(0)
 
-  for (const theme of THEMES) {
     for (const story of stories) {
-      await page.goto(`/iframe.html?id=${story.id}&viewMode=story&globals=theme:${theme}`)
-      // The preview sets up its channel in a script that can run after the page has loaded.
-      await page.waitForFunction(() => '__STORYBOOK_ADDONS_CHANNEL__' in window)
-      expect.soft(await storyOutcome(page), `${story.id} (${theme})`).toBe('ok')
+      // Use Storybook's own URL encoding so a late rewrite of the previous
+      // theme URL cannot interrupt navigation to the next example.
+      const query = new URLSearchParams({
+        id: story.id,
+        viewMode: 'story',
+        globals: `theme:${theme}`
+      })
+      const render = async () => {
+        await page.goto(`/iframe.html?${query}`)
+        await page.waitForFunction(() => '__STORYBOOK_ADDONS_CHANNEL__' in window)
+        return storyOutcome(page)
+      }
+      const outcome = await render().catch((error: unknown) => {
+        if (
+          !(error instanceof Error) ||
+          !/Execution context was destroyed|interrupted by another navigation|net::ERR_ABORTED/.test(
+            error.message
+          )
+        )
+          throw error
+        return render()
+      })
+      expect.soft(outcome, `${story.id} (${theme})`).toBe('ok')
     }
-  }
-})
+  })
 
 /** 'ok', or the first failure the open story reports. */
 function storyOutcome(page: Page): Promise<string> {
