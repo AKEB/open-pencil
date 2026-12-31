@@ -396,6 +396,7 @@ export function cloneNodeProps(
     targetAspectRatio: src.targetAspectRatio ? { ...src.targetAspectRatio } : null,
     relativeWidth: copyRelativeSize(src.relativeWidth),
     relativeHeight: copyRelativeSize(src.relativeHeight),
+    interactions: structuredClone(src.interactions),
     slide: structuredClone(src.slide),
     ...copyPrototype(src),
     animation: structuredClone(src.animation),

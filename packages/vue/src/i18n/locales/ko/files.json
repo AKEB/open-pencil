@@ -18,6 +18,7 @@
   "preparationResolvingFallbacks": "타이포그래피 마무리 중",
   "preparationLayout": "레이아웃 계산 중",
   "preparationDrawingShaders": "셰이더 그리는 중",
+  "preparationDrawingComponents": "컴포넌트 그리는 중",
   "preparationPreparingRender": "캔버스 준비 중",
   "importToCanvas": "캔버스로 가져오기",
   "openURLHeading": "URL에서 열기",
@@ -87,5 +88,10 @@
   "libraryFileType": "라이브러리 파일",
   "figmaFileType": "Figma 파일",
   "figJamFileType": "FigJam 보드",
-  "figmaSlidesFileType": "Figma Slides 프레젠테이션"
+  "figmaSlidesFileType": "Figma Slides 프레젠테이션",
+  "chooseImportWorkspace": "홈에서 편집 권한이 있는 비공개 워크스페이스를 선택하고 ‘가져오기’를 클릭하세요.",
+  "figClearSelection": "선택 해제",
+  "figImportPages": "가져오기",
+  "figPageChoice": "페이지 선택",
+  "figPageHint": "일부 페이지만 선택하면 별도의 사본이 생성됩니다. 선택한 페이지에서 사용하는 컴포넌트도 포함됩니다."
 }

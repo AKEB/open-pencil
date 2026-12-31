@@ -407,5 +407,8 @@
   "reportFailed": "신고를 보내지 못했습니다. 나중에 다시 시도하세요.",
   "reportTooMany": "이 파일은 오늘 더 이상 신고를 받을 수 없습니다. 내일 다시 시도하세요.",
   "reportEmailInvalid": "이메일 주소를 입력하거나 비워 두세요.",
-  "versionCopyName": "{name} (사본)"
+  "versionCopyName": "{name} (사본)",
+  "transferDescription": "모든 파일에 새 소유자의 요금제와 저장 공간 한도가 적용됩니다. 회원님은 관리자로 남습니다. 이후에는 새 소유자만 소유권을 이전할 수 있습니다.",
+  "transferHeading": "‘{workspace}’ 워크스페이스의 소유권을 {name} 님에게 이전할까요?",
+  "transferWorkspace": "소유권 이전"
 }

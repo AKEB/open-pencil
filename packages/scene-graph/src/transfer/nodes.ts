@@ -3,6 +3,7 @@ import { mapTransitionVariables, transitionVariableIds } from '../behaviours/tra
 import { cloneNodeProps } from '../copy'
 import { parseOverridePathKey } from '../instances/layer-ids'
 import { overriddenBindingField, remapInstanceOverrideState } from '../instances/overrides'
+import { interactionVariableIds, mapInteractionReferences } from '../interactions'
 import { keyframeVariableIds, mapKeyframeVariables } from '../motion/variables'
 import { referencedStyleIds } from '../shared-styles'
 import { mapSlideVariables, slideVariableIds } from '../slides/motion'
@@ -20,6 +21,7 @@ export function semanticTransferReferences(node: SceneNode): string[] {
     ...(node.componentId ? [node.componentId] : []),
     ...Object.values(node.boundVariables),
     ...(behaviour ? transitionVariableIds(behaviour) : []),
+    ...interactionVariableIds(node.interactions),
     ...slideVariableIds(node),
     ...keyframeVariableIds(node),
     ...runs.variables,
@@ -115,7 +117,8 @@ export function prepareNodeTransfer(
     swapValue: (id) => refs.nodes.get(id) ?? id,
     style: (id) => refs.styles.get(id) ?? id,
     mode: (id) => refs.modes.get(id) ?? id,
-    link
+    link,
+    target: link
   })
   Object.assign(
     result,
@@ -162,6 +165,12 @@ export function prepareNodeTransfer(
       result,
       mapSlideVariables(source, (id) => refs.variables.get(id))
     )
+  // An interaction goes to the copy of its layer, and keeps naming one left behind.
+  if (source.interactions.length > 0)
+    result.interactions = mapInteractionReferences(source.interactions, {
+      target: link,
+      variable: (id) => refs.variables.get(id)
+    })
   // So do a layer's keyframes.
   if (keyframeVariableIds(source).length > 0)
     Object.assign(

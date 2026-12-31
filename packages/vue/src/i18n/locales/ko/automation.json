@@ -132,5 +132,7 @@
   "statusStarting": "시작 중",
   "statusRunning": "실행 중",
   "statusStopped": "중지됨",
-  "statusError": "오류"
+  "statusError": "오류",
+  "mcpEmbedded": "MCP 서버는 OpenPencil MGLabs에 내장되어 있으며 앱과 함께 업데이트됩니다.",
+  "mcpEmbeddedRepair": "OpenPencil MGLabs를 다시 시작하세요. 문제가 계속되면 앱을 다시 설치하여 내장 서버를 복구하세요."
 }

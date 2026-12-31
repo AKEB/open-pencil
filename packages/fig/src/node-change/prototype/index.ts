@@ -69,13 +69,15 @@ export function serializePrototype(
   context: SceneNodeToKiwiContext,
   node: SceneNode,
   nc: NodeChange,
-  counter: { value: number }
+  counter: { value: number },
+  interactionsWritten = false
 ) {
   if (node.type === 'SLIDE') return
   writeStart(node, nc)
   const previous = clickOf(nc)
   const original = previous && nc.prototypeInteractions?.[previous.index]
-  writeRules(context, node, nc, counter)
+  writeRules(context, node, nc, counter, interactionsWritten)
+  if (interactionsWritten) return
   const target = node.prototypeClick
   // Older rooms know only the raw fields. Absence there is not an explicit removal.
   if (
@@ -258,7 +260,8 @@ function writeRules(
   context: SceneNodeToKiwiContext,
   node: SceneNode,
   nc: NodeChange,
-  counter: { value: number }
+  counter: { value: number },
+  interactionsWritten: boolean
 ) {
   const edited = node.source.editedFields
   if (node.prototypeScroll) nc.scrollDirection = node.prototypeScroll
@@ -284,6 +287,7 @@ function writeRules(
       backgroundColor: { r: 0, g: 0, b: 0, ...prior?.backgroundColor, a: overlay.dim }
     }
   }
+  if (interactionsWritten) return
   const rules = node.prototypeRules
   if (!rules.length && !edited.includes('prototypeRules')) return
   const prev = rulesOf(nc)

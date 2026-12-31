@@ -32,11 +32,14 @@ import type { GUID, Matrix, Vector } from '@open-pencil/scene-graph/primitives'
 import { appendAll } from '@open-pencil/std/arrays'
 
 import { exportCanvasGuides } from '../canvas-guides'
+import { GENERATED_FRAMES_WRITTEN_AS_FRAMES } from '../generated/frames'
+import { writeGridFields, writeGridSizing } from '../grid/write'
 import {
   derivedOutlines,
   instanceExportAddress,
   snapshotInstanceGeometry
 } from '../instance/geometry'
+import { serializeInteractions } from '../interactions/write'
 import { serializeMotionPresets } from '../motion/presets/write'
 import { serializeKeyframeTracks, serializeMotionTimeline } from '../motion/write'
 import { modeledEffectIndexes } from '../paint'
@@ -75,6 +78,7 @@ import {
 } from './context'
 import { generatedFrameRecord, writesGeneratedFrame } from './generated'
 import { writeOwnInstanceName } from './instance-name'
+import { interactionClaimOverrides } from './interaction-claims'
 import { namesMissingComponent } from './missing-component'
 import { mergeOverrides, serializeRuntimePropertyOverrides } from './override-claims'
 import { boundPropertyGuid, variantPropertyCopies, writtenSetProperties } from './property-copies'
@@ -186,10 +190,11 @@ function applyInstancePayload(
         ) as KiwiSymbolOverridePayload[]
       )
     }
+    mergeOverrides(symbolOverrides, interactionClaimOverrides(context, node, localIdCounter))
     mergeOverrides(
       symbolOverrides,
       serializeRuntimePropertyOverrides(context, node, localIdCounter, (target) =>
-        overridableNodeFields(context, target)
+        overridableNodeFields(context, target, localIdCounter)
       )
     )
     const ownPath = instanceExportAddress(node, node, instanceGuidResolver(context, localIdCounter))
@@ -736,7 +741,8 @@ function applyNodeStateProps(node: SceneNode, nc: KiwiNodeChange): void {
  */
 export function overridableNodeFields(
   context: SceneNodeToKiwiContext,
-  source: SceneNode
+  source: SceneNode,
+  localIdCounter: { value: number }
 ): KiwiNodeChange {
   const node = nodeToSerialize(context, source)
   const nc: KiwiNodeChange = {}
@@ -746,6 +752,7 @@ export function overridableNodeFields(
   applyNodeVisualProps({ ...context, fontDigestMap: undefined }, node, nc, saved)
   applyKeptFields(node, nc, saved)
   context.serializeLayoutProps(node, nc)
+  writeGridSizing(context, localIdCounter, node, nc)
   applyVariableModes(context, node, nc)
   return nc
 }
@@ -800,7 +807,7 @@ export function sceneNodeToKiwiWithContext(
     node.pluginData = withPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.nodeType, node.type)
     applyStateGroup(context, node, nc)
   }
-  if (node.type === 'SPEC')
+  if (GENERATED_FRAMES_WRITTEN_AS_FRAMES.has(node.type))
     node.pluginData = withPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.nodeType, node.type)
   if (nc.type === 'CANVAS') nc.pageType = 'DESIGN'
   if (node.type === 'BOOLEAN_OPERATION')
@@ -808,6 +815,7 @@ export function sceneNodeToKiwiWithContext(
   if (strokePaints.length > 0) nc.strokePaints = strokePaints
 
   context.serializeLayoutProps(node, nc)
+  writeGridFields(context, localIdCounter, node, nc, saved)
   context.serializeGeometry(nodeForGeometryExport(node, saved), nc, context.blobs, (id) =>
     exportedStyleReference(context, id, 'FILL')
   )
@@ -822,7 +830,22 @@ export function sceneNodeToKiwiWithContext(
   applyExportSettingsPluginData(node)
   applyLibrarySourcePluginData(node)
   serializeNodeStatus(node, nc)
-  serializePrototype(context, node, nc, localIdCounter)
+  // Both editors share a Kiwi field. Do not overwrite an edited prototype with
+  // the interactions imported before the edit, or drop a legacy room's raw records.
+  const edited = node.source.editedFields
+  const prototypeEdit = edited.some((key) =>
+    ['prototypeClick', 'prototypeMotion', 'prototypeRules'].includes(key)
+  )
+  const useInteractions =
+    !prototypeEdit &&
+    (node.interactions.length > 0 ||
+      edited.includes('interactions') ||
+      (node.type === 'INSTANCE' &&
+        !nc.prototypeInteractions &&
+        !node.prototypeClick &&
+        !node.prototypeRules.length))
+  if (useInteractions) serializeInteractions(context, node, nc, localIdCounter)
+  serializePrototype(context, node, nc, localIdCounter, useInteractions)
   serializeRelativeSizes(node)
   serializeSlide(context, node, nc, localIdCounter)
   applyTextPathBoxPluginData(node, savedInFigmaBox(node))

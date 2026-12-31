@@ -102,7 +102,7 @@ export function createExportTargetActions(editor: Editor, state: EditorState, io
     // A canvas just put on screen draws no text until its fonts load, so its export waits for
     // them; one gone meanwhile leaves the export to the headless renderer.
     await editor.renderer?.whenFontsLoaded()
-    const renderer = editor.renderer
+    const renderer = editor.graph === scene ? editor.renderer : undefined
     if (!renderer?.fontsLoaded) return headlessRenderNodes(scene, ownerPageId, ids, options)
     return renderNodesToImage(renderer.ck, renderer, scene, ownerPageId, ids, options)
   }

@@ -39,6 +39,7 @@ export function createDocumentExportActions(
     createExportTargetActions(editor, state, io)
 
   async function renderExportFile(
+    graph: ExportRequest['graph'],
     target: ExportRequest['target'],
     formatId: string,
     options?: ExportOptions
@@ -48,14 +49,15 @@ export function createDocumentExportActions(
 
     const exportOptions = getExportOptions(format, options)
 
+    const renderer = editor.graph === graph ? editor.renderer : undefined
     const result = await io.exportContent(
       formatId,
-      { graph: editor.graph, target },
+      { graph, target },
       exportOptions,
-      editor.renderer ? { canvasKit: editor.renderer.ck, renderer: editor.renderer } : undefined
+      renderer ? { canvasKit: renderer.ck, renderer } : undefined
     )
 
-    const baseName = getExportBaseName(editor.graph, target)
+    const baseName = getExportBaseName(graph, target)
     return {
       bytes: getExportBytes(result.data),
       fileName: getExportFileName(baseName, format, result.extension, options),
@@ -107,7 +109,7 @@ export function createDocumentExportActions(
     options?: ExportOptions
   ) {
     const delivered = beginDelivery?.()
-    const file = await renderExportFile(target, formatId, options)
+    const file = await renderExportFile(editor.graph, target, formatId, options)
     if (await saveExportFile(file)) {
       delivered?.()
       reportLeftOut([file])
@@ -121,9 +123,13 @@ export function createDocumentExportActions(
     if (requests.length === 0) return
 
     const delivered = beginDelivery?.()
+    // A reload may replace the editor's graph between two renders.
+    const graph = editor.graph
     const rendered: ExportedFile[] = []
     for (const request of requests) {
-      rendered.push(await renderExportFile(request.target, request.formatId, request.options))
+      rendered.push(
+        await renderExportFile(graph, request.target, request.formatId, request.options)
+      )
     }
     // Files in a zip go by the entry names it gives them, which the notice names them by too.
     const entryName = createZipEntryNamer()
@@ -132,7 +138,7 @@ export function createDocumentExportActions(
         ? rendered
         : rendered.map((file) => ({ ...file, fileName: entryName(file.fileName) }))
 
-    const baseNames = new Set(requests.map((r) => getExportBaseName(editor.graph, r.target)))
+    const baseNames = new Set(requests.map((r) => getExportBaseName(graph, r.target)))
     const zipBaseName = baseNames.size === 1 ? [...baseNames][0] : 'export'
     const saved =
       files.length === 1
