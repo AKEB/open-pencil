@@ -758,6 +758,8 @@ export function overridableNodeFields(
 }
 
 function usesInteractionModel(node: SceneNode, nc: KiwiNodeChange): boolean {
+  // Slide transitions are extracted separately. Rebuild their list before adding the current one.
+  if (node.type === 'SLIDE') return true
   // Both editors share a Kiwi field. Do not overwrite an edited prototype with
   // the interactions imported before the edit, or drop a legacy room's raw records.
   const edited = node.source.editedFields
